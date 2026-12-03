@@ -4,6 +4,21 @@
 
 版本按时间倒序记录。
 
+## [v0.4.7]：2026-12-03
+
+可在设置中关闭启动时的更新检查，或随时手动检查新版本；GNOME 精美浮层扩展支持 GNOME 51。
+
+### 本次更新
+
+- 设置新增「更新」分组：可关闭「启动时检查更新」，也可随时手动检查并查看当前版本。终端界面在设置页选择「检查更新」，WebUI 在「设置 → 更新」点击「立即检查」。
+- 终端界面的新版本提示改为标题旁更醒目的标签。
+- GNOME 精美浮层扩展支持 GNOME 51。
+- 修复从源码构建语音辅助程序时，因 ONNX Runtime 许可文件下载失败或 Windows 新版 MSVC（14.52）编译报错而中断的问题。
+
+### 升级提示
+
+- 在 GNOME 上使用精美浮层时，请按 [GNOME 精美浮层](docs/gnome-overlay.md) 中的更新步骤重新复制扩展并重新登录。
+
 ## [v0.4.6]：2026-11-06
 
 精美浮层支持 GNOME Wayland，较高的浮层可显示更多弹幕；启动时提示新版本，并上线中文使用文档站。
@@ -579,3 +594,4 @@
 [v0.4.4]: https://github.com/TarocchiLive/arcana-world/releases/tag/v0.4.4
 [v0.4.5]: https://github.com/TarocchiLive/arcana-world/releases/tag/v0.4.5
 [v0.4.6]: https://github.com/TarocchiLive/arcana-world/releases/tag/v0.4.6
+[v0.4.7]: https://github.com/TarocchiLive/arcana-world/releases/tag/v0.4.7

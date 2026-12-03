@@ -8,7 +8,7 @@ GNOME Wayland 不提供 layer-shell 协议，精美浮层需要配套的 GNOME S
 
 ## 适用版本
 
-扩展支持 GNOME 45 至 50，其中 48.7 已实测。其余版本对照 [GNOME 扩展迁移文档](https://gjs.guide/extensions/upgrading/gnome-shell-45.html)和 Mutter 接口核对，未发现影响本扩展的变化。GNOME 44 及更早版本的扩展格式不同，不受支持。
+扩展支持 GNOME 45 至 51，其中 48.7 已实测。其余版本对照 [GNOME 扩展迁移文档](https://gjs.guide/extensions/upgrading/gnome-shell-45.html)和 Mutter 接口核对，未发现影响本扩展的变化。GNOME 44 及更早版本的扩展格式不同，不受支持。
 
 ## 安装
 

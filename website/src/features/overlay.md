@@ -85,7 +85,7 @@ description: "在电脑屏幕上显示半透明的实时弹幕：开启浮层、
 
 ## 在 GNOME 上使用精美浮层 {#gnome}
 
-在 GNOME Wayland 上，精美浮层需要配套的 GNOME Shell 扩展才能固定位置并保持置顶。支持 GNOME 45 至 50。
+在 GNOME Wayland 上，精美浮层需要配套的 GNOME Shell 扩展才能固定位置并保持置顶。支持 GNOME 45 至 51。
 
 1. 在 Linux 发行包的解压目录中执行：
 

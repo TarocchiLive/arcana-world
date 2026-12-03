@@ -4,6 +4,21 @@
 
 Versions are listed newest first.
 
+## [v0.4.7]: 2026-12-03
+
+Turn off the startup update check in settings or check for a new version at any time; the GNOME Elegant overlay extension supports GNOME 51.
+
+### What's changed
+
+- Settings gain an Updates group: turn off Check for updates at startup, or check manually and see the current version at any time. In the terminal UI, choose Check for updates in Settings; in WebUI, click Check now under Settings → Updates.
+- The terminal UI shows the new-version hint as a more visible tag next to the title.
+- The GNOME Elegant overlay extension supports GNOME 51.
+- Fix source builds of the speech helper failing when the ONNX Runtime license files could not be downloaded or when compiling with newer Windows MSVC (14.52).
+
+### Upgrade notes
+
+- If you use Elegant overlay on GNOME, copy the extension again and sign in again as described in [GNOME Elegant overlay](docs/gnome-overlay.md) (Chinese).
+
 ## [v0.4.6]: 2026-11-06
 
 Elegant overlay supports GNOME Wayland, taller overlays show more chat, the app hints at new versions at startup, and a Chinese documentation site is now online.
@@ -579,3 +594,4 @@ See [v0.2.0-rc.1](https://github.com/TarocchiLive/arcana-world/releases/tag/v0.2
 [v0.4.4]: https://github.com/TarocchiLive/arcana-world/releases/tag/v0.4.4
 [v0.4.5]: https://github.com/TarocchiLive/arcana-world/releases/tag/v0.4.5
 [v0.4.6]: https://github.com/TarocchiLive/arcana-world/releases/tag/v0.4.6
+[v0.4.7]: https://github.com/TarocchiLive/arcana-world/releases/tag/v0.4.7

@@ -1,50 +1,50 @@
 {
-  "url": "https://github.com/TarocchiLive/arcana-world/releases/download/native-deps-20261027/",
+  "url": "https://github.com/TarocchiLive/arcana-world/releases/download/native-deps-20261203.2/",
   "packs": {
     "qt-darwin-arm64": {
       "inputs": "0d3fdf999d8327fc77790f8844fca2018cf80c826423a04596d422122bb33c6f",
-      "sha256": "a63cb80d1b71e1932eaad61550719334faf3370941e65b16a67f2bb212ddadd5",
-      "size": 8155288
+      "sha256": "c1a45d50f4d7e8cccc77531dbdfbff0cddd0c61ee8dff6bad1ff6509e9b4570b",
+      "size": 8155568
     },
     "qt-linux-amd64": {
       "inputs": "869e73ef7b55841e748f300f039f0c2922554f1837c466e2d98a82bf758558e8",
-      "sha256": "34f5a783158c4ee993aab143607f0af3e4ac1fa0080ba8bd3eb63d38779c5276",
-      "size": 8534716
+      "sha256": "eed7d732f854c365661df5082e44a7007926b3c358fc054abb12d19b38d31934",
+      "size": 8534372
     },
     "qt-linux-arm64": {
       "inputs": "869e73ef7b55841e748f300f039f0c2922554f1837c466e2d98a82bf758558e8",
-      "sha256": "f6d2979e844468927ee89dd0daa2f1eaa844ce2c0bfdd514e4e30ecc06795ea6",
-      "size": 8086384
+      "sha256": "9f9adde9af37e2d83608e163f3dbc24738552b57813d0043ff577518fee7392b",
+      "size": 8091156
     },
     "qt-windows-amd64": {
       "inputs": "636c1490436b0abe7aa1792816def3f4c8c6cb357df9f9eb4f516b812dc0904b",
-      "sha256": "9c8507f34eeff8086ab53be4e8586bc733f1aa1e04945362a09bc34283bec15d",
-      "size": 10268988
+      "sha256": "bbace01c36b98c0fc8fca3b783d561377dd45bab2e92fa352c1d664afd9d2535",
+      "size": 10271256
     },
     "tts-darwin-arm64": {
-      "inputs": "06fab4edd73ee0e524e31cd862a4624c118f470d34739d656bd61be8ee754647",
-      "sha256": "3491f9b3eb37d3331ad484f00052971bfb3c9696c2db6a8d3dc4f3db48b2ead7",
-      "size": 9494672
+      "inputs": "2974aefa5d3ef27e5e94a1dab68bfacdfdf6ed728b44a3ad366f4592e98ac6e9",
+      "sha256": "5b75757595f3ac1ab5f725adfdd0e645a980eee48cffcc01331154fa3b07579c",
+      "size": 9494232
     },
     "tts-linux-amd64": {
-      "inputs": "06fab4edd73ee0e524e31cd862a4624c118f470d34739d656bd61be8ee754647",
-      "sha256": "1519bf38134632f7dd274b9f69d51a5aecabe01baaec2a38bfc0fb6adcdba151",
-      "size": 12616856
+      "inputs": "2974aefa5d3ef27e5e94a1dab68bfacdfdf6ed728b44a3ad366f4592e98ac6e9",
+      "sha256": "5e13da0676910ca82e37b40e8a929b0d5d460d45c8b0909d245532b52ae91cd5",
+      "size": 12619504
     },
     "tts-linux-arm64": {
-      "inputs": "06fab4edd73ee0e524e31cd862a4624c118f470d34739d656bd61be8ee754647",
-      "sha256": "28c4c09b4555d62af5f257c354882495bfe387166b2db0bf99b41924e566b14e",
-      "size": 13082708
+      "inputs": "2974aefa5d3ef27e5e94a1dab68bfacdfdf6ed728b44a3ad366f4592e98ac6e9",
+      "sha256": "7934f0c6b779482b77c76e664587f234ec132be7aed5d8d7d3fd1fa87319aa8e",
+      "size": 13081072
     },
     "tts-windows-amd64": {
-      "inputs": "06fab4edd73ee0e524e31cd862a4624c118f470d34739d656bd61be8ee754647",
-      "sha256": "47b91fababb13071a2762b4a0f0100423d128cde4ec09ac6387615246f3d9e07",
-      "size": 15505044
+      "inputs": "2974aefa5d3ef27e5e94a1dab68bfacdfdf6ed728b44a3ad366f4592e98ac6e9",
+      "sha256": "08178e44896c110beec1479754837e1c54240ceb14e5d6fb71e0c832f0c2dd83",
+      "size": 15500876
     },
     "tts-windows-arm64": {
-      "inputs": "06fab4edd73ee0e524e31cd862a4624c118f470d34739d656bd61be8ee754647",
-      "sha256": "f4e2619e4f76e2d2a6921c5e6dc5ba9f649bc3ac870ee1fd551a67d5a1ab558d",
-      "size": 14593148
+      "inputs": "2974aefa5d3ef27e5e94a1dab68bfacdfdf6ed728b44a3ad366f4592e98ac6e9",
+      "sha256": "806ce572b9ccf645a7ef45a74586297d911297cd9d4d92fc1280657b4f628326",
+      "size": 14593644
     }
   }
 }
