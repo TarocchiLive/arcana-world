@@ -58,6 +58,17 @@ def replace(path, before, after, count=1):
     path.write_text(text.replace(before, after))
 
 
+def patch_espeak(build):
+    # MSVC 14.52 起，#if 中调用未定义的函数式宏会报错；MSVC 没有 include_next，兼容头应视为无下一同名头文件。
+    guard = "#ifndef __has_include_next\n#define __has_include_next(header) 0\n#endif\n"
+    for name in ("endian.h", "getopt.h", "unistd.h"):
+        path = build / "_deps/espeak_ng-src/src/include/compat" / name
+        text = path.read_text()
+        if guard in text:
+            continue
+        replace(path, f"#if __has_include_next(<{name}>)", guard + f"#if __has_include_next(<{name}>)")
+
+
 def patch(source):
     # 两种模型都先注册插件，再创建 options/session；逆序析构保证插件最后卸载。
     for name in ("vits", "kokoro"):
@@ -270,6 +281,8 @@ def main():
     subprocess.check_call(args, env=native_env)
     if not dependencies:
         verify_pins(work / "build")
+        if goos == "windows":
+            patch_espeak(work / "build")
     subprocess.check_call(["cmake", "--build", str(work / "build"), "--config", "Release",
                            "--target", "sherpa-onnx-c-api", "--parallel", os.environ.get("BUILD_JOBS", "2")],
                           env=native_env)
