@@ -349,9 +349,11 @@ func (m *Model) webSnapshot(page string) webui.Snapshot {
 			Warning:  m.notification.warning,
 		}
 	}
-	if m.newRelease.version != "" {
-		s.Update = &webui.Update{Text: fmt.Sprintf(i18n.T(i18n.TUIUpdateAvailable), m.newRelease.version), URL: m.newRelease.url}
+	if m.newRelease.Latest != "" {
+		s.Update = &webui.Update{Text: fmt.Sprintf(i18n.T(i18n.TUIUpdateAvailable), m.newRelease.Latest), URL: m.newRelease.URL}
 	}
+	s.Version = m.updateVersion
+	s.UpdateChecking = m.updateChecking
 	if page == "outputs" {
 		provider := m.ttsProvider()
 		s.TTSSettingsTitle = i18n.T(provider.SettingsTitle)

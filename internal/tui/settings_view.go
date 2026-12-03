@@ -56,12 +56,15 @@ func (m *Model) settingsRows(detail string) []settingsRow {
 		{label: i18n.LumenAppearance, value: m.themeName() + " ›", action: "appearance", hint: i18n.TUISettingsHintOpen},
 		{label: i18n.LumenProxy, value: proxy, action: "proxy", hint: i18n.TUISettingsHintEdit},
 		{label: i18n.TUISettingsWebSocketTitle, value: m.settingsWebSocketState() + " ›", action: "websocket", hint: i18n.TUISettingsHintOpen},
+		settingSwitch(i18n.TUISettingsUpdateAuto, !m.config.UpdateCheckDisabled, "update-auto-check"),
+		{label: i18n.TUISettingsUpdateCheck, value: m.updateCheckState(), action: "update-check", hint: i18n.TUISettingsHintCheck},
 		{label: i18n.TUISettingsReset, value: "…", action: "settings-reset-confirm", hint: i18n.TUISettingsHintConfirm},
 		{label: i18n.TUISettingsClearData, value: "…", action: "clear-data", hint: i18n.TUISettingsHintConfirm, danger: true},
 	}
 	rows[0].group = i18n.TUISettingsGroupChat
 	rows[3].group = i18n.TUISettingsGroupLive
 	rows[6].group = i18n.TUISettingsGroupAppearance
+	rows[9].group = i18n.TUISettingsGroupUpdate
 	return rows
 }
 
@@ -115,7 +118,7 @@ func (m *Model) settingsRowView(row settingsRow, width int, selected bool) strin
 // 返回真实行号，渲染与鼠标共用分组间距，标题不会成为可点击项。
 func (m *Model) settingsPageRows(width int) (string, []int) {
 	lines := []string{m.theme.sectionTitle(i18n.T(i18n.TUISettingsTitle), width)}
-	positions := make([]int, 0, 11)
+	positions := make([]int, 0, 13)
 	for i, row := range m.settingsRows("") {
 		if row.action == "settings-reset-confirm" {
 			lines = append(lines, "", m.theme.muted.Render(strings.Repeat("─", max(1, width))))

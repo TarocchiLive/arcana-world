@@ -20,12 +20,14 @@ type Config struct {
 	// 默认仅监听本机；手动改为 0.0.0.0 后，局域网设备可直接控制应用。
 	WebBindAddress string `json:"web_bind_address"`
 	// 零值保留默认动效、完整标题和结果通知。
-	TUIMotionDisabled            bool   `json:"tui_motion_disabled,omitempty"`
-	TUICompactHeader             bool   `json:"tui_compact_header,omitempty"`
-	TUINotificationsWarningsOnly bool   `json:"tui_notifications_warnings_only,omitempty"`
-	OBSURL                       string `json:"obs_url"`
-	OBSAutoConnect               bool   `json:"obs_auto_connect"`
-	OBSAutoStream                bool   `json:"obs_auto_stream"`
+	TUIMotionDisabled            bool `json:"tui_motion_disabled,omitempty"`
+	TUICompactHeader             bool `json:"tui_compact_header,omitempty"`
+	TUINotificationsWarningsOnly bool `json:"tui_notifications_warnings_only,omitempty"`
+	// 零值表示启动时自动检查更新。
+	UpdateCheckDisabled bool   `json:"update_check_disabled,omitempty"`
+	OBSURL              string `json:"obs_url"`
+	OBSAutoConnect      bool   `json:"obs_auto_connect"`
+	OBSAutoStream       bool   `json:"obs_auto_stream"`
 	// 退出清理默认启用；旧配置缺省值也会停止推流并关闭直播间。
 	ExitOBSStopDisabled  bool `json:"exit_obs_stop_disabled"`
 	ExitLiveStopDisabled bool `json:"exit_live_stop_disabled"`

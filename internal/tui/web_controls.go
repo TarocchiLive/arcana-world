@@ -66,6 +66,7 @@ func (m *Model) webFields(page string) []webui.Field {
 		f.Min, f.Max, f.Step = 1, 1000, 1
 		add("exit-obs-stop", "behavior", i18n.WebFieldExitOBSStop, "switch", boolean(!m.config.ExitOBSStopDisabled), false)
 		add("exit-live-stop", "behavior", i18n.WebFieldExitLiveStop, "switch", boolean(!m.config.ExitLiveStopDisabled), false)
+		add("update-auto-check", "updates", i18n.TUISettingsUpdateAuto, "switch", boolean(!m.config.UpdateCheckDisabled), false)
 	}
 	if page == "outputs" {
 		add("overlay-enabled", "overlay", i18n.WebFieldOverlayEnabled, "switch", boolean(m.overlayEnabled), false)
@@ -270,7 +271,7 @@ func (m *Model) webSetField(page, id, value string) (tea.Cmd, error) {
 		return m.perform("chat-toggle"), nil
 	case "tts-enabled":
 		return m.performTTS("tts-toggle"), nil
-	case "obs-auto-connect", "obs-auto-stream", "chat-other", "exit-obs-stop", "exit-live-stop":
+	case "obs-auto-connect", "obs-auto-stream", "chat-other", "exit-obs-stop", "exit-live-stop", "update-auto-check":
 		return m.perform(id), nil
 	case "tts-provider":
 		return m.selectTTSProvider(value), nil
@@ -320,7 +321,7 @@ func (m *Model) webAction(page, action string) (tea.Cmd, error) {
 			allowed = allowed || slices.Contains([]string{"tts-model-install", "tts-model-verify", "tts-model-cancel"}, action)
 		}
 	case "settings":
-		allowed = allowed || slices.Contains([]string{"settings-reset-confirm", "clear-data"}, action)
+		allowed = allowed || slices.Contains([]string{"settings-reset-confirm", "clear-data", "update-check"}, action)
 	case "accounts":
 		allowed = allowed || action == "login"
 		for _, a := range m.store.Accounts() {

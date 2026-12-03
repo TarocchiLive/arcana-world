@@ -26,6 +26,7 @@ func (s *Store) ResetSettings() (config.Config, error) {
 	c.TUIMotionDisabled = d.TUIMotionDisabled
 	c.TUICompactHeader = d.TUICompactHeader
 	c.TUINotificationsWarningsOnly = d.TUINotificationsWarningsOnly
+	c.UpdateCheckDisabled = d.UpdateCheckDisabled
 	c.ExitOBSStopDisabled = d.ExitOBSStopDisabled
 	c.ExitLiveStopDisabled = d.ExitLiveStopDisabled
 	c.DanmakuLimit = d.DanmakuLimit

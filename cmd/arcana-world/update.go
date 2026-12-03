@@ -23,7 +23,7 @@ const latestReleaseURL = "https://api.github.com/repos/TarocchiLive/arcana-world
 const releasePageURL = "https://github.com/TarocchiLive/arcana-world/releases"
 
 func runUpdateCheck(ctx context.Context, out io.Writer, dir string, options store.Options) error {
-	current := "v" + strings.TrimPrefix(version, "v")
+	current := currentVersion()
 	if !semver.IsValid(current) {
 		return fmt.Errorf(i18n.T(i18n.CLIUpdateVersionInvalid), version)
 	}
@@ -56,19 +56,20 @@ func runUpdateCheck(ctx context.Context, out io.Writer, dir string, options stor
 	return err
 }
 
-// startupUpdateCheck 供界面启动时后台检查；仅在存在更高稳定版时返回版本号与发布页。
-func startupUpdateCheck(proxy string) tui.UpdateCheck {
-	return func(ctx context.Context) (string, string, error) {
-		current := "v" + strings.TrimPrefix(version, "v")
-		if !semver.IsValid(current) {
-			return "", "", fmt.Errorf(i18n.T(i18n.CLIUpdateVersionInvalid), version)
-		}
-		latest, page, err := latestRelease(ctx, current, proxy)
-		if err != nil || semver.Compare(current, latest) >= 0 {
-			return "", "", err
-		}
-		return latest, page, nil
+// currentVersion 返回带 v 前缀的当前版本号。
+func currentVersion() string { return "v" + strings.TrimPrefix(version, "v") }
+
+// uiUpdateCheck 供界面启动和手动检查；每次使用调用时的代理设置。
+func uiUpdateCheck(ctx context.Context, proxy string) (tui.UpdateResult, error) {
+	current := currentVersion()
+	if !semver.IsValid(current) {
+		return tui.UpdateResult{}, fmt.Errorf(i18n.T(i18n.CLIUpdateVersionInvalid), version)
 	}
+	latest, page, err := latestRelease(ctx, current, proxy)
+	if err != nil {
+		return tui.UpdateResult{}, err
+	}
+	return tui.UpdateResult{Latest: latest, URL: page, Newer: semver.Compare(current, latest) < 0}, nil
 }
 
 // latestRelease 查询官方仓库的最新稳定版，返回规范化版本号与对应发布页。

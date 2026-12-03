@@ -19,6 +19,8 @@ type Snapshot struct {
 	Warning          bool          `json:"warning"`
 	Notification     *Notification `json:"notification,omitempty"`
 	Update           *Update       `json:"update,omitempty"`
+	Version          string        `json:"version"`
+	UpdateChecking   bool          `json:"updateChecking"`
 	Account          string        `json:"account"`
 	AccountUID       string        `json:"accountUID"`
 	Room             *Room         `json:"room,omitempty"`

@@ -646,6 +646,11 @@
         actions.dataset.state = signature;
       }
     }
+    const check = $("update-check");
+    if (check) {
+      check.dataset.disabled = String(!!state.updateChecking);
+      setLabel(check, state.updateChecking ? t("Checking…", "检查中…") : t("Check now", "立即检查"));
+    }
     updateFields();
     renderInteraction();
     renderStatus();
@@ -1922,13 +1927,14 @@
     const tabs = [
       ["connection", t("Connection", "连接")],
       ["behavior", t("Behavior", "行为")],
+      ["updates", t("Updates", "更新")],
       ["maintenance", t("Maintenance", "维护")],
       ["activity", t("Activity", "操作记录")],
     ];
     const split = node("div", "split");
     const panel = node("section", "split-panel");
     panel.append(node("h2", "split-title", tabs.find((x) => x[0] === tab)[1]));
-    if (["connection", "behavior"].includes(tab)) {
+    if (["connection", "behavior", "updates"].includes(tab)) {
       panel.append(fieldsRoot("settings-fields", "fields"));
       if (tab === "connection")
         panel.append(
@@ -1939,6 +1945,11 @@
             ),
           ),
         );
+    }
+    if (tab === "updates") {
+      const check = button(t("Check now", "立即检查"), "update-check", "small");
+      check.id = "update-check";
+      panel.append(note(t("Current version ", "当前版本 ") + (state.version || "")), actionRow(check));
     }
     if (tab === "maintenance") {
       const sections = node("div", "maintenance");

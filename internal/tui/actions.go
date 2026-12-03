@@ -188,6 +188,12 @@ func (m *Model) perform(action string) tea.Cmd {
 		cfg := m.config
 		cfg.ExitLiveStopDisabled = !cfg.ExitLiveStopDisabled
 		return m.saveConfig(cfg, false)
+	case "update-auto-check":
+		cfg := m.config
+		cfg.UpdateCheckDisabled = !cfg.UpdateCheckDisabled
+		return m.saveConfig(cfg, false)
+	case "update-check":
+		return m.checkUpdate(true)
 	case "chat-toggle":
 		if !m.config.DanmakuDisabled {
 			return m.confirm(i18n.T(i18n.DanmakuToggleConfirm), "chat-disable")
