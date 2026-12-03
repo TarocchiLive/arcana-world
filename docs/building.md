@@ -164,7 +164,6 @@ https_proxy=http://127.0.0.1:7890 http_proxy=http://127.0.0.1:7890 make tts
 | `TTS_NATIVE_CMAKE_ARGS` | 追加到原生库 CMake 配置命令的参数，按 shell 规则拆分 |
 | `TTS_NATIVE_CMAKE_GENERATOR` | CMake 生成器；默认 `Ninja`，Windows 按已加载的 Visual Studio 环境选择 2022 或 2026 |
 | `BUILD_JOBS` | 编译并发数，默认 2 |
-| `TTS_LICENSE_DIR` | 离线提供 ONNX Runtime 许可文件（`onnxruntime-LICENSE`、`onnxruntime-ThirdPartyNotices.txt`），内容仍按 SHA256 校验 |
 
 `TTS_NATIVE_DEPS_DIR` 的目录布局与 `flake.nix` 中 `arcana-world-tts` 的做法相同，可作参考。
 

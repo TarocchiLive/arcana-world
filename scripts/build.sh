@@ -37,7 +37,6 @@ Intel macOS and 32-bit Windows are not supported.
 Linux also requires the Vulkan loader, patchelf and the distribution's package license data.
 TTS_VULKAN_LIBRARY optionally supplies the full path to libvulkan.so.1 for Linux packaging.
 Linux packages bundle non-glibc dependencies with relative runtime paths; LD_LIBRARY_PATH is not required to run them.
-TTS_LICENSE_DIR supplies the ONNX Runtime license files offline.
 TTS_SHERPA_SOURCE supplies unpacked sherpa-onnx sources, and TTS_WEBGPU_PACKAGE supplies the WebGPU NuGet package.
 TTS_NATIVE_DEPS_DIR supplies unpacked CMake dependencies for offline builds.
 TTS_NATIVE_CMAKE_ARGS passes extra options to the native CMake build.

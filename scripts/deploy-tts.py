@@ -1,7 +1,6 @@
 """部署统一 TTS 辅助程序所需的固定版本原生运行库。"""
 import ctypes
 import ctypes.util
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -9,11 +8,9 @@ import re
 import shutil
 import subprocess
 import sys
-import urllib.request
 
 from runtime_files import publish
 
-SOURCES = json.loads((Path(__file__).resolve().parent / "tts-native/sources.json").read_text(encoding="utf-8"))
 VERSION = "v1.13.8"
 PLATFORMS = {
     ("darwin", "arm64"): "macos",
@@ -41,18 +38,11 @@ def notices(root, source):
     target.mkdir(parents=True, exist_ok=True)
     shutil.copy2(source / "LICENSE", target / "sherpa-onnx-LICENSE")
     (target / "sherpa-onnx-LICENSE").chmod(0o644)
-    # 保留固定版本 ORT 的第三方归属，内容按固定摘要校验。
-    supplied = os.environ.get("TTS_LICENSE_DIR")
-    for name in ("onnxruntime-LICENSE", "onnxruntime-ThirdPartyNotices.txt"):
-        spec = SOURCES["licenses"][name]
-        if supplied:
-            data = (Path(supplied) / name).read_bytes()
-        else:
-            with urllib.request.urlopen(spec["url"], timeout=60) as response:
-                data = response.read(8 << 20)
-        if hashlib.sha256(data).hexdigest() != spec["sha256"]:
-            raise SystemExit(f"SHA256 mismatch: {name}")
-        (target / name).write_bytes(data)
+    # ORT 及其第三方归属由原生构建从固定版本运行库包收集；缺失即不得分发。
+    collected = target / "native-dependencies"
+    for name in ("LICENSE", "ThirdPartyNotices.txt"):
+        if not any((collected / root / name).is_file() for root in ("onnxruntime-src", "onnxruntime")):
+            raise SystemExit(f"Missing ONNX Runtime notice {name} under {collected}")
     (target / "SOURCE.txt").write_text(
         f"sherpa-onnx runtime {VERSION}: https://github.com/k2-fsa/sherpa-onnx/tree/{VERSION}\n"
         f"Platform module: {source.name}\n"

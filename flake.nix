@@ -217,19 +217,9 @@
             '';
             postInstall = let
               platform = if pkgs.stdenv.isDarwin then "macos" else "linux";
-              ortLicense = pkgs.fetchurl {
-                url = "https://raw.githubusercontent.com/microsoft/onnxruntime/v1.28.2/LICENSE";
-                hash = "sha256-LwfHJ1Gu2ZeQuKSGnPIxHfhahgsi3tBfoigDWHpIkiw=";
-              };
-              ortNotices = pkgs.fetchurl {
-                url = "https://raw.githubusercontent.com/microsoft/onnxruntime/v1.28.2/ThirdPartyNotices.txt";
-                hash = "sha256-Dge5XzqNYjADdwfFxKK1VNEsTLZzaWaawlVjVSj/zuI=";
-              };
             in ''
               module="$(go env GOMODCACHE)/github.com/k2-fsa/sherpa-onnx-go-${platform}@v1.13.8"
               install -Dm644 "$module/LICENSE" "$out/share/licenses/tts/sherpa-onnx-LICENSE"
-              install -Dm644 ${ortLicense} "$out/share/licenses/tts/onnxruntime-LICENSE"
-              install -Dm644 ${ortNotices} "$out/share/licenses/tts/onnxruntime-ThirdPartyNotices.txt"
               cp -R "$TMPDIR/tts-stage/." "$out/bin/"
               cp -R "$out/bin/licenses/tts/." "$out/share/licenses/tts/"
               rm -rf "$out/bin/licenses"
