@@ -25,7 +25,7 @@
           default = arcana-world-desktop;
           arcana-world = pkgs.buildGoModule rec {
             pname = "arcana-world";
-            version = "0.4.7";
+            version = "0.4.8";
 
             src = pkgs.lib.fileset.toSource {
               root = ./.;

@@ -4,6 +4,16 @@
 
 版本按时间倒序记录。
 
+## [v0.4.8]：2026-12-07
+
+可在终端界面和 WebUI 直接管理直播间标签；直接关闭终端窗口时也会正常完成退出清理。
+
+### 本次更新
+
+- 新增直播间标签管理：终端界面在直播间页查看标签，并通过「管理标签」添加或删除；WebUI 在「直播台」的直播间卡片中编辑。删除前需确认，修改立即保存，最多 20 个，每个不超过 20 字。
+- 新标签需经平台审核，未通过时会列出被拒绝的标签。
+- 修复直接关闭终端窗口时程序未走正常退出流程的问题，现在会与正常退出一样按设置关闭直播间、停止 OBS 推流，并关闭辅助程序。
+
 ## [v0.4.7]：2026-12-03
 
 可在设置中关闭启动时的更新检查，或随时手动检查新版本；GNOME 精美浮层扩展支持 GNOME 51。
@@ -595,3 +605,4 @@
 [v0.4.5]: https://github.com/TarocchiLive/arcana-world/releases/tag/v0.4.5
 [v0.4.6]: https://github.com/TarocchiLive/arcana-world/releases/tag/v0.4.6
 [v0.4.7]: https://github.com/TarocchiLive/arcana-world/releases/tag/v0.4.7
+[v0.4.8]: https://github.com/TarocchiLive/arcana-world/releases/tag/v0.4.8

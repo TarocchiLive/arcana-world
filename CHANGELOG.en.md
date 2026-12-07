@@ -4,6 +4,16 @@
 
 Versions are listed newest first.
 
+## [v0.4.8]: 2026-12-07
+
+Manage live room tags in the terminal UI and WebUI, and closing the terminal window now goes through normal exit cleanup.
+
+### What's changed
+
+- Add live room tag management: in the terminal UI, view tags on the room page and add or remove them with Manage tags; in WebUI, edit them on the room card in Studio. Removing a tag asks for confirmation, changes save immediately, and a room can have up to 20 tags of up to 20 characters each.
+- New tags go through Bilibili review, and rejected tags are listed.
+- Fix the app skipping its normal exit path when the terminal window is closed; it now closes the live room and stops the OBS stream according to your exit settings, and closes helpers, just like a normal exit.
+
 ## [v0.4.7]: 2026-12-03
 
 Turn off the startup update check in settings or check for a new version at any time; the GNOME Elegant overlay extension supports GNOME 51.
@@ -595,3 +605,4 @@ See [v0.2.0-rc.1](https://github.com/TarocchiLive/arcana-world/releases/tag/v0.2
 [v0.4.5]: https://github.com/TarocchiLive/arcana-world/releases/tag/v0.4.5
 [v0.4.6]: https://github.com/TarocchiLive/arcana-world/releases/tag/v0.4.6
 [v0.4.7]: https://github.com/TarocchiLive/arcana-world/releases/tag/v0.4.7
+[v0.4.8]: https://github.com/TarocchiLive/arcana-world/releases/tag/v0.4.8

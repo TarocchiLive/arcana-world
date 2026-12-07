@@ -25,7 +25,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-var version = "0.4.7"
+var version = "0.4.8"
 
 var logger = journal.Logger("main")
 
