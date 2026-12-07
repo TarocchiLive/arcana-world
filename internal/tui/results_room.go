@@ -150,4 +150,19 @@ func (m *Model) handleAnnouncementResult(value *string, err error, label i18n.Ke
 	return m.completeOperation(label, err)
 }
 
+func tagsOperation() operation[*[]domain.RoomTag] {
+	return operation[*[]domain.RoomTag]{label: i18n.RoomTagsOperation, discardOnCancel: false, handle: (*Model).handleTagsResult}
+}
+
+// handleTagsResult 以重新读取的列表更新界面（部分失败时也是），并刷新仍打开的标签弹层。
+func (m *Model) handleTagsResult(value *[]domain.RoomTag, err error, label i18n.Key) tea.Cmd {
+	if value != nil && m.room != nil {
+		m.room.Tags = *value
+	}
+	if m.mode == "pick" && m.editKind == tagsKind {
+		m.showTags()
+	}
+	return m.completeOperation(label, err)
+}
+
 var delaySetOperation = completionOperation(i18n.TUIOperationUpdateDelay)

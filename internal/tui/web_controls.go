@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 
+	"arcana-world/internal/bili"
+	"arcana-world/internal/domain"
 	"arcana-world/internal/i18n"
 	"arcana-world/internal/overlay"
 	"arcana-world/internal/presentation"
@@ -36,6 +38,12 @@ func (m *Model) webFields(page string) []webui.Field {
 			field.Options = append(field.Options, webui.Option{ID: recent, Label: recent})
 		}
 		add("announcement", "room", i18n.WebFieldAnnouncement, "text", announcement, m.room == nil || m.account == nil)
+		tags := []string{}
+		if m.room != nil {
+			tags = roomTagContents(m.room.Tags)
+		}
+		encoded, _ := json.Marshal(tags)
+		add("tags", "room", i18n.RoomTagsField, "words", string(encoded), m.room == nil || m.account == nil).Hint = roomTagsRules()
 		for _, list := range blocklistLists {
 			encoded, _ := json.Marshal(*m.config.Blocklist.List(list.id))
 			add("blocklist-"+list.id, "blocklist", list.label, "words", string(encoded), false).Hint = i18n.T(list.help)
@@ -267,6 +275,36 @@ func (m *Model) webSetField(page, id, value string) (tea.Cmd, error) {
 			return nil, errors.New(i18n.T(i18n.WebRequestInvalid))
 		}
 		return m.setTitle(value), nil
+	case "tags":
+		// 字段在 m.room 为空时禁用，上方已拦截，此处 m.room 一定非空。
+		var list []string
+		if err := json.Unmarshal([]byte(value), &list); err != nil {
+			return nil, errors.New(i18n.T(i18n.WebRequestInvalid))
+		}
+		desired, err := bili.NormalizeRoomTags(list)
+		if err != nil {
+			return nil, err
+		}
+		var remove []domain.RoomTag
+		for _, tag := range m.room.Tags {
+			if !slices.Contains(desired, tag.Content) {
+				remove = append(remove, tag)
+			}
+		}
+		existing := roomTagContents(m.room.Tags)
+		var add []string
+		for _, tag := range desired {
+			if !slices.Contains(existing, tag) {
+				add = append(add, tag)
+			}
+		}
+		if len(remove) > 0 {
+			return m.confirmTagRemoval(tagRemoval{remove: remove, add: add}), nil
+		}
+		if len(add) == 0 {
+			return nil, nil
+		}
+		return m.updateTags(nil, add), nil
 	case "chat-enabled":
 		return m.perform("chat-toggle"), nil
 	case "tts-enabled":
@@ -381,6 +419,9 @@ func (m *Model) webTarget() string {
 		}
 		if m.confirmAction == "start" || m.confirmAction == "stop" || m.confirmAction == "obs-disconnect" {
 			return "room-session"
+		}
+		if m.confirmAction == tagsRemoveAction {
+			return "room-tags"
 		}
 	}
 	return "maintenance"

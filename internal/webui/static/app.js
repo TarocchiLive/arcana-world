@@ -691,6 +691,7 @@
   }
   // 词列表：输入框一次可添加多个词，已有词以标签展示并可单独移除；每次提交完整列表。
   function makeWordsField(f) {
+    const tagField = f.id === "tags";
     const wrap = node("div", "field field-words");
     wrap.dataset.field = f.id;
     const label = node("label", "field-label", f.label);
@@ -702,10 +703,9 @@
     input.id = "field-" + f.id;
     input.autocomplete = "off";
     input.spellcheck = false;
-    input.placeholder = t(
-      "Type a word and press Enter; separate several with commas",
-      "输入屏蔽词后回车，多个词用逗号分隔",
-    );
+    input.placeholder = tagField
+      ? t("Type a tag and press Enter; separate several with commas", "输入标签后回车，多个标签用逗号分隔")
+      : t("Type a word and press Enter; separate several with commas", "输入屏蔽词后回车，多个词用逗号分隔");
     const add = button(t("Add", "添加"), "", "primary small");
     const list = node("ul", "word-list");
     list.setAttribute("aria-label", f.label);
@@ -766,8 +766,12 @@
           return item;
         }),
       );
-      if (!words.length) list.append(node("li", "word-empty", t("No words yet", "暂无屏蔽词")));
-      count.textContent = t(words.length + " words", "共 " + words.length + " 个");
+      if (!words.length) {
+        list.append(node("li", "word-empty", tagField ? t("No tags yet", "暂无标签") : t("No words yet", "暂无屏蔽词")));
+      }
+      count.textContent = tagField
+        ? t(words.length + " tags", "共 " + words.length + " 个")
+        : t(words.length + " words", "共 " + words.length + " 个");
     };
     line.append(input, add);
     const head = node("div", "word-head");

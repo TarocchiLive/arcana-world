@@ -232,6 +232,7 @@ func (m *Model) webCommand(page string, c webui.Command) (tea.Cmd, error) {
 		m.qrText = ""
 		m.faceURL = ""
 		m.pendingAccount = nil
+		m.pendingTags = nil
 		m.overlaySettings = nil
 		m.clearOverlayAppearancePreview()
 		m.input.Reset()
@@ -454,6 +455,8 @@ func (m *Model) webConfirmationLabel() string {
 		return i18n.T(i18n.WebStopListening)
 	case "login-switch":
 		return i18n.T(i18n.WebSwitchAccount)
+	case tagsRemoveAction:
+		return i18n.T(i18n.RoomTagsRemove)
 	}
 	if strings.HasPrefix(m.confirmAction, "switch:") {
 		return i18n.T(i18n.WebSwitchAccount)

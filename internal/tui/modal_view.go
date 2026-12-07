@@ -128,6 +128,8 @@ func (m *Model) modalContent() string {
 			controls = i18n.OutputDisplaysControls
 		} else if strings.HasPrefix(m.editKind, blocklistWordsKind) {
 			controls = i18n.BlocklistControls
+		} else if m.editKind == tagsKind {
+			controls = i18n.RoomTagsControls
 		}
 		position := 0
 		if len(m.choices) > 0 {
@@ -147,6 +149,9 @@ func (m *Model) modalContent() string {
 		}
 		if _, ok := blocklistPicker(m.editKind); ok {
 			rows = append(rows, lipgloss.NewStyle().PaddingTop(1).Render(m.theme.hintText(m.blocklistHint(), width)))
+		}
+		if m.editKind == tagsKind {
+			rows = append(rows, lipgloss.NewStyle().PaddingTop(1).Render(m.theme.hintText(roomTagsRules(), width)))
 		}
 		if m.editKind == "overlay-fields" && m.overlaySettings != nil && m.overlaySettings.group == overlaySettingsRoot && m.config.Overlay.Backend == overlay.BackendQt && !overlayTaskbarSupported() {
 			rows = append(rows, lipgloss.NewStyle().PaddingTop(1).Render(m.theme.hintText(i18n.T(i18n.TUIOverlayTaskbarUnavailable), width)))

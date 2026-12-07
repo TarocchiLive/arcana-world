@@ -22,6 +22,13 @@ type Room struct {
 	CoverURL     string
 	CoverStatus  string
 	Announcement string
+	Tags         []RoomTag
+}
+
+// RoomTag 是直播间个人标签；ID 用于删除。
+type RoomTag struct {
+	ID      int64
+	Content string
 }
 type Area struct {
 	ID     int64  `json:"id"`

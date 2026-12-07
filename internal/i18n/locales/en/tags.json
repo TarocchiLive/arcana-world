@@ -1,0 +1,17 @@
+{
+  "tags.field": "Tags",
+  "tags.menu": "Manage tags",
+  "tags.title": "Room tags",
+  "tags.add": "+ Add tags…",
+  "tags.add_prompt": "Add tags (separate several with commas)",
+  "tags.controls": "\n%d / %d · ↑ ↓ select · Enter adds or removes the selected tag · Esc back\n",
+  "tags.rules": "Up to %d tags, %d characters each.",
+  "tags.operation": "Update tags",
+  "tags.duplicate": "These tags already exist",
+  "tags.empty": "Enter a tag",
+  "tags.too_long": "Each tag can have up to %d characters",
+  "tags.too_many": "Up to %d tags",
+  "tags.rejected": "Bilibili rejected these tags: %s",
+  "tags.remove": "Remove tag",
+  "tags.remove_confirm": "Remove tag “%s”?"
+}

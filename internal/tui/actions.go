@@ -39,7 +39,7 @@ func (m *Model) menu() []menuItem {
 		}
 		return append(items, menuItem{i18n.T(i18n.TUIMenuRemoveAccount), "delete-pick"})
 	case roomPage:
-		return []menuItem{{i18n.T(i18n.TUIMenuEditTitle), "title"}, {i18n.T(i18n.TUIMenuSelectCategory), "areas"}, {i18n.T(i18n.TUIMenuEditAnnouncement), "announcement"}, {i18n.T(i18n.TUIMenuManageCover), "cover"}, {i18n.T(i18n.TUIMenuManageDelay), "delay"}, {m.blocklistMenuLabel(), "blocklist"}}
+		return []menuItem{{i18n.T(i18n.TUIMenuEditTitle), "title"}, {i18n.T(i18n.TUIMenuSelectCategory), "areas"}, {i18n.T(i18n.TUIMenuEditAnnouncement), "announcement"}, {i18n.T(i18n.RoomTagsMenu), "tags"}, {i18n.T(i18n.TUIMenuManageCover), "cover"}, {i18n.T(i18n.TUIMenuManageDelay), "delay"}, {m.blocklistMenuLabel(), "blocklist"}}
 	case obsPage:
 		label := i18n.T(i18n.TUIOBSConnect)
 		action := "obs-connect"
@@ -152,6 +152,9 @@ func (m *Model) perform(action string) tea.Cmd {
 	}
 	if action == "login-switch" && m.pendingAccount != nil {
 		return m.commitLogin(*m.pendingAccount)
+	}
+	if action == tagsRemoveAction {
+		return m.applyTagRemoval()
 	}
 	if strings.HasPrefix(action, "delete:") {
 		uid, client := strings.TrimPrefix(action, "delete:"), m.client
@@ -274,6 +277,12 @@ func (m *Model) perform(action string) tea.Cmd {
 			return nil
 		}
 		return m.form("announcement", i18n.T(i18n.TUIFormAnnouncement), m.room.Announcement, false)
+	case "tags":
+		if !m.requireRoom() {
+			return nil
+		}
+		m.selected = 0
+		return m.showTags()
 	case "cover":
 		if !m.requireRoom() {
 			return nil
@@ -364,7 +373,15 @@ func (m *Model) perform(action string) tea.Cmd {
 	return nil
 }
 func (m *Model) refresh() tea.Cmd {
-	return work(m, refreshOperation(), func(ctx context.Context) (domain.Room, error) { return m.client.Room(ctx) })
+	return work(m, refreshOperation(), func(ctx context.Context) (domain.Room, error) {
+		room, err := m.client.Room(ctx)
+		if err != nil {
+			return room, err
+		}
+		// 标签读取失败时整次刷新按失败处理，与公告一致。
+		room.Tags, err = m.client.RoomTags(ctx)
+		return room, err
+	})
 }
 func (m *Model) loadAccount(uid string) tea.Cmd {
 	client := m.client
@@ -448,6 +465,9 @@ func (m *Model) choose() tea.Cmd {
 	if _, ok := blocklistPicker(m.editKind); ok {
 		return m.chooseBlocklist(ch.value)
 	}
+	if m.editKind == tagsKind {
+		return m.chooseTag(ch.value)
+	}
 	m.mode = ""
 	if strings.HasPrefix(m.editKind, "overlay-") {
 		return m.chooseOverlay(ch.value)
@@ -522,6 +542,9 @@ func (m *Model) submitForm() tea.Cmd {
 	}
 	if id, ok := strings.CutPrefix(kind, blocklistAddKind); ok {
 		return m.submitBlockWords(id, m.input.Value())
+	}
+	if kind == tagsAddKind {
+		return m.submitTags(value)
 	}
 	if strings.HasPrefix(kind, "tts-field:") {
 		return m.saveTTSField(strings.TrimPrefix(kind, "tts-field:"), value)

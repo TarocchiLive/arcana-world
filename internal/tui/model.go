@@ -148,6 +148,7 @@ type Model struct {
 	qrImageOpening           bool
 	faceURL                  string
 	pendingAccount           *domain.Account
+	pendingTags              *tagRemoval
 	status                   string
 	statusWarning            bool
 	notification             notificationState
@@ -716,6 +717,9 @@ func (m *Model) modalKey(msg tea.KeyPressMsg) tea.Cmd {
 		if cmd, handled := m.blocklistBack(); handled {
 			return cmd
 		}
+		if cmd, handled := m.tagsBack(); handled {
+			return cmd
+		}
 	}
 	if key == "esc" && m.overlaySettings != nil {
 		if m.mode == "pick" && m.editKind == "overlay-fields" {
@@ -799,6 +803,9 @@ func (m *Model) modalKey(msg tea.KeyPressMsg) tea.Cmd {
 			}
 			if action == "moderation-apply" {
 				return m.moderationBack()
+			}
+			if action == tagsRemoveAction {
+				return m.cancelTagRemoval()
 			}
 			m.pendingAccount = nil
 			if m.overlaySettings != nil {

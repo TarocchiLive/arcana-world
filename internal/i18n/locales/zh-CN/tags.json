@@ -1,0 +1,17 @@
+{
+  "tags.field": "标签",
+  "tags.menu": "管理标签",
+  "tags.title": "直播间标签",
+  "tags.add": "＋ 添加标签…",
+  "tags.add_prompt": "添加标签（多个用逗号或顿号分隔）",
+  "tags.controls": "\n%d / %d · ↑ ↓ 选择 · Enter 添加或删除所选标签 · Esc 返回\n",
+  "tags.rules": "最多 %d 个，每个不超过 %d 字。",
+  "tags.operation": "更新标签",
+  "tags.duplicate": "这些标签已存在",
+  "tags.empty": "请输入标签",
+  "tags.too_long": "单个标签最多 %d 个字",
+  "tags.too_many": "最多 %d 个标签",
+  "tags.rejected": "以下标签未通过平台审核：%s",
+  "tags.remove": "删除标签",
+  "tags.remove_confirm": "删除标签「%s」？"
+}
