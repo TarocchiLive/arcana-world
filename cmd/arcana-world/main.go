@@ -235,7 +235,8 @@ func runArgs(args []string) (err error) {
 		fmt.Printf(i18n.T(i18n.CLIDefaultUISaved), ui)
 		return nil
 	}
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	// 关闭终端会发送 SIGHUP；监听后即使启动时被忽略也会恢复，统一走正常退出清理。
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer cancel()
 	if *checkUpdate {
 		return runUpdateCheck(ctx, os.Stdout, *dir, options)
@@ -326,6 +327,7 @@ func runArgs(args []string) (err error) {
 	// 进程信号统一由上层上下文接管，避免事件循环退出后仍有信号处理器等待投递。
 	_, err = tea.NewProgram(model, tea.WithContext(ctx), tea.WithoutSignalHandler()).Run()
 	if ctx.Err() != nil {
+		logger.Info("shutdown signal received", "cause", context.Cause(ctx))
 		return nil
 	}
 	return err
