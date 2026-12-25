@@ -11,6 +11,7 @@
 | 命令 | 产物 | 说明 |
 | --- | --- | --- |
 | `make build` | `bin/arcana-world`（Windows 为 `bin/arcana-world.exe`，同时生成 `bin/arcana-world-webui.exe`） | 只构建终端主程序，不依赖 CGO，不需要图形或语音依赖 |
+| `make gui` | `bin/arcana-world`（Windows 加 `.exe`） | 含原生界面预览的主程序，使用 `--native-gui` 打开 |
 | `make overlay` | `bin/libexec/arcana-world-overlay-native` | 原生浮层 helper |
 | `make overlay-qt` | Linux、Windows：`bin/libexec/arcana-world-overlay-qt`；macOS：`bin/libexec/Arcana World Elegant Overlay.app/Contents/MacOS/arcana-world-overlay-qt`；另含 Qt 运行库 | 精美浮层 helper，只能在目标系统本机构建 |
 | `make tts` | `bin/libexec/arcana-world-tts` 及语音运行库 | 语音 helper |
@@ -48,6 +49,17 @@ make build GOOS=windows GOARCH=amd64 VERSION=v0.4.2
 ### 只要终端功能
 
 `make build` 只需要 Go，不需要 C 编译器、Qt、Python 或 CMake。
+
+### 原生界面预览
+
+在目标系统上安装 Go、C/C++ 工具链和 rustup。项目固定 Rust 1.100.1；图形环境依赖见 [GPUI Kit 安装指南](https://gpui-kit.com/docs/installation)。macOS 需要 Xcode 和 Metal 工具链。Windows 使用与 cgo 编译器匹配的 Rust GNU 工具链。
+
+```sh
+make gui
+./bin/arcana-world --native-gui
+```
+
+预览使用中文，切换页面时保留本次编辑，退出后丢弃。登录、开播、发送弹幕等操作未连接实际服务。`--gui` 仍打开网页面板。`make build` 可重新生成纯 Go 版本；`cargo clean` 可清理 Rust 构建缓存。
 
 ### 浮层
 
@@ -185,19 +197,21 @@ nix build
 | `default`、`arcana-world-desktop` | 主程序、原生浮层、精美浮层和语音 helper |
 | `arcana-world-desktop-native` | 主程序、原生浮层和语音 helper，不含 Qt |
 | `arcana-world` | 只含终端主程序 |
+| `arcana-world-gui` | 静态链接 Rust 界面的主程序，使用 `--native-gui` 打开预览 |
 | `arcana-world-overlay-native` | 原生浮层 helper |
 | `arcana-world-overlay-qt` | 精美浮层 helper |
 | `arcana-world-tts` | 语音 helper |
 
 使用 `nix build .#<包名>` 构建指定的包。完整包的 helper 位于 `result/bin/libexec`。macOS 上的 `arcana-world-overlay-qt` 与完整包要求 nixpkgs 的 Qt >= 6.11，版本不足时报错，可改用 `arcana-world-desktop-native`。
 
-`nix run`（默认应用）和 `nix run .#arcana-world-desktop` 运行完整包。
+`nix run`（默认应用）和 `nix run .#arcana-world-desktop` 运行完整包。`nix run .#arcana-world-gui` 直接打开原生界面预览，不启动浏览器。也可用 `nix build .#arcana-world-gui` 构建后执行 `./result/bin/arcana-world --native-gui`。
 
 ### 开发环境
 
 `nix develop` 进入 `default` 开发环境，包含 Go、CMake、Python 3、`pkg-config`、Qt 6（Linux 另含 `patchelf`、Wayland 与 LayerShellQt、xkeyboard-config、fontconfig），并设置 `CGO_ENABLED=1` 和 `NATIVE_DEPS=source`：Nix 环境不下载预编译包，Qt 使用 nixpkgs 提供的版本，语音运行库从源码构建。在其中使用 `make`：
 
 ```sh
+nix develop .#arcana-world-gui -c make gui
 nix develop -c make overlay-qt
 nix develop -c make desktop
 ```
@@ -206,7 +220,8 @@ nix develop -c make desktop
 
 | 名称 | 用途 |
 | --- | --- |
-| `default` | 完整桌面构建（终端、两种浮层、语音） |
+| `default` | 完整桌面构建、原生界面预览 |
+| `arcana-world-gui` | Go、`rust-toolchain.toml` 指定的 Rust、Clippy、rustfmt 和图形依赖，`CGO_ENABLED=1` |
 | `arcana-world` | 仅 Go，`CGO_ENABLED=0`，用于终端主程序 |
 | `arcana-world-overlay-native` | 原生浮层（Linux 含 Wayland、Pango、Cairo 开发库） |
 | `arcana-world-tts` | 语音 helper（CMake、Ninja、Python 3，Linux 含 ALSA） |

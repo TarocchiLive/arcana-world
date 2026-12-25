@@ -1,0 +1,16 @@
+[package]
+name = "arcana-gui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+driver = ["gpui-kit/driver"]
+
+[dependencies]
+arcana-engine.workspace = true
+gpui-kit.workspace = true
+# GPUI Kit 在调试构建中也要内嵌图标，避免运行时依赖 Cargo 源码目录。
+rust-embed = { version = "8", features = ["debug-embed"] }

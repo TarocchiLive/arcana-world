@@ -11,6 +11,16 @@
 | `arcana-world-overlay` | `cmd/arcana-world-overlay` | 桌面文字浮层 helper。构建出 `arcana-world-overlay-native`（原生浮层）和 `arcana-world-overlay-qt`（精美浮层）两个文件 |
 | `arcana-world-tts` | `cmd/arcana-world-tts` | 语音 helper。负责音频播放和本地模型合成 |
 
+### 原生界面预览
+
+`make gui` 生成支持 `--native-gui` 的主程序。预览与 WebUI（`--gui`）是两个独立入口。预览在主进程的初始线程上打开 GPUI Kit 窗口，使用内存草稿，不打开账号、直播会话或数据目录。关闭窗口即退出。
+
+- `crates/gui`：窗口、导航、表单和预览。页面切换保留编辑状态。
+- `crates/engine`：有界命令队列与事件队列。窗口非阻塞提交，Go 协程按顺序消费；界面按请求号匹配回执，关闭时唤醒等待方并丢弃未处理命令。
+- `crates/ffi` 和 `internal/native`：静态链接的 C ABI 边界。版本查询返回主程序版本，尚未接入的操作只返回提示，表单内容留在窗口内。
+
+### 浮层与语音
+
 **浮层两种后端**由构建标签选择，入口文件同为 `main.go`：
 
 - 原生浮层：`backend_native.go`（`!qt`），渲染代码在 `internal/overlay/native`，按平台分为 AppKit（`overlay_darwin.go`、`panel_darwin.m`）、Wayland layer-shell（`overlay_linux.go`、`wayland_linux.c`）和 Win32 分层窗口（`overlay_windows.go` 等）。

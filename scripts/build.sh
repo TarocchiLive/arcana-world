@@ -3,9 +3,10 @@ set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: bash scripts/build.sh [build|webui|overlay|overlay-qt|tts|rtmpsrt|desktop|desktop-native]
+Usage: bash scripts/build.sh [build|gui|webui|overlay|overlay-qt|tts|rtmpsrt|desktop|desktop-native]
 
 build           Build the standalone TUI (and the WebUI launcher on Windows).
+gui             Build the main executable with the statically linked GPUI preview (--native-gui).
 desktop         Build the TUI, speech helper, and both overlay backends.
 desktop-native  Build without Qt; remove Qt files owned by an earlier build.
 webui           Build the Windows-only WebUI launcher.
@@ -50,7 +51,7 @@ if (( $# > 1 )); then
 fi
 case "$target" in
   -h|--help) usage; exit 0 ;;
-  build|webui|overlay|overlay-qt|tts|rtmpsrt|desktop|desktop-native) ;;
+  build|gui|webui|overlay|overlay-qt|tts|rtmpsrt|desktop|desktop-native) ;;
   *) usage >&2; exit 2 ;;
 esac
 if [[ -n "${BUILD_JOBS:-}" && ! "$BUILD_JOBS" =~ ^[1-9][0-9]*$ ]]; then
@@ -178,6 +179,41 @@ build_tts() (
   python3 scripts/deploy-tts.py "$stage_dir" "$out_dir/libexec" "$GOOS" "$GOARCH"
 )
 
+# Rust 只输出静态归档。由 rustc 列出 GPUI 在当前平台需要的系统链接参数。
+build_gui() (
+  if [[ "$GOOS" != "$(go env GOHOSTOS)" || "$GOARCH" != "$(go env GOHOSTARCH)" ]]; then
+    echo 'GPUI requires the matching native Go, Rust and C toolchains.' >&2
+    exit 2
+  fi
+  local target_dir="$project_dir/target" archive libs flags
+  if [[ "$GOOS" == windows && "$(rustc --print host-tuple)" != *-gnu* ]]; then
+    echo 'Use a Rust GNU toolchain matching the cgo compiler.' >&2
+    exit 2
+  fi
+  local args=(--locked -p arcana-ffi)
+  if [[ "${GPUI_DRIVER_BUILD:-0}" == 1 ]]; then
+    args+=(--features driver)
+    target_dir+="/driver"
+  fi
+  mkdir -p "$out_dir" "$target_dir"
+  if [[ "$GOOS" == windows ]] && command -v cygpath >/dev/null; then
+    target_dir="$(cygpath -m "$target_dir")"
+  fi
+  cargo rustc "${args[@]}" --target-dir "$target_dir" -- \
+    --print "native-static-libs=$target_dir/native-libs.txt"
+  archive="$target_dir/debug/libarcana_ffi.a"
+  libs="$(<"$target_dir/native-libs.txt")"
+  # 保留静态注册的 GPUI 动作；归档只传给最终链接器，不参与 cgo 的中间探测。
+  if [[ "$GOOS" == darwin ]]; then
+    flags="-Wl,-dead_strip '-Wl,-force_load,$archive'"
+  else
+    flags="-Wl,--whole-archive '$archive' -Wl,--no-whole-archive"
+  fi
+  CGO_ENABLED=1 go build -tags nativegui -trimpath -buildvcs=false \
+    -ldflags="$tui_ldflags -linkmode=external \"-extldflags=$flags $libs\"" \
+    -o "$out_dir/arcana-world$suffix" ./cmd/arcana-world
+)
+
 build() {
   local component="$1" cgo tags='' output flags="$ldflags" command
   if [[ "$component" == tts ]]; then
@@ -228,6 +264,7 @@ if [[ "$target" == desktop-native && ! -f "$out_dir/libexec/.arcana-qt-files.jso
 fi
 
 case "$target" in
+  gui) build_gui ;;
   rtmpsrt)
     if [[ "$GOOS" != "$(go env GOHOSTOS)" || "$GOARCH" != "$(go env GOHOSTARCH)" ]]; then
       echo 'RTMPSRT runtime deployment requires the matching native host.' >&2

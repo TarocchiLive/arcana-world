@@ -1,4 +1,5 @@
 /bin/
+/target/
 *.test
 coverage.out
 /dist/

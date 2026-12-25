@@ -37,6 +37,7 @@ const (
 	CLIUpdateTimeout                  Key = "cli.update_timeout"
 	CLITUIUsage                       Key = "cli.tui_usage"
 	CLIGUIUsage                       Key = "cli.gui_usage"
+	CLINativeGUIUsage                 Key = "cli.native_gui_usage"
 	CLIDefaultTUIUsage                Key = "cli.default_tui_usage"
 	CLIDefaultGUIUsage                Key = "cli.default_gui_usage"
 	CLIUIModeConflict                 Key = "cli.ui_mode_conflict"

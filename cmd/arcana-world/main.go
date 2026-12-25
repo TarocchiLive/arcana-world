@@ -29,6 +29,9 @@ var version = "0.4.8"
 
 var logger = journal.Logger("main")
 
+// 仅静态链接 GPUI 的构建注册原生窗口入口。
+var runNativeGUI func(context.Context, string) error
+
 // logRunFailure 记录 runArgs 返回的错误；调用时日志必须仍处于打开状态。
 func logRunFailure(err *error) {
 	if *err != nil {
@@ -111,6 +114,10 @@ func runArgs(args []string) (err error) {
 	checkUpdate := flags.Bool("check-update", false, "")
 	enableTUI := flags.Bool("tui", false, "")
 	enableGUI := flags.Bool("gui", false, "")
+	var nativeGUI bool
+	if runNativeGUI != nil {
+		flags.BoolVar(&nativeGUI, "native-gui", false, "")
+	}
 	defaultTUI := flags.Bool("default-tui", false, "")
 	defaultGUI := flags.Bool("default-gui", false, "")
 	webPort := flags.Int("web-port", 5273, "")
@@ -137,6 +144,9 @@ func runArgs(args []string) (err error) {
 	flags.Lookup("check-update").Usage = i18n.T(i18n.CLIUpdateUsage)
 	flags.Lookup("tui").Usage = i18n.T(i18n.CLITUIUsage)
 	flags.Lookup("gui").Usage = i18n.T(i18n.CLIGUIUsage)
+	if runNativeGUI != nil {
+		flags.Lookup("native-gui").Usage = i18n.T(i18n.CLINativeGUIUsage)
+	}
 	flags.Lookup("default-tui").Usage = i18n.T(i18n.CLIDefaultTUIUsage)
 	flags.Lookup("default-gui").Usage = i18n.T(i18n.CLIDefaultGUIUsage)
 	flags.Lookup("web-port").Usage = i18n.T(i18n.CLIWebPortUsage)
@@ -166,7 +176,7 @@ func runArgs(args []string) (err error) {
 		return errors.New(i18n.T(i18n.CLIUpdateConflict))
 	}
 	modeCount := 0
-	for _, selected := range []bool{*enableTUI, *enableGUI, *defaultTUI, *defaultGUI} {
+	for _, selected := range []bool{*enableTUI, *enableGUI, nativeGUI, *defaultTUI, *defaultGUI} {
 		if selected {
 			modeCount++
 		}
@@ -212,6 +222,20 @@ func runArgs(args []string) (err error) {
 	})
 	if (*doctor || *checkUpdate) && webPortSet {
 		return errors.New(i18n.T(i18n.CLIUIModeConflict))
+	}
+	if nativeGUI {
+		conflict := false
+		flags.Visit(func(f *flag.Flag) {
+			if f.Name != "native-gui" && f.Name != "lang" {
+				conflict = true
+			}
+		})
+		if conflict {
+			return errors.New(i18n.T(i18n.CLIUIModeConflict))
+		}
+		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+		defer cancel()
+		return runNativeGUI(ctx, currentVersion())
 	}
 	if *defaultTUI || *defaultGUI {
 		conflict := false

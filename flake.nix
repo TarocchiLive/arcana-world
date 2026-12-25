@@ -3,9 +3,13 @@
 
   # 具体修订和内容哈希由 flake.lock 固定。
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+  inputs.rust-overlay = {
+    url = "github:oxalica/rust-overlay";
+    inputs.nixpkgs.follows = "nixpkgs";
+  };
 
   outputs =
-    { self, nixpkgs }:
+    { self, nixpkgs, rust-overlay }:
     let
       systems = [
         "x86_64-linux"
@@ -13,6 +17,19 @@
         "aarch64-darwin"
       ];
       forAllSystems = nixpkgs.lib.genAttrs systems;
+      guiEnv = pkgs: let
+        rust = (rust-overlay.lib.mkRustBin { } pkgs).fromRustupToolchainFile ./rust-toolchain.toml;
+        linux = pkgs.stdenv.isLinux;
+      in {
+        nativeBuildInputs = [ pkgs.go rust pkgs.pkg-config ];
+        buildInputs = pkgs.lib.optionals linux [
+          pkgs.fontconfig pkgs.freetype pkgs.libx11 pkgs.libxcb pkgs.libxkbcommon pkgs.wayland
+        ];
+        # WGPU 和窗口后端按需加载这些库，链接器无法自动保留其搜索路径。
+        runtimePath = pkgs.lib.makeLibraryPath (pkgs.lib.optionals linux [
+          pkgs.vulkan-loader pkgs.libGL pkgs.wayland pkgs.libxcursor
+        ]);
+      };
     in
     {
       packages = forAllSystems (
@@ -20,6 +37,7 @@
         let
           pkgs = import nixpkgs { inherit system; };
           vendorHash = "sha256-pczP2+cgD4jM1R+HnSOEL9PqIaquqJ8yU9LT3PIhtlI=";
+          gui = guiEnv pkgs;
         in
         rec {
           default = arcana-world-desktop;
@@ -67,6 +85,55 @@
               mainProgram = "arcana-world";
               platforms = systems;
             };
+          };
+          arcana-world-gui = pkgs.stdenv.mkDerivation {
+            pname = "arcana-world-gui";
+            inherit (arcana-world) version;
+            src = pkgs.lib.fileset.toSource {
+              root = ./.;
+              fileset = pkgs.lib.fileset.unions [
+                ./go.mod ./go.sum ./cmd ./internal ./LICENSE ./scripts/build.sh
+                ./Cargo.toml ./Cargo.lock ./rust-toolchain.toml ./crates
+                ./assets/arcana-world-icon.webp ./assets/arcana-world.webp
+              ];
+            };
+            nativeBuildInputs = gui.nativeBuildInputs ++ [ pkgs.rustPlatform.cargoSetupHook ]
+              ++ pkgs.lib.optionals pkgs.stdenv.isLinux [ pkgs.patchelf ];
+            inherit (gui) buildInputs;
+            cargoDeps = pkgs.rustPlatform.importCargoLock { lockFile = ./Cargo.lock; };
+            # 让 Apple 着色器构建脚本直接找到相邻的 gpui 源码，避免离线解析另一份 Cargo.lock。
+            postPatch = pkgs.lib.optionalString pkgs.stdenv.isDarwin ''
+              mv "$cargoDepsCopy"/gpui-[0-9]* "$cargoDepsCopy/gpui"
+            '';
+            env = {
+              CGO_ENABLED = "1";
+              GOTOOLCHAIN = "local";
+              GOPROXY = "file://${arcana-world.goModules}";
+              GOSUMDB = "off";
+              CARGO_NET_OFFLINE = "true";
+            };
+            buildPhase = ''
+              runHook preBuild
+              export HOME="$TMPDIR" CARGO_BUILD_JOBS="$NIX_BUILD_CORES"
+              VERSION="$version" bash scripts/build.sh gui
+              runHook postBuild
+            '';
+            doCheck = true;
+            checkPhase = ''
+              runHook preCheck
+              bin/arcana-world --help 2>&1 | grep -F -- -native-gui
+              runHook postCheck
+            '';
+            installPhase = ''
+              runHook preInstall
+              install -Dm755 bin/arcana-world "$out/bin/arcana-world"
+              install -Dm644 LICENSE "$out/share/licenses/arcana-world/LICENSE"
+              runHook postInstall
+            '';
+            postFixup = pkgs.lib.optionalString pkgs.stdenv.isLinux ''
+              patchelf --add-rpath '${gui.runtimePath}' "$out/bin/arcana-world"
+            '';
+            meta = arcana-world.meta // { description = "Arcana World with the native GPUI preview"; };
           };
           arcana-world-overlay-native = pkgs.buildGoModule {
             pname = "arcana-world-overlay-native";
@@ -277,6 +344,12 @@
         system:
         let
           pkgs = import nixpkgs { inherit system; };
+          gui = guiEnv pkgs;
+          guiShell = pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
+            shellHook = ''
+              export LD_LIBRARY_PATH="${gui.runtimePath}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+            '';
+          };
           # 构建语音原生库的 shell 共用：espeak-ng 以 -Wno-format 编译，与 Nix 默认的
           # -Werror=format-security 冲突；预编译依赖包面向 Ubuntu/macOS/Windows 工具链，Nix 环境始终从源码构建。
           ttsShellEnv = {
@@ -290,7 +363,7 @@
         rec {
           default = pkgs.mkShell (ttsShellEnv // {
             inputsFrom = [
-              arcana-world
+              arcana-world-gui
               arcana-world-overlay-native
               arcana-world-tts
             ];
@@ -305,6 +378,11 @@
                 pkgs.qt6.qtwayland pkgs.kdePackages.layer-shell-qt
               ]
             );
+            CGO_ENABLED = "1";
+            GOFLAGS = "-mod=readonly";
+          });
+          arcana-world-gui = pkgs.mkShell (guiShell // {
+            inherit (gui) nativeBuildInputs buildInputs;
             CGO_ENABLED = "1";
             GOFLAGS = "-mod=readonly";
           });
@@ -341,6 +419,16 @@
           program = "${self.packages.${system}.default}/bin/arcana-world";
           meta.description = self.packages.${system}.default.meta.description;
         };
+        arcana-world-gui = let
+          gui = self.packages.${system}.arcana-world-gui;
+          launcher = nixpkgs.legacyPackages.${system}.writeShellScript "arcana-world-gui" ''
+            exec ${gui}/bin/arcana-world --native-gui "$@"
+          '';
+        in {
+          type = "app";
+          program = "${launcher}";
+          meta.description = gui.meta.description;
+        };
         arcana-world-desktop = {
           type = "app";
           program = "${self.packages.${system}.arcana-world-desktop}/bin/arcana-world";
@@ -349,7 +437,7 @@
       });
 
       checks = forAllSystems (system: {
-        inherit (self.packages.${system}) arcana-world arcana-world-overlay-native arcana-world-tts arcana-world-desktop-native;
+        inherit (self.packages.${system}) arcana-world arcana-world-gui arcana-world-overlay-native arcana-world-tts arcana-world-desktop-native;
       } // nixpkgs.lib.optionalAttrs
         (!(nixpkgs.lib.hasSuffix "-darwin" system)
           || nixpkgs.lib.versionAtLeast (import nixpkgs { inherit system; }).qt6.qtbase.version "6.11") {
