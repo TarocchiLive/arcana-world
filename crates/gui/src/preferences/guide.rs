@@ -23,7 +23,8 @@ impl Guide {
         let search = input("搜索主题或步骤，例如 OBS、弹幕、登录", window, cx);
         let subscription = cx.subscribe(&search, |shell, input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
-                shell.preferences.guide.filter(&input.read(cx).value());
+                let guide = shell.preferences.guide.as_mut().unwrap();
+                guide.filter(&input.read(cx).value());
                 cx.notify();
             }
         });
@@ -58,8 +59,11 @@ impl Guide {
 }
 
 impl Shell {
-    pub(crate) fn guide(&mut self, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let guide = &self.preferences.guide;
+    pub(crate) fn guide(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let guide = self
+            .preferences
+            .guide
+            .get_or_insert_with(|| Guide::new(window, cx));
         let page = column()
             .w_full()
             .flex_none()
@@ -99,7 +103,7 @@ impl Shell {
                         .justify_start()
                         .w_full()
                         .on_click(cx.listener(move |shell, _, _, cx| {
-                            shell.preferences.guide.selected = topic.title;
+                            shell.preferences.guide.as_mut().unwrap().selected = topic.title;
                             cx.notify();
                         }));
                     if active.title == topic.title {

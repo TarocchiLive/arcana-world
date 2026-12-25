@@ -9,7 +9,6 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use std::sync::Arc;
 
 pub(super) fn palette(cx: &mut App) {
     Theme::update(cx, |theme| {
@@ -30,10 +29,6 @@ pub(super) fn palette(cx: &mut App) {
         colors.ring = colors.primary;
         theme.radius = px(7.);
     });
-}
-
-pub(super) fn artwork(bytes: &'static [u8]) -> Arc<Image> {
-    Arc::new(Image::from_bytes(ImageFormat::Webp, bytes.to_vec()))
 }
 
 pub(super) fn row() -> Div {

@@ -15,7 +15,7 @@ use gpui_kit::{
     prelude::*,
     *,
 };
-use std::{cell::RefCell, collections::VecDeque, rc::Rc, sync::Arc};
+use std::{cell::RefCell, collections::VecDeque, rc::Rc};
 use ui::*;
 
 gpui_kit::actions!(arcana, [Quit]);
@@ -114,8 +114,6 @@ struct Shell {
     version: SharedString,
     page: Page,
     scroll: ScrollHandle,
-    avatar: Arc<Image>,
-    artwork: Arc<Image>,
     studio: studio::Studio,
     outputs: outputs::Outputs,
     preferences: preferences::Preferences,
@@ -152,11 +150,9 @@ impl Shell {
             version: SharedString::default(),
             page: Page::Studio,
             scroll: ScrollHandle::new(),
-            avatar: artwork(include_bytes!("../../../assets/arcana-world-icon.webp")),
-            artwork: artwork(include_bytes!("../../../assets/arcana-world.webp")),
             studio: studio::Studio::new(window, cx),
             outputs: outputs::Outputs::new(window, cx),
-            preferences: preferences::Preferences::new(window, cx),
+            preferences: preferences::Preferences::new(),
         };
         shell.request(Action::AppVersion, cx);
         shell
@@ -223,8 +219,9 @@ impl Shell {
                 row()
                     .px_2()
                     .mb_5()
-                    .child(img(self.avatar.clone()).size(px(36.)))
-                    .when(!compact, |row| row.child(heading("Arcana World"))),
+                    .h(px(36.))
+                    .justify_center()
+                    .child(heading(if compact { "AW" } else { "Arcana World" })),
             );
         for (index, page) in Page::ALL.into_iter().enumerate() {
             let (title, glyph) = page.info();
@@ -310,7 +307,7 @@ impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let page = match self.page {
             Page::Studio => self.studio(cx),
-            Page::Chat => self.chat(cx),
+            Page::Chat => self.chat(window, cx),
             Page::Outputs => self.outputs(window, cx),
             Page::Accounts => self.accounts(window, cx),
             Page::Settings => self.settings(window, cx),

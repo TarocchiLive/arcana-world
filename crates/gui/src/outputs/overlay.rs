@@ -7,7 +7,6 @@ use gpui_kit::component::{
     color_picker::{ColorPickerState, ColorSelect},
     input::Input,
 };
-use std::sync::Arc;
 
 const ANCHORS: [&str; 9] = [
     "左上", "上中", "右上", "左中", "居中", "右中", "左下", "下中", "右下",
@@ -39,10 +38,10 @@ pub(super) struct Overlay {
     weight: Number,
     italic: bool,
     outline: bool,
-    colors: [Entity<ColorPickerState>; PALETTE.len()],
+    colors: Option<[Entity<ColorPickerState>; PALETTE.len()]>,
     text_alpha: Percent,
     background_alpha: Percent,
-    _subscriptions: Vec<Subscription>,
+    subscriptions: Vec<Subscription>,
     align: usize,
     history_scale: Number,
     latest_scale: Number,
@@ -78,16 +77,10 @@ impl Overlay {
                 .placeholder("系统默认字体")
                 .validate(|s, _| s.len() <= 256 && !s.contains('\0'))
         });
-        let mut subscriptions = Vec::with_capacity(PALETTE.len() + 1);
-        subscriptions.push(cx.subscribe(&font, |_, _, event: &InputEvent, cx| {
+        let font_subscription = cx.subscribe(&font, |_, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 cx.notify();
             }
-        }));
-        let colors = PALETTE.map(|(_, hex)| {
-            let state = cx.new(|cx| ColorPickerState::new(window, cx).default_value(rgb(hex)));
-            subscriptions.push(cx.observe(&state, |_, _, cx| cx.notify()));
-            state
         });
         Self {
             tab: 0,
@@ -111,10 +104,10 @@ impl Overlay {
             weight: Number::new("字重", 500, 100, 900, window, cx),
             italic: false,
             outline: true,
-            colors,
+            colors: None,
             text_alpha: Percent::new(100., cx),
             background_alpha: Percent::new(35., cx),
-            _subscriptions: subscriptions,
+            subscriptions: vec![font_subscription],
             align: 0,
             history_scale: Number::new("历史文字（%）", 100, 50, 150, window, cx),
             latest_scale: Number::new("最新文字（%）", 100, 50, 200, window, cx),
@@ -138,7 +131,7 @@ impl Overlay {
         }
     }
 
-    pub(super) fn view(&self, artwork: &Arc<Image>, cx: &mut Context<Shell>) -> Div {
+    pub(super) fn view(&mut self, window: &mut Window, cx: &mut Context<Shell>) -> Div {
         let styles = tabs(
             "outputs-style",
             &["原生浮层", "精美浮层"],
@@ -167,14 +160,14 @@ impl Overlay {
         let panel = match self.tab {
             0 => self.layout(cx),
             1 => self.typography(cx),
-            2 => self.palette(cx),
+            2 => self.palette(window, cx),
             _ => self.motion(cx),
         };
         card(cx)
             .child(row().child(styles).child(div().flex_1())
                 .child(muted(format!("{} × {} · {}", self.width.get(), self.height.get(), ANCHORS[self.anchor])))
                 .child(toggle("示例预览", self.preview, cx, |o, v| o.appearance().preview = v)))
-            .when(self.preview, |card| card.child(self.sample(artwork, cx)))
+            .when(self.preview, |card| card.child(self.sample(cx)))
             .child(row().justify_between().child(nav)
                 .child(button("outputs-reset", "恢复默认外观").ghost().icon(I::RotateCcw)
                     .on_click(cx.listener(|_, _, window, cx| {
@@ -291,11 +284,20 @@ impl Overlay {
             })
     }
 
-    fn palette(&self, cx: &Context<Shell>) -> Div {
+    fn palette(&mut self, window: &mut Window, cx: &mut Context<Shell>) -> Div {
+        let colors = self.colors.get_or_insert_with(|| {
+            self.subscriptions.reserve(PALETTE.len());
+            PALETTE.map(|(_, hex)| {
+                let state = cx.new(|cx| ColorPickerState::new(window, cx).default_value(rgb(hex)));
+                self.subscriptions
+                    .push(cx.observe(&state, |_, _, cx| cx.notify()));
+                state
+            })
+        });
         let color = |i: usize| {
             field(
                 PALETTE[i].0,
-                ColorSelect::new(&self.colors[i])
+                ColorSelect::new(&colors[i])
                     .accessibility_label(PALETTE[i].0)
                     .w_full(),
             )

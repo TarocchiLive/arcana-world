@@ -190,7 +190,7 @@ build_gui() (
     echo 'Use a Rust GNU toolchain matching the cgo compiler.' >&2
     exit 2
   fi
-  local args=(--locked -p arcana-ffi)
+  local args=(--release --locked -p arcana-ffi)
   if [[ "${GPUI_DRIVER_BUILD:-0}" == 1 ]]; then
     args+=(--features driver)
     target_dir+="/driver"
@@ -201,13 +201,13 @@ build_gui() (
   fi
   cargo rustc "${args[@]}" --target-dir "$target_dir" -- \
     --print "native-static-libs=$target_dir/native-libs.txt"
-  archive="$target_dir/debug/libarcana_ffi.a"
+  archive="$target_dir/release/libarcana_ffi.a"
   libs="$(<"$target_dir/native-libs.txt")"
   # 保留静态注册的 GPUI 动作；归档只传给最终链接器，不参与 cgo 的中间探测。
   if [[ "$GOOS" == darwin ]]; then
     flags="-Wl,-dead_strip '-Wl,-force_load,$archive'"
   else
-    flags="-Wl,--whole-archive '$archive' -Wl,--no-whole-archive"
+    flags="-Wl,--gc-sections -Wl,--whole-archive '$archive' -Wl,--no-whole-archive"
   fi
   CGO_ENABLED=1 go build -tags nativegui -trimpath -buildvcs=false \
     -ldflags="$tui_ldflags -linkmode=external \"-extldflags=$flags $libs\"" \

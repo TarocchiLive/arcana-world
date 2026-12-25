@@ -94,7 +94,6 @@
               fileset = pkgs.lib.fileset.unions [
                 ./go.mod ./go.sum ./cmd ./internal ./LICENSE ./scripts/build.sh
                 ./Cargo.toml ./Cargo.lock ./rust-toolchain.toml ./crates
-                ./assets/arcana-world-icon.webp ./assets/arcana-world.webp
               ];
             };
             nativeBuildInputs = gui.nativeBuildInputs ++ [ pkgs.rustPlatform.cargoSetupHook ]

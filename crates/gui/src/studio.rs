@@ -17,23 +17,37 @@ pub(super) struct Studio {
     delay: Entity<InputState>,
     filter: usize,
     blocked: [Entity<InputState>; 2],
-    message: Entity<InputState>,
-    search: Entity<InputState>,
+    chat: std::cell::OnceCell<ChatInputs>,
     channel: usize,
     members: usize,
     mute_duration: usize,
     paused: bool,
+}
+
+struct ChatInputs {
+    message: Entity<InputState>,
+    search: Entity<InputState>,
     _send: Subscription,
+}
+
+impl ChatInputs {
+    fn new(window: &mut Window, cx: &mut Context<Shell>) -> Self {
+        let message = input("发条弹幕…", window, cx);
+        let send = cx.subscribe(&message, |shell, input, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                shell.send_chat(&input, cx);
+            }
+        });
+        Self {
+            message,
+            search: input("搜索昵称或 UID", window, cx),
+            _send: send,
+        }
+    }
 }
 
 impl Studio {
     pub(super) fn new(window: &mut Window, cx: &mut Context<Shell>) -> Self {
-        let message = input("发条弹幕…", window, cx);
-        let send = cx.subscribe(&message, |shell, _, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::PressEnter { .. }) {
-                shell.send_chat(cx);
-            }
-        });
         Self {
             title: input("给这场直播起个标题", window, cx),
             announcement: input("向观众介绍今天的直播内容", window, cx),
@@ -49,13 +63,11 @@ impl Studio {
             }),
             filter: 0,
             blocked: std::array::from_fn(|_| input("输入屏蔽词", window, cx)),
-            message,
-            search: input("搜索昵称或 UID", window, cx),
+            chat: Default::default(),
             channel: 0,
             members: 0,
             mute_duration: 0,
             paused: false,
-            _send: send,
         }
     }
 }
@@ -118,19 +130,9 @@ impl Shell {
                     .child(self.control(Action::SaveBlocklist, I::Check, cx)),
             );
         let welcome = card(cx)
-            .relative()
-            .overflow_hidden()
             .gap_2()
             .bg(cx.theme().primary.opacity(0.1))
             .border_color(cx.theme().primary.opacity(0.18))
-            .child(
-                img(self.artwork.clone())
-                    .absolute()
-                    .w(px(176.))
-                    .h(px(249.))
-                    .right(px(-30.))
-                    .top(px(-26.)),
-            )
             .child(muted("BILIBILI LIVE"))
             .child(heading("准备开播").text_size(px(22.)))
             .child(muted("尚未绑定直播间"))
@@ -204,16 +206,19 @@ impl Shell {
             .into_any_element()
     }
 
-    fn send_chat(&mut self, cx: &mut Context<Self>) {
-        if self.studio.message.read(cx).value().trim().is_empty() {
+    fn send_chat(&mut self, message: &Entity<InputState>, cx: &mut Context<Self>) {
+        if message.read(cx).value().trim().is_empty() {
             self.notice("请输入弹幕内容", cx);
         } else {
             self.request(Action::SendChat, cx);
         }
     }
 
-    pub(super) fn chat(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn chat(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let studio = &self.studio;
+        let inputs = studio.chat.get_or_init(|| ChatInputs::new(window, cx));
+        let message = inputs.message.clone();
+        let search = inputs.search.clone();
         let timeline = card(cx)
             .child(
                 row().justify_between().child(heading("实时消息")).child(
@@ -258,12 +263,14 @@ impl Shell {
             )
             .child(
                 row()
-                    .child(div().min_w_0().flex_1().child(Input::new(&studio.message)))
+                    .child(div().min_w_0().flex_1().child(Input::new(&message)))
                     .child(
                         button("send", "发送")
                             .primary()
                             .icon(icon(I::Send))
-                            .on_click(cx.listener(|shell, _, _, cx| shell.send_chat(cx))),
+                            .on_click(
+                                cx.listener(move |shell, _, _, cx| shell.send_chat(&message, cx)),
+                            ),
                     ),
             );
         let people = card(cx)
@@ -286,15 +293,15 @@ impl Shell {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .child(Input::new(&studio.search).cleanable(true)),
+                            .child(Input::new(&search).cleanable(true)),
                     )
                     .child(
                         Button::new("search-member")
                             .icon(I::Search)
                             .tooltip("查找观众")
                             .accessibility_label("查找观众")
-                            .on_click(cx.listener(|shell, _, _, cx| {
-                                if shell.studio.search.read(cx).value().trim().is_empty() {
+                            .on_click(cx.listener(move |shell, _, _, cx| {
+                                if search.read(cx).value().trim().is_empty() {
                                     shell.notice("请输入昵称或 UID", cx);
                                 } else {
                                     shell.request(Action::SearchMember, cx);
@@ -338,6 +345,7 @@ impl Shell {
                     _ => None,
                 },
                 |panel, action| {
+                    let search = inputs.search.clone();
                     panel.child(
                         button(
                             "moderate",
@@ -349,9 +357,9 @@ impl Shell {
                         )
                         .on_click(cx.listener(
                             move |shell, _, window, cx| {
-                                if shell.studio.search.read(cx).value().trim().is_empty() {
+                                if search.read(cx).value().trim().is_empty() {
                                     shell.notice("请先输入要管理的昵称或 UID", cx);
-                                    shell.studio.search.focus_handle(cx).focus(window, cx);
+                                    search.focus_handle(cx).focus(window, cx);
                                     return;
                                 }
                                 shell.open_action(action, window, cx);

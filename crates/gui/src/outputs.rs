@@ -158,7 +158,7 @@ impl Shell {
             0 => state
                 .overlay
                 .get_or_insert_with(|| Overlay::new(window, cx))
-                .view(&self.artwork, cx),
+                .view(window, cx),
             1 => state
                 .voice
                 .get_or_insert_with(|| Voice::new(window, cx))

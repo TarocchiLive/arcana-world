@@ -1,6 +1,6 @@
 mod guide;
 
-use std::collections::VecDeque;
+use std::{cell::OnceCell, collections::VecDeque};
 
 use crate::{Action, Page, Shell, ui::*};
 use gpui_kit::{
@@ -22,62 +22,48 @@ const MAINTENANCE: usize = 3;
 const ACTIVITY: usize = 4;
 const CLEAR_CONFIRMATION: &str = "arcanaworldclear";
 
+struct ConnectionInputs {
+    obs_url: Entity<InputState>,
+    proxy: Entity<InputState>,
+    broadcast_addr: Entity<InputState>,
+}
+
 pub(super) struct Preferences {
     tab: usize,
-    obs_url: Entity<InputState>,
+    connections: OnceCell<ConnectionInputs>,
     auto_connect: bool,
     auto_stream: bool,
     protocol: usize,
-    proxy: Entity<InputState>,
     broadcast: bool,
-    broadcast_addr: Entity<InputState>,
     listen: bool,
     other_events: bool,
-    chat_limit: Entity<InputState>,
+    chat_limit: OnceCell<Entity<InputState>>,
     stop_obs: bool,
     stop_live: bool,
     check_updates: bool,
-    clear_confirmation: Entity<InputState>,
-    _confirmation_subscription: Subscription,
+    clear_confirmation: OnceCell<(Entity<InputState>, Subscription)>,
     paused_activity: Option<VecDeque<SharedString>>,
-    guide: guide::Guide,
+    guide: Option<guide::Guide>,
 }
 
 impl Preferences {
-    pub(super) fn new(window: &mut Window, cx: &mut Context<Shell>) -> Self {
-        let clear_confirmation = input("输入 arcanaworldclear 确认", window, cx);
-        let confirmation_subscription =
-            cx.subscribe(&clear_confirmation, |_, _, event: &InputEvent, cx| {
-                if matches!(event, InputEvent::Change) {
-                    cx.notify();
-                }
-            });
+    pub(super) fn new() -> Self {
         Self {
             tab: CONNECTIONS,
-            obs_url: cx.new(|cx| InputState::new(window, cx).default_value("ws://127.0.0.1:4455")),
+            connections: OnceCell::new(),
             auto_connect: true,
             auto_stream: true,
             protocol: 0,
-            proxy: input("例如 http://127.0.0.1:7890", window, cx),
             broadcast: false,
-            broadcast_addr: cx
-                .new(|cx| InputState::new(window, cx).default_value("127.0.0.1:7391")),
             listen: true,
             other_events: false,
-            chat_limit: cx.new(|cx| {
-                InputState::new(window, cx)
-                    .default_value("30")
-                    .min(1.)
-                    .max(1000.)
-                    .validate(|value, _| value.bytes().all(|c| c.is_ascii_digit()))
-            }),
+            chat_limit: OnceCell::new(),
             stop_obs: true,
             stop_live: true,
             check_updates: true,
-            clear_confirmation,
-            _confirmation_subscription: confirmation_subscription,
+            clear_confirmation: OnceCell::new(),
             paused_activity: None,
-            guide: guide::Guide::new(window, cx),
+            guide: None,
         }
     }
 
@@ -105,7 +91,16 @@ impl Preferences {
         )
     }
 
-    fn connections(&mut self, cx: &mut Context<Shell>) -> Div {
+    fn connections(&mut self, window: &mut Window, cx: &mut Context<Shell>) -> Div {
+        let fields = self.connections.get_or_init(|| ConnectionInputs {
+            obs_url: cx.new(|cx| InputState::new(window, cx).default_value("ws://127.0.0.1:4455")),
+            proxy: input("例如 http://127.0.0.1:7890", window, cx),
+            broadcast_addr: cx
+                .new(|cx| InputState::new(window, cx).default_value("127.0.0.1:7391")),
+        });
+        let obs_url = Input::new(&fields.obs_url);
+        let proxy = Input::new(&fields.proxy).cleanable(true);
+        let broadcast_addr = Input::new(&fields.broadcast_addr).disabled(!self.broadcast);
         let protocol = tabs(
             "settings-protocol",
             &["RTMP", "RTMPSRT", "SRT 优先", "仅 SRT"],
@@ -124,7 +119,7 @@ impl Preferences {
             .child(
                 card(cx)
                     .child(section(I::Monitor, "OBS Studio"))
-                    .child(field("WebSocket 地址", Input::new(&self.obs_url)))
+                    .child(field("WebSocket 地址", obs_url))
                     .child(setting(
                         "OBS 密码",
                         "使用 OBS 的服务器密码，不是 B 站密码。",
@@ -148,10 +143,7 @@ impl Preferences {
             .child(
                 card(cx)
                     .child(section(I::Network, "网络代理"))
-                    .child(field(
-                        "HTTP、HTTPS 或 SOCKS5 地址",
-                        Input::new(&self.proxy).cleanable(true),
-                    ))
+                    .child(field("HTTP、HTTPS 或 SOCKS5 地址", proxy))
                     .child(muted(
                         "留空使用系统环境变量，输入 direct 直连。请勿填写账号或密码。",
                     )),
@@ -165,10 +157,7 @@ impl Preferences {
                         |p| &mut p.broadcast,
                         cx,
                     ))
-                    .child(field(
-                        "监听地址（IP:端口）",
-                        Input::new(&self.broadcast_addr).disabled(!self.broadcast),
-                    ))
+                    .child(field("监听地址（IP:端口）", broadcast_addr))
                     .child(setting(
                         "访问令牌",
                         "建议启用验证，防止其他网页读取广播内容。",
@@ -180,7 +169,16 @@ impl Preferences {
             )
     }
 
-    fn behavior(&mut self, cx: &Context<Shell>) -> Div {
+    fn behavior(&mut self, window: &mut Window, cx: &mut Context<Shell>) -> Div {
+        let limit = NumberInput::new(self.chat_limit.get_or_init(|| {
+            cx.new(|cx| {
+                InputState::new(window, cx)
+                    .default_value("30")
+                    .min(1.)
+                    .max(1000.)
+                    .validate(|value, _| value.bytes().all(|c| c.is_ascii_digit()))
+            })
+        }));
         column()
             .flex_none()
             .child(
@@ -201,7 +199,7 @@ impl Preferences {
                     .child(setting(
                         "保留消息数",
                         "实时列表保留 1 至 1000 条消息，不影响本地历史。",
-                        NumberInput::new(&self.chat_limit)
+                        limit
                             .accessibility_label("保留消息数")
                             .placeholder("1–1000")
                             .w(px(148.)),
@@ -225,8 +223,18 @@ impl Preferences {
             )
     }
 
-    fn maintenance(&self, cx: &Context<Shell>) -> Div {
-        let confirmed = &*self.clear_confirmation.read(cx).value() == CLEAR_CONFIRMATION;
+    fn maintenance(&self, window: &mut Window, cx: &mut Context<Shell>) -> Div {
+        let (confirmation, _) = self.clear_confirmation.get_or_init(|| {
+            let state = input("输入 arcanaworldclear 确认", window, cx);
+            let subscription = cx.subscribe(&state, |_, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify();
+                }
+            });
+            (state, subscription)
+        });
+        let confirmation = confirmation.clone();
+        let confirmed = &*confirmation.read(cx).value() == CLEAR_CONFIRMATION;
         column()
             .flex_none()
             .child(
@@ -259,10 +267,10 @@ impl Preferences {
                     .child(muted("清除范围包括设置、登录信息、弹幕历史、日志和模板。请先备份；本地语音模型会保留。"))
                     .child(row().child(muted("请输入以下文字确认：")).child(badge(CLEAR_CONFIRMATION)))
                     .child(row()
-                        .child(div().flex_1().min_w_0().child(Input::new(&self.clear_confirmation).cleanable(true)))
+                        .child(div().flex_1().min_w_0().child(Input::new(&confirmation).cleanable(true)))
                         .child(button("settings-clear-data", "清除应用数据").danger().disabled(!confirmed)
-                            .on_click(cx.listener(|shell, _, window, cx| {
-                                shell.preferences.clear_confirmation.update(cx, |state, cx| state.set_value("", window, cx));
+                            .on_click(cx.listener(move |shell, _, window, cx| {
+                                confirmation.update(cx, |state, cx| state.set_value("", window, cx));
                                 shell.request(Action::ClearData, cx);
                             })))),
             )
@@ -274,7 +282,7 @@ fn section(name: I, title: &'static str) -> Div {
 }
 
 impl Shell {
-    pub(super) fn settings(&mut self, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn settings(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let tab = self.preferences.tab;
         let navigation = tabs(
             "settings-tabs",
@@ -284,8 +292,8 @@ impl Shell {
             |shell, index, _| shell.preferences.tab = index,
         );
         let content = match tab {
-            CONNECTIONS => self.preferences.connections(cx),
-            BEHAVIOR => self.preferences.behavior(cx),
+            CONNECTIONS => self.preferences.connections(window, cx),
+            BEHAVIOR => self.preferences.behavior(window, cx),
             UPDATES => card(cx)
                 .child(
                     row()
@@ -306,7 +314,7 @@ impl Shell {
                         cx.listener(|shell, _, _, cx| shell.request(Action::CheckUpdate, cx)),
                     ),
                 )),
-            MAINTENANCE => self.preferences.maintenance(cx),
+            MAINTENANCE => self.preferences.maintenance(window, cx),
             ACTIVITY => self.activity_view(cx),
             _ => unreachable!(),
         };
@@ -420,7 +428,7 @@ impl Shell {
                                 .on_click(cx.listener(|shell, _, window, cx| shell.open_action(Action::Login, window, cx))))
                             .child(button("accounts-help", "登录帮助").ghost()
                                 .on_click(cx.listener(|shell, _, window, cx| {
-                                    shell.preferences.guide.show_login(window, cx);
+                                    shell.preferences.guide.get_or_insert_with(|| guide::Guide::new(window, cx)).show_login(window, cx);
                                     shell.navigate(Page::Guide, cx);
                                 }))))),
             )

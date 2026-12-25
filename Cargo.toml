@@ -17,3 +17,6 @@ gpui-kit = "1.1.0"
 
 [profile.dev]
 debug = 0
+
+[profile.release]
+opt-level = "s"

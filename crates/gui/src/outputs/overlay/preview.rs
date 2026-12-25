@@ -24,13 +24,13 @@ fn offset(anchor: usize, room: f32, delta: f32) -> f32 {
 
 impl Overlay {
     fn color(&self, index: usize, cx: &App) -> Hsla {
-        self.colors[index]
-            .read(cx)
-            .displayed_color()
+        self.colors
+            .as_ref()
+            .and_then(|colors| colors[index].read(cx).displayed_color())
             .unwrap_or_else(|| rgb(PALETTE[index].1).into())
     }
 
-    pub(super) fn sample(&self, artwork: &Arc<Image>, cx: &App) -> Div {
+    pub(super) fn sample(&self, cx: &App) -> Div {
         let width = self.width.get();
         let height = self.height.get();
         let anchor = self.anchor;
@@ -51,15 +51,6 @@ impl Overlay {
                 linear_color_stop(rgb(0x292945), 0.),
                 linear_color_stop(rgb(0x7466a1), 1.),
             ))
-            .child(
-                img(artwork.clone())
-                    .absolute()
-                    .w(px(324.))
-                    .h(px(459.))
-                    .right(px(8.))
-                    .top(px(-36.))
-                    .opacity(0.78),
-            )
             .child(
                 div().absolute().inset_0().p(px(12.)).child(
                     canvas(
