@@ -1,0 +1,187 @@
+syntax = "proto3";
+package native;
+option go_package = "arcana-world/internal/native/wire";
+
+// 同一二进制内两个前端适配层的命令；0 为无效操作，代次由 Go 发布。
+enum Action {
+  INVALID = 0;
+  INITIALIZE = 1;
+  LOGIN = 2;
+  POLL_LOGIN = 3;
+  CANCEL_LOGIN = 4;
+  SWITCH_ACCOUNT = 5;
+  DELETE_ACCOUNT = 6;
+  REFRESH_ROOM = 7;
+  SAVE_ROOM = 8;
+  COVER = 9;
+  CATEGORY = 10;
+  STREAM_INFO = 11;
+  START_LIVE = 12;
+  STOP_LIVE = 13;
+  CONNECT_OBS = 14;
+  DISCONNECT_OBS = 15;
+  SAVE_BLOCKLIST = 16;
+  SAVE_SETTINGS = 17;
+  CHECK_UPDATE = 18;
+  RESET_SETTINGS = 19;
+  CLEAR_DATA = 20;
+  SAVE_OUTPUTS = 21;
+  CHOOSE_DISPLAYS = 22;
+  PREVIEW_VOICE = 23;
+  STOP_VOICE = 24;
+  INSTALL_VOICE_MODEL = 25;
+  VERIFY_VOICE_MODEL = 26;
+  SET_AREA = 27;
+  UPLOAD_COVER = 28;
+  CONFIRM_LOGIN = 29;
+  reserved 30;
+  SAVE_OBS_PASSWORD = 31;
+  SAVE_BROADCAST_TOKEN = 32;
+  SAVE_VOICE_KEY = 33;
+  CANCEL = 34;
+  CANCEL_COVER = 35;
+  QUERY_ROOM = 36;
+  REFRAME_COVER = 37;
+  VIEW_COVER = 38;
+  SEND_CHAT = 39;
+  LIST_VIEWERS = 40;
+  SEARCH_VIEWERS = 41;
+  MODERATE = 42;
+  PREVIEW_OVERLAY = 43;
+  SAVE_THEME = 44;
+  LOGIN_LINK = 45;
+  // 页面订阅独立于业务命令；推送用 operation_id 回传本次进入的请求号。
+  SET_CHAT_VISIBLE = 46;
+}
+message Request {
+  uint64 id = 1;
+  Action action = 2;
+  uint64 generation = 3;
+  string uid = 4;
+  int64 room_id = 5;
+  int64 area_id = 6;
+  RoomChanges room = 7;
+  Settings settings = 8;
+  Blocklist blocklist = 9;
+  Outputs outputs = 10;
+  string path = 11;
+  string secret = 12;
+  string provider = 13;
+  uint64 operation_id = 14;
+  string confirmation = 15;
+  Framing framing = 16;
+  string text = 17;
+  ViewerGroup group = 18;
+  int64 target = 19;
+  int64 hours = 20;
+  bool remove = 21;
+  bool preview = 22;
+  string theme = 23;
+  bool chat_visible = 24;
+}
+message Reply {
+  uint64 id = 1;
+  uint64 generation = 2;
+  string error = 3;
+  string notice = 4;
+  string version = 5;
+  Identity identity = 6;
+  Room room = 7;
+  Obs obs = 8;
+  Settings settings = 9;
+  Blocklist blocklist = 10;
+  Outputs outputs = 11;
+  Login login = 12;
+  repeated Area areas = 13;
+  bytes cover_jpeg = 14;
+  Stream stream = 15;
+  repeated Display displays = 16;
+  bool quit = 17;
+  uint64 operation_id = 18;
+  bool room_cleared = 19;
+  string update_url = 20;
+  bool exit_controls_live = 21;
+  Framing framing = 22;
+  ChatFeed chat = 23;
+  ViewerList viewers = 24;
+  optional bool overlay_preview = 25;
+  bytes thumbnail = 26;
+  string progress = 27;
+}
+enum ViewerGroup { AUDIENCE = 0; FLEET = 1; ADMINS = 2; BLOCKS = 3; MUTES = 4; }
+message Viewer {
+  int64 uid = 1; string name = 2; reserved 3; int64 rank = 4;
+  bool mystery = 5; string role = 6; string score = 7; string medal = 8;
+}
+message ViewerList { repeated Viewer entries = 1; int64 total = 2; ViewerGroup group = 3; }
+message ChatFeed {
+  int64 room_id = 1; bool connected = 2; string audience = 3;
+  repeated ChatMessage messages = 4; bool reset = 5; uint32 limit = 6;
+}
+message ChatMessage {
+  uint64 sequence = 1; int64 uid = 2; string name = 3; string medal = 4;
+  string time = 5; string kind = 6; string text = 7;
+  reserved 8;
+  bool mystery = 9; bool deleted = 10;
+}
+message Account { string uid = 1; string name = 2; }
+message Identity { repeated Account accounts = 1; string active_uid = 2; }
+message Login { bytes qr_png = 1; string pending_name = 2; bool polling = 3; bool scanned = 4; bool verification = 5; string url = 6; }
+message Obs { bool connected = 1; bool active = 2; bool reconnecting = 3; }
+message Stream { string address = 1; string key = 2; string protocol = 3; }
+message Area { int64 id = 1; string name = 2; string parent = 3; bool recent = 4; }
+message Room {
+  int64 id = 1; string title = 2; string announcement = 3; Area area = 4;
+  bool live = 5; repeated string tags = 6; optional int32 delay = 7;
+  string cover_status = 8; bool tags_loaded = 9;
+  bool has_cover = 10; bool stream_available = 11;
+  repeated string recent_titles = 12;
+}
+message Framing { int32 zoom = 1; double x = 2; double y = 3; int32 source_width = 4; int32 source_height = 5; }
+message RoomChanges {
+  optional string title = 1; optional string announcement = 2;
+  optional string tags = 3; optional int32 delay = 4;
+}
+message Blocklist { repeated string global = 1; repeated string tts = 2; }
+message Settings {
+  string obs_url = 1; bool auto_connect = 2; bool auto_stream = 3;
+  string protocol = 4; string proxy = 5; bool broadcast = 6; string broadcast_addr = 7;
+  bool listen = 8; bool other_events = 9; int32 chat_limit = 10;
+  bool stop_obs = 11; bool stop_live = 12; bool check_updates = 13;
+  bool proxy_locked = 14; bool auto_connect_locked = 15; bool auto_stream_locked = 16;
+  bool broadcast_locked = 17; bool proxy_hidden = 18; bool replace_proxy = 19;
+  string theme = 20;
+}
+message Display { string id = 1; string label = 2; bool selected = 3; }
+message Outputs {
+  Overlay overlay = 1; Voice voice = 2;
+  repeated string overlay_disabled = 3; repeated string voice_disabled = 4;
+  repeated string event_ids = 5; repeated string event_labels = 6;
+  bool overlay_locked = 7; bool voice_locked = 8;
+  Overlay default_overlay = 9;
+}
+message Overlay {
+  bool enabled = 1; bool elegant = 2; string content = 3; int32 anchor = 4;
+  double width = 5; double height = 6; double x = 7; double y = 8;
+  repeated double padding = 9; string font = 10; double size = 11; int32 weight = 12;
+  bool italic = 13; bool outline = 14; repeated string colors = 15;
+  double text_alpha = 16; double background_alpha = 17; string align = 18;
+  double history_scale = 19; double latest_scale = 20; double line_gap = 21;
+  double message_gap = 22; int32 max_messages = 23; int32 max_lines = 24;
+  double history_alpha = 25; bool gradient = 26; double radius = 27;
+  double border = 28; double shadow = 29; bool animate = 30; int32 duration = 31;
+  double distance = 32; bool idle_hide = 33; int32 timeout = 34; bool taskbar = 35;
+  repeated string displays = 36; bool explicit_displays = 37;
+}
+message Voice {
+  bool enabled = 1; string provider = 2; int32 volume = 3; repeated Provider providers = 4;
+}
+message Provider {
+  string id = 1; string label = 2; repeated Parameter fields = 3;
+  bool model = 4; bool installed = 5; int64 archive_size = 6;
+  string model_status = 7;
+}
+message Parameter {
+  string id = 1; string label = 2; string value = 3; bool secret = 4;
+  repeated string options = 5; repeated string labels = 6;
+}

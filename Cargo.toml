@@ -13,7 +13,7 @@ publish = false
 arcana-engine = { path = "crates/engine" }
 arcana-gui = { path = "crates/gui" }
 async-channel = "2.5"
-gpui-kit = "1.1.0"
+gpui-kit = { version = "1.1.0", default-features = false, features = ["component", "assets"] }
 
 [profile.dev]
 debug = 0

@@ -8,3 +8,4 @@ publish.workspace = true
 
 [dependencies]
 async-channel.workspace = true
+prost = "0.14"
