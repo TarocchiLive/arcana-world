@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 )
 
@@ -24,12 +25,12 @@ type Key string
 var localeFiles embed.FS
 
 var (
-	chineseCatalog = loadCatalog("zh-CN")
-	englishCatalog = loadCatalog("en")
+	chineseCatalog = sync.OnceValue(func() map[Key]string { return loadCatalog("zh-CN") })
+	englishCatalog = sync.OnceValue(func() map[Key]string { return loadCatalog("en") })
 )
 
 // T 返回当前语言的文案；缺译时回退中文，未知消息键原样返回以便定位问题。
-// 只查找启动时加载的只读词表，不解析模板，也不处理用户内容。
+// 各语言的只读词表在首次使用时加载一次。
 func T(key Key) string {
 	return ForLanguage(Language(), key)
 }
@@ -37,11 +38,11 @@ func T(key Key) string {
 // ForLanguage 用指定语言生成配置说明，不改变当前界面语言。
 func ForLanguage(language string, key Key) string {
 	if language == "en" {
-		if text, ok := englishCatalog[key]; ok {
+		if text, ok := englishCatalog()[key]; ok {
 			return text
 		}
 	}
-	if text, ok := chineseCatalog[key]; ok {
+	if text, ok := chineseCatalog()[key]; ok {
 		return text
 	}
 	return string(key)

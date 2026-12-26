@@ -259,9 +259,31 @@ func (h *History) append(roomID int64, raw []byte, projections ...projection) (b
 	return inserted, nil
 }
 
+// LatestSequence 读取房间已分配的最后序号，建立订阅起点时无需解码任何消息。
+func (h *History) LatestSequence(roomID int64) (uint64, error) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	if h.db == nil {
+		return 0, os.ErrClosed
+	}
+	var seq uint64
+	err := h.db.View(func(tx *bolt.Tx) error {
+		if room := tx.Bucket(roomsBucket).Bucket(key(uint64(roomID))); room != nil {
+			seq = room.Bucket(eventsBucket).Sequence()
+		}
+		return nil
+	})
+	return seq, err
+}
+
 // Page 按从新到旧的顺序返回序号严格小于 before 的记录；零表示从最新记录开始。
 // limit 非正时返回空页，不分配大缓冲区。
 func (h *History) Page(roomID int64, before uint64, limit int) ([]Event, error) {
+	return h.PageAfter(roomID, before, 0, limit)
+}
+
+// PageAfter 与 Page 的顺序及上界相同，只解码序号严格大于 after 的新事件。
+func (h *History) PageAfter(roomID int64, before, after uint64, limit int) ([]Event, error) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	if h.db == nil {
@@ -277,8 +299,10 @@ func (h *History) Page(roomID int64, before uint64, limit int) ([]Event, error) 
 			return nil
 		}
 		c := room.Bucket(eventsBucket).Cursor()
-		k, v := c.Last()
-		if before != 0 {
+		var k, v []byte
+		if before == 0 {
+			k, v = c.Last()
+		} else {
 			k, v = c.Seek(key(before))
 			if k == nil {
 				k, v = c.Last()
@@ -287,6 +311,9 @@ func (h *History) Page(roomID int64, before uint64, limit int) ([]Event, error) 
 			}
 		}
 		for ; k != nil && len(result) < limit; k, v = c.Prev() {
+			if binary.BigEndian.Uint64(k) <= after {
+				break
+			}
 			event, err := decodeHistoryEvent(room, roomID, k, v)
 			if err != nil {
 				return err
