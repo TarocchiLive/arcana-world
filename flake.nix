@@ -1,5 +1,5 @@
 {
-  description = "A lightweight TUI alternative to bilibili LiveHime";
+  description = "Arcana World: a terminal and native desktop client for Bilibili Live";
 
   # 具体修订和内容哈希由 flake.lock 固定。
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
@@ -37,6 +37,10 @@
         let
           pkgs = import nixpkgs { inherit system; };
           vendorHash = "sha256-pczP2+cgD4jM1R+HnSOEL9PqIaquqJ8yU9LT3PIhtlI=";
+          goSources = pkgs.lib.fileset.unions [
+            ./go.mod ./go.sum ./cmd ./LICENSE
+            (pkgs.lib.fileset.difference ./internal ./internal/native)
+          ];
           gui = guiEnv pkgs;
         in
         rec {
@@ -48,13 +52,9 @@
             src = pkgs.lib.fileset.toSource {
               root = ./.;
               fileset = pkgs.lib.fileset.unions [
-                ./go.mod
-                ./go.sum
-                ./cmd
-                ./internal
+                goSources
                 ./scripts/build-tts-native.py
                 ./scripts/tts-native
-                ./LICENSE
               ];
             };
 
@@ -92,7 +92,8 @@
             src = pkgs.lib.fileset.toSource {
               root = ./.;
               fileset = pkgs.lib.fileset.unions [
-                ./go.mod ./go.sum ./cmd ./internal ./LICENSE ./scripts/build.sh
+                # 两端生成的协议代码随源码构建，不需要 protoc。
+                goSources ./internal/native ./scripts/build.sh
                 ./Cargo.toml ./Cargo.lock ./rust-toolchain.toml ./crates
               ];
             };
@@ -120,7 +121,8 @@
             doCheck = true;
             checkPhase = ''
               runHook preCheck
-              bin/arcana-world --help 2>&1 | grep -F -- -native-gui
+              bash scripts/build.sh check-gui
+              bin/arcana-world --help 2>&1 | grep -E -- '^[[:space:]]+--?gui([[:space:]]|$)'
               runHook postCheck
             '';
             installPhase = ''
@@ -132,7 +134,7 @@
             postFixup = pkgs.lib.optionalString pkgs.stdenv.isLinux ''
               patchelf --add-rpath '${gui.runtimePath}' "$out/bin/arcana-world"
             '';
-            meta = arcana-world.meta // { description = "Arcana World with the native GPUI preview"; };
+            meta = arcana-world.meta // { description = "Arcana World with terminal and native graphical interfaces"; };
           };
           arcana-world-overlay-native = pkgs.buildGoModule {
             pname = "arcana-world-overlay-native";
@@ -312,11 +314,11 @@
           };
           arcana-world-desktop-native = pkgs.runCommand "arcana-world-desktop-native-${arcana-world.version}" {
             meta = arcana-world.meta // {
-              description = "Arcana World with native overlay and speech helper";
+              description = "Arcana World TUI and GUI with native overlay and speech helper";
             };
           } ''
             # 与 scripts/build.sh 使用的便携发行包布局保持一致。
-            install -Dm755 ${arcana-world}/bin/arcana-world "$out/bin/arcana-world"
+            install -Dm755 ${arcana-world-gui}/bin/arcana-world "$out/bin/arcana-world"
             install -Dm755 ${arcana-world-overlay-native}/libexec/arcana-world-overlay-native "$out/bin/libexec/arcana-world-overlay-native"
             mkdir -p "$out/bin/libexec" "$out/share/licenses"
             cp -R ${arcana-world-tts}/bin/. "$out/bin/libexec/"
@@ -324,11 +326,11 @@
             mkdir -p "$out/bin/lib"
             ln -s ${pkgs.lib.getLib pkgs.srt}/lib/libsrt.${if pkgs.stdenv.isDarwin then "dylib" else "so"} \
               "$out/bin/lib/libsrt.${if pkgs.stdenv.isDarwin then "dylib" else "so"}"
-            install -Dm644 ${arcana-world}/share/licenses/arcana-world/LICENSE \
+            install -Dm644 ${arcana-world-gui}/share/licenses/arcana-world/LICENSE \
               "$out/share/licenses/arcana-world/LICENSE"
           '';
           arcana-world-desktop = pkgs.runCommand "arcana-world-desktop-${arcana-world.version}" {
-            meta = arcana-world.meta // { description = "Arcana World with native and Elegant overlays"; };
+            meta = arcana-world.meta // { description = "Arcana World TUI and GUI with both overlays and speech helper"; };
           } ''
             mkdir -p "$out/bin/libexec"
             cp -R ${arcana-world-desktop-native}/bin/. "$out/bin/"
@@ -421,7 +423,7 @@
         arcana-world-gui = let
           gui = self.packages.${system}.arcana-world-gui;
           launcher = nixpkgs.legacyPackages.${system}.writeShellScript "arcana-world-gui" ''
-            exec ${gui}/bin/arcana-world --native-gui "$@"
+            exec ${gui}/bin/arcana-world --gui "$@"
           '';
         in {
           type = "app";

@@ -22,27 +22,22 @@ jobs:
           - os: macos-15
             goos: darwin
             goarch: arm64
-            target: desktop
             packs: qt tts
           - os: ubuntu-24.04
             goos: linux
             goarch: amd64
-            target: desktop
             packs: qt tts
           - os: ubuntu-24.04-arm
             goos: linux
             goarch: arm64
-            target: desktop
             packs: qt tts
           - os: windows-latest
             goos: windows
             goarch: amd64
-            target: desktop
             packs: qt tts
           - os: windows-11-arm
             goos: windows
             goarch: arm64
-            target: desktop-native
             packs: tts
     runs-on: ${{ matrix.os }}
     env:
@@ -56,16 +51,21 @@ jobs:
           go-version-file: go.mod
           cache: true
       - uses: ./.github/actions/setup-desktop
-      # 完整桌面构建验证源码产物可部署，再打包同一份 SDK 与运行库。
+      # 只通过对应 helper 验证 SDK 和运行库，不需要主程序或 Rust 工具链。
       - name: Build from source and pack
         shell: bash
         run: |
-          bash scripts/build.sh "${{ matrix.target }}"
-          "./bin/libexec/arcana-world-tts$([[ "$GOOS" == windows ]] && echo .exe)" -help
           for pack in ${{ matrix.packs }}; do
             case "$pack" in
-              qt) source_dir="$CMAKE_PREFIX_PATH" ;;
-              tts) source_dir="bin/.tts-native-$GOOS-$GOARCH/stage" ;;
+              qt)
+                bash scripts/build.sh overlay-qt
+                source_dir="$CMAKE_PREFIX_PATH"
+                ;;
+              tts)
+                bash scripts/build.sh tts
+                "./bin/libexec/arcana-world-tts$([[ "$GOOS" == windows ]] && echo .exe)" -help
+                source_dir="bin/.tts-native-$GOOS-$GOARCH/stage"
+                ;;
             esac
             python3 scripts/native-deps.py pack "$pack" "$GOOS" "$GOARCH" "$source_dir" dist
           done

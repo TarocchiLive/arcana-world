@@ -3,13 +3,13 @@ set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: bash scripts/build.sh [build|gui|webui|overlay|overlay-qt|tts|rtmpsrt|desktop|desktop-native]
+Usage: bash scripts/build.sh [build|gui|check-gui|overlay|overlay-qt|tts|rtmpsrt|desktop|desktop-native]
 
-build           Build the standalone TUI (and the WebUI launcher on Windows).
-gui             Build the main executable with the statically linked GPUI preview (--native-gui).
-desktop         Build the TUI, speech helper, and both overlay backends.
-desktop-native  Build without Qt; remove Qt files owned by an earlier build.
-webui           Build the Windows-only WebUI launcher.
+build           Minimal version: standalone pure Go TUI (CGO_ENABLED=0).
+gui             Build only the main executable with both --tui and native --gui.
+check-gui       Test the Go native adapter with the same Rust linkage as gui.
+desktop         Full version (default): TUI, GUI, speech helper and both overlay backends.
+desktop-native  Full version without Qt (Windows ARM64); remove Qt files owned by an earlier build.
 overlay         Build the native overlay helper.
 overlay-qt      Build and deploy the Qt overlay (native host only).
 tts             Build the speech helper and its runtime libraries (playback and local models on GPU or CPU).
@@ -17,6 +17,10 @@ rtmpsrt         Deploy optional libsrt and its dependencies beside an existing T
 
 Environment: GOOS, GOARCH, VERSION, OUT_DIR (default: bin), BUILD_JOBS (default: 2).
 Relative OUT_DIR paths are resolved from the project root.
+GUI and full builds require native Go, C/C++ and Rust (rust-toolchain.toml) toolchains.
+Linux GUI builds need pkg-config, FreeType, fontconfig, Wayland, XCB and xkbcommon-x11 development files.
+Windows GUI builds need Python 3, the Windows SDK (fxc.exe), llvm-mingw (GUI_CC, GUI_CXX)
+and a matching Rust *-pc-windows-gnullvm toolchain. Windows Qt builds require x64.
 Qt builds require CMake >= 3.24, Python 3, and the matching native Qt toolchain.
 Linux overlay builds also require patchelf, pkg-config, and xkeyboard-config data.
 LINUX_LICENSE_DIR optionally supplies redistribution licenses and SOURCE.txt for non-Debian builds.
@@ -44,14 +48,14 @@ TTS_NATIVE_CMAKE_ARGS passes extra options to the native CMake build.
 EOF
 }
 
-target="${1:-build}"
+target="${1:-desktop}"
 if (( $# > 1 )); then
   usage >&2
   exit 2
 fi
 case "$target" in
   -h|--help) usage; exit 0 ;;
-  build|gui|webui|overlay|overlay-qt|tts|rtmpsrt|desktop|desktop-native) ;;
+  build|gui|check-gui|overlay|overlay-qt|tts|rtmpsrt|desktop|desktop-native) ;;
   *) usage >&2; exit 2 ;;
 esac
 if [[ -n "${BUILD_JOBS:-}" && ! "$BUILD_JOBS" =~ ^[1-9][0-9]*$ ]]; then
@@ -185,33 +189,61 @@ build_gui() (
     echo 'GPUI requires the matching native Go, Rust and C toolchains.' >&2
     exit 2
   fi
-  local target_dir="$project_dir/target" archive libs flags
-  if [[ "$GOOS" == windows && "$(rustc --print host-tuple)" != *-gnu* ]]; then
-    echo 'Use a Rust GNU toolchain matching the cgo compiler.' >&2
-    exit 2
-  fi
+  local target_dir="$project_dir/target" archive libs flags stage_dir='' output="$out_dir/arcana-world$suffix"
   local args=(--release --locked -p arcana-ffi)
   if [[ "${GPUI_DRIVER_BUILD:-0}" == 1 ]]; then
     args+=(--features driver)
     target_dir+="/driver"
   fi
-  mkdir -p "$out_dir" "$target_dir"
-  if [[ "$GOOS" == windows ]] && command -v cygpath >/dev/null; then
+  mkdir -p "$target_dir"
+  if [[ "$GOOS" == windows ]]; then
+    local arch=x86_64
+    if [[ "$GOARCH" == arm64 ]]; then arch=aarch64; fi
+    if [[ "$(rustc --print host-tuple)" != "$arch-pc-windows-gnullvm" ]]; then
+      echo "Use the $arch-pc-windows-gnullvm Rust toolchain with llvm-mingw for GPUI." >&2
+      exit 2
+    fi
+    export CC="${GUI_CC:-$arch-w64-mingw32-clang}" CXX="${GUI_CXX:-$arch-w64-mingw32-clang++}"
+    local compiler
+    compiler="$(command -v "$(cygpath -u "$CC")")"
+    export PATH="$(dirname "$compiler"):$PATH"
     target_dir="$(cygpath -m "$target_dir")"
   fi
-  cargo rustc "${args[@]}" --target-dir "$target_dir" -- \
-    --print "native-static-libs=$target_dir/native-libs.txt"
   archive="$target_dir/release/libarcana_ffi.a"
-  libs="$(<"$target_dir/native-libs.txt")"
+  args+=(--target-dir "$target_dir")
+  local print_libs="native-static-libs=$target_dir/native-libs.txt"
   # 保留静态注册的 GPUI 动作；归档只传给最终链接器，不参与 cgo 的中间探测。
-  if [[ "$GOOS" == darwin ]]; then
-    flags="-Wl,-dead_strip '-Wl,-force_load,$archive'"
+  if [[ "$GOOS" == windows ]]; then
+    flags="$(cargo rustc "${args[@]}" --message-format=json-render-diagnostics -- --print "$print_libs" |
+      python3 scripts/gui-windows.py "$archive")"
   else
-    flags="-Wl,--gc-sections -Wl,--whole-archive '$archive' -Wl,--no-whole-archive"
+    cargo rustc "${args[@]}" -- --print "$print_libs"
+    if [[ "$GOOS" == darwin ]]; then
+      flags="-Wl,-dead_strip '-Wl,-force_load,$archive'"
+    else
+      flags="-Wl,--gc-sections -Wl,--whole-archive '$archive' -Wl,--no-whole-archive"
+    fi
+  fi
+  libs="$(<"$target_dir/native-libs.txt")"
+  local link_flags="$tui_ldflags -linkmode=external \"-extldflags=$flags $libs\""
+  if [[ "$target" == check-gui ]]; then
+    CGO_ENABLED=1 go test -count=1 -tags nativegui -ldflags="$link_flags" ./internal/native
+    return
+  fi
+  mkdir -p "$out_dir"
+  # 单独的 gui 构建使用系统运行库；完整包的主程序与 helper 共用 libexec。
+  if [[ "$GOOS" == linux && "$target" != gui ]]; then
+    stage_dir="$(mktemp -d "$out_dir/.gui-stage.XXXXXX")"
+    trap 'rm -rf -- "$stage_dir"' EXIT
+    mkdir "$stage_dir/libexec"
+    output="$stage_dir/arcana-world"
   fi
   CGO_ENABLED=1 go build -tags nativegui -trimpath -buildvcs=false \
-    -ldflags="$tui_ldflags -linkmode=external \"-extldflags=$flags $libs\"" \
-    -o "$out_dir/arcana-world$suffix" ./cmd/arcana-world
+    -ldflags="$link_flags" -o "$output" ./cmd/arcana-world
+  if [[ -n "$stage_dir" ]]; then
+    python3 scripts/deploy_linux.py "$stage_dir/libexec" "$out_dir/libexec" --gui
+    mv -f -- "$output" "$out_dir/arcana-world"
+  fi
 )
 
 build() {
@@ -229,10 +261,6 @@ build() {
       cgo=0; command=arcana-world
       output="arcana-world$suffix"; flags="$tui_ldflags"
       ;;
-    webui)
-      cgo=0; command=arcana-world-webui
-      output=arcana-world-webui.exe
-      ;;
     overlay)
       cgo="$overlay_cgo"; tags="$overlay_tags"; command=arcana-world-overlay
       output="libexec/arcana-world-overlay-native$suffix"
@@ -242,20 +270,11 @@ build() {
   mkdir -p "$(dirname "$out_dir/$output")"
   CGO_ENABLED="$cgo" go build -tags "$tags" -trimpath -buildvcs=false \
     -ldflags="$flags" -o "$out_dir/$output" "./cmd/$command"
-  if [[ "$component" == build && "$GOOS" == windows ]]; then
-    build webui
-  fi
 }
 
 # 完整桌面包在构建主程序前检查 Qt 平台，避免失败后留下半套新程序。
 case "$target" in
   desktop|overlay-qt) require_native_qt ;;
-  webui)
-    if [[ "$GOOS" != windows ]]; then
-      echo 'webui: the launcher is Windows-only' >&2
-      exit 2
-    fi
-    ;;
 esac
 if [[ "$target" == desktop-native && ! -f "$out_dir/libexec/.arcana-qt-files.json" &&
       ( -e "$out_dir/libexec/arcana-world-overlay-qt$suffix" || -L "$out_dir/libexec/arcana-world-overlay-qt$suffix" ) ]]; then
@@ -264,7 +283,7 @@ if [[ "$target" == desktop-native && ! -f "$out_dir/libexec/.arcana-qt-files.jso
 fi
 
 case "$target" in
-  gui) build_gui ;;
+  gui|check-gui) build_gui ;;
   rtmpsrt)
     if [[ "$GOOS" != "$(go env GOHOSTOS)" || "$GOARCH" != "$(go env GOHOSTARCH)" ]]; then
       echo 'RTMPSRT runtime deployment requires the matching native host.' >&2
@@ -274,7 +293,7 @@ case "$target" in
     ;;
   overlay-qt) build_qt ;;
   desktop|desktop-native)
-    build build
+    build_gui
     build overlay
     build tts
     if [[ "$target" == desktop ]]; then

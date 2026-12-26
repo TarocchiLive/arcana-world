@@ -1,4 +1,4 @@
-"""部署两个 Linux 后端共用的动态库、数据和许可。"""
+"""部署 Linux 主程序和浮层共用的动态库、数据和许可。"""
 import os
 from pathlib import Path
 import re
@@ -177,12 +177,16 @@ def collect(root, binaries, licensed_prefix=None):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
-        raise SystemExit(f"Usage: {sys.argv[0]} STAGING_DIR DESTINATION_DIR")
-    root, destination = (Path(value).resolve() for value in sys.argv[1:])
+    if len(sys.argv) < 3 or sys.argv[3:] not in ([], ["--gui"]):
+        raise SystemExit(f"Usage: {sys.argv[0]} STAGING_DIR DESTINATION_DIR [--gui]")
+    root, destination = (Path(value).resolve() for value in sys.argv[1:3])
     if not root.is_dir() or root.is_relative_to(destination) or destination.is_relative_to(root):
         raise SystemExit("Linux staging and destination must be existing, separate directories")
-    collect(root, [root / "arcana-world-overlay-native"])
-    # 原生 helper 原本由 go build 直接覆盖；升级旧输出时接管这个明确的构建产物。
-    publish(root, destination, ".arcana-native-files.json",
-            build_outputs=(Path("arcana-world-overlay-native"),))
+    if sys.argv[3:]:
+        collect(root, [root.parent / "arcana-world"])
+        publish(root, destination, ".arcana-gui-files.json")
+    else:
+        collect(root, [root / "arcana-world-overlay-native"])
+        # 原生 helper 原本由 go build 直接覆盖；升级旧输出时接管这个明确的构建产物。
+        publish(root, destination, ".arcana-native-files.json",
+                build_outputs=(Path("arcana-world-overlay-native"),))
