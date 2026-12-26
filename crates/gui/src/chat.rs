@@ -271,7 +271,11 @@ impl Shell {
                     .flex_1()
                     .min_w_0()
                     .gap_0()
-                    .child(heading(crate::tr("实时弹幕", "Live chat")))
+                    .child(heading(if paused {
+                        crate::tr("弹幕显示已暂停", "Chat updates paused")
+                    } else {
+                        crate::tr("实时弹幕", "Live chat")
+                    }))
                     .child(muted(room).truncate()),
             )
             .child(

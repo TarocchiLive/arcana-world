@@ -235,32 +235,6 @@ impl Shell {
                 el.border_2().border_color(warning.opacity(0.2))
             })
             .child(content)
-            .when(paused, |el| {
-                el.child(
-                    row()
-                        .absolute()
-                        .top_2()
-                        .left_0()
-                        .right_0()
-                        .justify_center()
-                        .child(
-                            div().rounded_full().bg(cx.theme().background).child(
-                                div()
-                                    .rounded_full()
-                                    .px_3()
-                                    .py(px(3.))
-                                    .bg(warning.opacity(0.14))
-                                    .text_color(warning)
-                                    .text_size(px(12.5))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(crate::tr(
-                                        "已暂停显示，后台仍在接收。",
-                                        "Updates paused; receiving continues.",
-                                    )),
-                            ),
-                        ),
-                )
-            })
             .when(feed.unread && !feed.near_end(), |el| {
                 el.child(
                     row()
