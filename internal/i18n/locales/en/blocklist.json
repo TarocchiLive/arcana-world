@@ -4,7 +4,7 @@
   "blocklist.rules": "Messages whose name, text, gift or other event details contain a block word are hidden or not read aloud. Matching ignores letter case and full-width forms. Chat history keeps every message; removing a word shows its messages again.",
   "blocklist.count": "%s · %d",
   "blocklist.global": "Global block words",
-  "blocklist.global_help": "Hidden from Chat, the web panel and the overlay, and not read aloud.",
+  "blocklist.global_help": "Hidden from chat and the overlay, and not read aloud.",
   "blocklist.tts": "Speech block words",
   "blocklist.tts_help": "Not read aloud; still shown in Chat.",
   "blocklist.add": "+ Add words…",

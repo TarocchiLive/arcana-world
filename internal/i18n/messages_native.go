@@ -1,0 +1,27 @@
+package i18n
+
+const (
+	NativeTimeout          Key = "native.timeout"
+	NativeInitialized      Key = "native.initialized"
+	NativeUnknown          Key = "native.unknown"
+	NativeLargeReply       Key = "native.large_reply"
+	NativeInvalidProvider  Key = "native.invalid_provider"
+	NativeInvalidVoice     Key = "native.invalid_voice"
+	NativeMissingOutputs   Key = "native.missing_outputs"
+	NativeOutputsSaved     Key = "native.outputs_saved"
+	NativeVoiceDisabled    Key = "native.voice_disabled"
+	NativeUnsupportedVoice Key = "native.unsupported_voice"
+	NativeEmptyKey         Key = "native.empty_key"
+	NativeKeySaved         Key = "native.key_saved"
+	NativeKeyDeleted       Key = "native.key_deleted"
+	NativeNoKey            Key = "native.no_key"
+	NativeUnknownOutput    Key = "native.unknown_output"
+	NativeInvalidOverlay   Key = "native.invalid_overlay"
+	NativeInvalidTheme     Key = "native.invalid_theme"
+	NativeMissingWords     Key = "native.missing_words"
+	NativeMissingSettings  Key = "native.missing_settings"
+	NativeChooseVoice      Key = "native.choose_voice"
+	NativePublicFields     Key = "native.public_fields"
+	NativeInvalidEvent     Key = "native.invalid_event"
+	NativeLocalVoice       Key = "native.local_voice"
+)

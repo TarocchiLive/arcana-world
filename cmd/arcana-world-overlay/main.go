@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"arcana-world/internal/helperpath"
 	"arcana-world/internal/overlay"
 )
 
@@ -115,7 +116,7 @@ func run() error {
 	if explicitDisplays && cfg.Displays == "" {
 		return errors.New("-displays requires a JSON array; use [] to hide all displays")
 	}
-	if err := configurePortableData(); err != nil {
+	if err := helperpath.ConfigurePortableData(""); err != nil {
 		return err
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

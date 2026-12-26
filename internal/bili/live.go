@@ -18,6 +18,17 @@ import (
 
 const preLiveInfo = "/xlive/app-blink/v1/preLive/UpdatePreLiveInfo"
 
+// committedError 保留远端已提交、后续处理失败的区别，且不丢失原始错误链。
+type committedError struct{ error }
+
+func (e *committedError) Unwrap() error { return e.error }
+
+// Committed 仅在平台已确认提交、调用却报告后续错误时返回 true。
+func Committed(err error) bool {
+	var applied *committedError
+	return errors.As(err, &applied)
+}
+
 func (c *Client) Room(ctx context.Context) (domain.Room, error) {
 	var room domain.Room
 	if err := c.call(ctx, http.MethodGet, c.LiveBase, "/xlive/app-blink/v1/index/GetRoomPreLiveStatus", signed(nil, "access_key"), nil, false, false, nil); err != nil {
@@ -162,7 +173,7 @@ func (c *Client) Start(ctx context.Context, roomID, areaID int64, protocol strin
 		ProtocolsBackup []streamProtocol `json:"protocols_backup"`
 	}
 	if err = decode("/room/v1/Room/startLive", e.Data, &d); err != nil {
-		return domain.Stream{}, err
+		return domain.Stream{}, &committedError{err}
 	}
 	// 推流码是机密：登记后任何日志都会将其替换为 [REDACTED]。
 	journal.AddSecrets(d.RTMP.Code)
@@ -178,7 +189,7 @@ func (c *Client) Start(ctx context.Context, roomID, areaID int64, protocol strin
 				}
 				address, key := c.resolveStreamLink(ctx, p)
 				if ctx.Err() != nil {
-					return domain.Stream{}, ctx.Err()
+					return domain.Stream{}, &committedError{ctx.Err()}
 				}
 				if usableRTMPSRTEndpoint(address, key) {
 					logger.Info("live started", "room", roomID, "area", areaID, "protocol", "rtmpsrt")
@@ -187,9 +198,9 @@ func (c *Client) Start(ctx context.Context, roomID, areaID int64, protocol strin
 			}
 		}
 		if ctx.Err() != nil {
-			return domain.Stream{}, ctx.Err()
+			return domain.Stream{}, &committedError{ctx.Err()}
 		}
-		return domain.Stream{}, errors.New(i18n.T(i18n.BiliRTMPSRTUrlMissing))
+		return domain.Stream{}, &committedError{errors.New(i18n.T(i18n.BiliRTMPSRTUrlMissing))}
 	}
 	if protocol != "rtmp" {
 		for _, p := range d.Protocols {
@@ -201,11 +212,11 @@ func (c *Client) Start(ctx context.Context, roomID, areaID int64, protocol strin
 	}
 	if protocol == "srt" {
 		logger.Error("start live response has no srt stream", "room", roomID, "area", areaID)
-		return domain.Stream{}, errors.New(i18n.T(i18n.BiliSrtUrlMissing))
+		return domain.Stream{}, &committedError{errors.New(i18n.T(i18n.BiliSrtUrlMissing))}
 	}
 	if !usableStreamEndpoint(d.RTMP.Addr, d.RTMP.Code, false) {
 		logger.Error("start live response has no usable rtmp stream", "room", roomID, "area", areaID)
-		return domain.Stream{}, errors.New(i18n.T(i18n.BiliStreamUrlMissing))
+		return domain.Stream{}, &committedError{errors.New(i18n.T(i18n.BiliStreamUrlMissing))}
 	}
 	result := domain.Stream{Address: d.RTMP.Addr, Key: d.RTMP.Code, Protocol: "rtmp"}
 	logger.Info("live started", "room", roomID, "area", areaID, "protocol", "rtmp", "requested_protocol", protocol)

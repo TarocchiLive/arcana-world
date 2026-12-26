@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	// MaxBlockWords 限制每个列表的词数，使逐条匹配和网页请求保持有界。
+	// MaxBlockWords 限制每个列表的词数，控制逐条匹配的开销。
 	MaxBlockWords = 200
 	// MaxBlockWordRunes 限制单个屏蔽词的字符数。
 	MaxBlockWordRunes = 50
@@ -59,7 +59,7 @@ func (b Blocklist) Normalize() (Blocklist, error) {
 }
 
 // NormalizeBlockWords 先按分隔符拆分每一项，再去除首尾空白和控制符、丢弃空词，
-// 并按匹配规则去重，保留首次出现的写法。终端和网页提交的原始输入都在这里统一拆分。
+// 并按匹配规则去重，保留首次出现的写法。
 func NormalizeBlockWords(words []string) ([]string, error) {
 	var out []string
 	seen := make(map[string]struct{}, len(words))
@@ -117,7 +117,7 @@ func NewBlockMatcher(lists ...[]string) BlockMatcher {
 	return matcher
 }
 
-// DisplayMatcher 只含全局词，作用于弹幕列表、历史、网页、浮层和实时广播。
+// DisplayMatcher 只含全局词，作用于弹幕列表、历史、浮层和实时广播。
 func (b Blocklist) DisplayMatcher() BlockMatcher { return NewBlockMatcher(b.Global) }
 
 // TTSMatcher 合并全局词和播报词：被隐藏的弹幕同样不播报。

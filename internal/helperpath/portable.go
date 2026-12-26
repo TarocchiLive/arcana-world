@@ -1,4 +1,4 @@
-package main
+package helperpath
 
 import (
 	"fmt"
@@ -7,16 +7,16 @@ import (
 	"runtime"
 )
 
-// configurePortableData 必须先于显示器枚举及图形后端初始化执行。
-func configurePortableData() error {
+// ConfigurePortableData 在显示器枚举和图形后端初始化前定位随包数据。
+func ConfigurePortableData(subdir string) error {
 	if runtime.GOOS != "linux" {
 		return nil
 	}
-	executable, err := os.Executable()
+	rootDir, err := ApplicationDir()
 	if err != nil {
-		return fmt.Errorf("locate portable overlay data: %w", err)
+		return fmt.Errorf("locate portable display data: %w", err)
 	}
-	directory := filepath.Dir(executable)
+	directory := filepath.Join(rootDir, subdir)
 	if _, explicit := os.LookupEnv("XKB_CONFIG_ROOT"); !explicit {
 		root := filepath.Join(directory, "share", "X11", "xkb")
 		info, err := os.Stat(root)
