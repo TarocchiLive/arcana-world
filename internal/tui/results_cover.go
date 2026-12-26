@@ -49,6 +49,10 @@ func coverUploadOperation() operation[bili.CoverUpdate] {
 }
 
 func (m *Model) handleCoverUploadResult(value bili.CoverUpdate, err error, label i18n.Key) tea.Cmd {
+	if bili.Committed(err) {
+		m.room.CoverURL, m.room.CoverStatus = value.URL, value.Status
+		m.cover, m.mode = nil, "cover"
+	}
 	if cmd, failed := m.resultError(label, err); failed {
 		return cmd
 	}

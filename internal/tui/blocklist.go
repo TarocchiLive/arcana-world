@@ -2,8 +2,6 @@ package tui
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -146,24 +144,6 @@ func (m *Model) submitBlockWords(id, value string) tea.Cmd {
 	return m.saveBlocklist(normalized, fmt.Sprintf(i18n.T(i18n.BlocklistAdded), added))
 }
 
-// setBlocklistWords 保存网页提交的某分类完整词列表（JSON 字符串数组）；id 已由网页字段白名单校验。
-func (m *Model) setBlocklistWords(id, value string) (tea.Cmd, error) {
-	var words []string
-	if err := json.Unmarshal([]byte(value), &words); err != nil {
-		return nil, errors.New(i18n.T(i18n.WebRequestInvalid))
-	}
-	b := m.config.Blocklist.Clone()
-	*b.List(id) = words
-	b, err := b.Normalize()
-	if err != nil {
-		return nil, errors.New(blocklistError(err))
-	}
-	if b.Equal(m.config.Blocklist) {
-		return nil, nil
-	}
-	return m.saveBlocklist(b, i18n.T(i18n.TUILogSettingsSaved)), nil
-}
-
 // blocklistBack 处理 Esc：表单回到词列表，词列表回到分类列表；分类列表交给通用关闭逻辑。
 func (m *Model) blocklistBack() (tea.Cmd, bool) {
 	if id, ok := strings.CutPrefix(m.editKind, blocklistAddKind); ok && m.mode == "form" {
@@ -203,13 +183,6 @@ func (m *Model) saveBlocklist(b presentation.Blocklist, notice string) tea.Cmd {
 		return m.finishResult()
 	}}
 	return work(m, op, func(ctx context.Context) (struct{}, error) {
-		if err := m.session.Lock(ctx); err != nil {
-			return struct{}{}, err
-		}
-		defer m.session.Unlock()
-		// 基于最新快照保存，避免覆盖其他设置变更。
-		cfg := m.store.Config()
-		cfg.Blocklist = b
-		return struct{}{}, m.store.SaveConfig(cfg)
+		return struct{}{}, m.session.SaveBlocklist(ctx, b)
 	})
 }

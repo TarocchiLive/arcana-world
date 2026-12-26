@@ -37,11 +37,10 @@ const (
 	CLIUpdateTimeout                  Key = "cli.update_timeout"
 	CLITUIUsage                       Key = "cli.tui_usage"
 	CLIGUIUsage                       Key = "cli.gui_usage"
-	CLINativeGUIUsage                 Key = "cli.native_gui_usage"
+	CLIGUIUnavailable                 Key = "cli.gui_unavailable"
 	CLIDefaultTUIUsage                Key = "cli.default_tui_usage"
 	CLIDefaultGUIUsage                Key = "cli.default_gui_usage"
 	CLIUIModeConflict                 Key = "cli.ui_mode_conflict"
 	CLIDefaultUISaved                 Key = "cli.default_ui_saved"
-	CLIWebUILauncherFailed            Key = "cli.webui_launcher_failed"
 	CLIWebSocketAddrUsage             Key = "cli.websocket_addr_usage"
 )

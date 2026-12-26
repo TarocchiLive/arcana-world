@@ -66,6 +66,43 @@ func TestFailedIndexCommitRestoresPreviousCredential(t *testing.T) {
 	}
 }
 
+func TestLegacyInterfaceMigration(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	original := []byte(`{"default_ui":"webui","web_bind_address":false,"websocket_enabled":true,"websocket_addr":"127.0.0.1:9123"}`)
+	if err := os.WriteFile(path, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := OpenWithBackend(dir, memoryBackend{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := s.Config()
+	if cfg.DefaultUI != "tui" || !cfg.WebSocketEnabled || cfg.WebSocketAddr != "127.0.0.1:9123" {
+		t.Fatal("legacy preference did not fall back to TUI while preserving broadcast settings")
+	}
+	if err := SaveDefaultUI(dir, "webui"); err == nil {
+		t.Fatal("obsolete interface accepted as a new preference")
+	}
+	if data, err := os.ReadFile(path); err != nil || !bytes.Equal(data, original) {
+		t.Fatalf("loading or rejecting a preference rewrote the original config: %v", err)
+	}
+	if err := s.SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		t.Fatal(err)
+	}
+	if string(fields["default_ui"]) != `"tui"` || fields["web_bind_address"] != nil {
+		t.Fatal("ordinary save retained obsolete interface settings")
+	}
+}
+
 func TestSaveConfigPreservesAccountIndexAndOwnsHistory(t *testing.T) {
 	s, err := OpenWithBackend(t.TempDir(), memoryBackend{})
 	if err != nil {
@@ -104,6 +141,7 @@ func TestSaveConfigPreservesAccountIndexAndOwnsHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	fields["future_setting"] = json.RawMessage(`{"precise":9007199254740993,"nested":{"enabled":true}}`)
+	fields["web_bind_address"] = json.RawMessage(`"0.0.0.0"`)
 	before, err = json.MarshalIndent(fields, "", "  ")
 	if err != nil {
 		t.Fatal(err)
@@ -116,7 +154,7 @@ func TestSaveConfigPreservesAccountIndexAndOwnsHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = lock.Close() })
-	if err := SaveDefaultUI(s.Dir(), "webui"); err == nil {
+	if err := SaveDefaultUI(s.Dir(), "gui"); err == nil {
 		t.Fatal("startup preference save ignored the active instance lock")
 	}
 	after, err := os.ReadFile(path)
@@ -126,14 +164,14 @@ func TestSaveConfigPreservesAccountIndexAndOwnsHistory(t *testing.T) {
 	if err := lock.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := SaveDefaultUI(s.Dir(), "webui"); err != nil {
+	if err := SaveDefaultUI(s.Dir(), "gui"); err != nil {
 		t.Fatal(err)
 	}
 	saved, err := ReadConfig(s.Dir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	got.DefaultUI = "webui"
+	got.DefaultUI = "gui"
 	if !reflect.DeepEqual(saved, got) {
 		t.Fatal("startup preference save changed account index or other settings")
 	}
@@ -147,6 +185,7 @@ func TestSaveConfigPreservesAccountIndexAndOwnsHistory(t *testing.T) {
 	}
 	delete(savedFields, "default_ui")
 	delete(fields, "default_ui")
+	delete(fields, "web_bind_address")
 	expected, err := json.Marshal(fields)
 	if err != nil {
 		t.Fatal(err)

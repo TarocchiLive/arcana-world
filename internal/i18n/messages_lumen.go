@@ -14,7 +14,6 @@ const (
 	LumenEndpoint            Key = "lumen.endpoint"
 	LumenConnection          Key = "lumen.connection"
 	LumenStream              Key = "lumen.stream"
-	LumenVoice               Key = "lumen.voice"
 	LumenVolume              Key = "lumen.volume"
 	LumenProxy               Key = "lumen.proxy"
 	LumenTTSHint             Key = "lumen.tts_hint"

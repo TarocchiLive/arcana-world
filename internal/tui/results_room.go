@@ -2,6 +2,7 @@ package tui
 
 import (
 	"arcana-world/internal/app"
+	"arcana-world/internal/bili"
 	"arcana-world/internal/domain"
 	"arcana-world/internal/i18n"
 	tea "charm.land/bubbletea/v2"
@@ -31,6 +32,10 @@ func startOperation() operation[app.StartOutcome] {
 }
 
 func (m *Model) handleStartResult(value app.StartOutcome, err error, label i18n.Key) tea.Cmd {
+	if bili.Committed(err) && m.room != nil {
+		m.room.Live = true
+		m.stream, m.reveal = nil, false
+	}
 	if cmd, failed := m.resultError(label, err); failed {
 		return cmd
 	}
@@ -84,22 +89,22 @@ func (m *Model) handleStopResult(value app.StopOutcome, err error, label i18n.Ke
 	return m.finishResult()
 }
 
-func areasOperation() operation[areaCatalog] {
-	return operation[areaCatalog]{label: i18n.TUIOperationFetchCategories, discardOnCancel: true, handle: (*Model).handleAreasResult}
+func areasOperation() operation[app.AreaCatalog] {
+	return operation[app.AreaCatalog]{label: i18n.TUIOperationFetchCategories, discardOnCancel: true, handle: (*Model).handleAreasResult}
 }
 
-func (m *Model) handleAreasResult(value areaCatalog, err error, label i18n.Key) tea.Cmd {
+func (m *Model) handleAreasResult(value app.AreaCatalog, err error, label i18n.Key) tea.Cmd {
 	if cmd, failed := m.resultError(label, err); failed {
 		return cmd
 	}
 	catalog := value
-	m.selection = newAreaSelection(catalog.all, catalog.recent, m.room.AreaID)
+	m.selection = newAreaSelection(catalog.All, catalog.Recent, m.room.AreaID)
 	m.mode = "selection"
 	m.view.GotoTop()
 	m.progressStatus(i18n.T(i18n.TUIStatusCategorySelectHint))
-	if catalog.historyErr != nil {
-		logger.Warn("recent categories load failed", "room", m.room.ID, "err", catalog.historyErr)
-		m.warn(i18n.T(i18n.TUILogRecentCategoriesFailed) + catalog.historyErr.Error())
+	if catalog.HistoryErr != nil {
+		logger.Warn("recent categories load failed", "room", m.room.ID, "err", catalog.HistoryErr)
+		m.warn(i18n.T(i18n.TUILogRecentCategoriesFailed) + catalog.HistoryErr.Error())
 	}
 	return m.selection.Init()
 }

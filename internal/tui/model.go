@@ -71,7 +71,6 @@ type pollTick struct{ generation int }
 type choice struct{ label, value string }
 
 type Model struct {
-	web                      webState
 	ctx                      context.Context
 	store                    *store.Store
 	appDir                   string
@@ -165,11 +164,11 @@ type Model struct {
 	websocket                *broadcast.Server
 	websocketAddr            string
 	websocketSessionEnabled  bool
-	updateCheck              UpdateCheck
+	updateCheck              app.UpdateCheck
 	updateVersion            string
 	updateChecking           bool
 	updateCheckManual        bool
-	newRelease               UpdateResult
+	newRelease               app.UpdateResult
 }
 
 // New 接管已锁定数据目录的日志；初始化失败或模型关闭时释放。
@@ -214,9 +213,7 @@ func (m *Model) Init() tea.Cmd {
 	if !m.config.UpdateCheckDisabled {
 		cmds = append(cmds, m.checkUpdate(false))
 	}
-	if !m.web.enabled {
-		cmds = append(cmds, tea.RequestBackgroundColor, m.syncShowcase(), m.notificationCommand(), m.pointerCommand(), m.initInlineImage())
-	}
+	cmds = append(cmds, tea.RequestBackgroundColor, m.syncShowcase(), m.notificationCommand(), m.pointerCommand(), m.initInlineImage())
 	if m.overlay != nil && m.overlayEnabled {
 		cmds = append(cmds, m.startOverlay())
 	}
@@ -293,9 +290,6 @@ func (m *Model) safe(s string) string {
 func (m *Model) updatePolling() tea.Cmd {
 	cmds := []tea.Cmd{m.updateChat(), m.updateTTS(), m.updateAudience()}
 	m.publishOverlay()
-	if m.web.enabled {
-		return tea.Batch(cmds...)
-	}
 	if m.frame.base != "" && m.frame.poll == m.pollViewState() {
 		m.frame.reuse = true
 	} else {
@@ -311,15 +305,6 @@ func (m *Model) updatePolling() tea.Cmd {
 }
 func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 	m.syncOutputTemplates()
-	if m.web.enabled {
-		defer m.observeWebContext()
-		switch msg := msg.(type) {
-		case webRequest:
-			return m, m.handleWebRequest(msg)
-		case webPreviewCheck:
-			return m, m.handleWebPreviewCheck()
-		}
-	}
 	// 原始终端输出已由 Bubble Tea 执行，不改变界面状态，也不再次设置指针。
 	switch msg.(type) {
 	case pointerRefreshMsg:
@@ -398,9 +383,6 @@ func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 		m.noticeLayer = floatingLayer{}
 	}
 	defer func() {
-		if m.web.enabled {
-			return
-		}
 		m.syncWorkspace()
 		if m.confirmationAvatar() != m.inlineImage.thumbnail || !m.nativeAvatar() {
 			cmd = tea.Batch(cmd, m.clearInlineImage())

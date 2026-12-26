@@ -26,7 +26,6 @@ const (
 	BiliCoverImageInvalid                Key = "bili.cover_image_invalid"
 	BiliCoverPublication                 Key = "bili.cover_publication"
 	BiliCoverPublicationFailed           Key = "bili.cover_publication_failed"
-	BiliCoverReadFailed                  Key = "bili.cover_read_failed"
 	BiliCoverRedirectLimit               Key = "bili.cover_redirect_limit"
 	BiliCoverRejected                    Key = "bili.cover_rejected"
 	BiliCoverRejectionDetail             Key = "bili.cover_rejection_detail"

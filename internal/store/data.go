@@ -23,6 +23,7 @@ func (s *Store) ResetSettings() (config.Config, error) {
 	c.Proxy = d.Proxy
 	c.Protocol = d.Protocol
 	c.TUITheme = d.TUITheme
+	c.GUITheme = d.GUITheme
 	c.TUIMotionDisabled = d.TUIMotionDisabled
 	c.TUICompactHeader = d.TUICompactHeader
 	c.TUINotificationsWarningsOnly = d.TUINotificationsWarningsOnly

@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
+	"arcana-world/internal/app"
 	"arcana-world/internal/bili"
 	"arcana-world/internal/i18n"
 	"arcana-world/internal/store"
-	"arcana-world/internal/tui"
 
 	"golang.org/x/mod/semver"
 )
@@ -60,16 +60,16 @@ func runUpdateCheck(ctx context.Context, out io.Writer, dir string, options stor
 func currentVersion() string { return "v" + strings.TrimPrefix(version, "v") }
 
 // uiUpdateCheck 供界面启动和手动检查；每次使用调用时的代理设置。
-func uiUpdateCheck(ctx context.Context, proxy string) (tui.UpdateResult, error) {
+func uiUpdateCheck(ctx context.Context, proxy string) (app.UpdateResult, error) {
 	current := currentVersion()
 	if !semver.IsValid(current) {
-		return tui.UpdateResult{}, fmt.Errorf(i18n.T(i18n.CLIUpdateVersionInvalid), version)
+		return app.UpdateResult{}, fmt.Errorf(i18n.T(i18n.CLIUpdateVersionInvalid), version)
 	}
 	latest, page, err := latestRelease(ctx, current, proxy)
 	if err != nil {
-		return tui.UpdateResult{}, err
+		return app.UpdateResult{}, err
 	}
-	return tui.UpdateResult{Latest: latest, URL: page, Newer: semver.Compare(current, latest) < 0}, nil
+	return app.UpdateResult{Latest: latest, URL: page, Newer: semver.Compare(current, latest) < 0}, nil
 }
 
 // latestRelease 查询官方仓库的最新稳定版，返回规范化版本号与对应发布页。

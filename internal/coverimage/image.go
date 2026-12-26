@@ -2,133 +2,62 @@
 package coverimage
 
 import (
-	"arcana-world/internal/i18n"
-
 	"bytes"
 	"context"
-	"encoding/base64"
 	"errors"
 	"image"
-	_ "image/gif"
 	"image/jpeg"
-	"image/png"
-	"io"
 	"math"
-	"os"
-	"strings"
+	"sync"
 
 	"golang.org/x/image/draw"
 	"golang.org/x/image/math/f64"
+
+	"arcana-world/internal/i18n"
 )
 
 const (
-	Width       = 720
-	Height      = 540
-	MaxFileSize = 20 << 20
-	// 上传体积单独限制，不能沿用本地原图的大小上限。
+	Width         = 720
+	Height        = 540
 	MaxUploadSize = 256 << 10
-	maxPixels     = 25_000_000
 )
 
 type Prepared struct {
 	JPEG                      []byte
-	Image                     image.Image
+	Image                     image.Image // 仅终端预览需要解码后的 JPEG。
 	SourceWidth, SourceHeight int
 	Cropped                   bool
-	source                    image.Image
+	source                    source
 	zoom                      int
 	centerX, centerY          float64
 }
 
-// Decode 在分配像素内存前限制压缩数据大小和解码后的像素总数。
-// GIF 解码有意只使用首帧。
-func Decode(raw []byte) (image.Image, error) {
-	if len(raw) == 0 || len(raw) > MaxFileSize {
-		return nil, errors.New(i18n.T(i18n.CoverImageFileSizeInvalid))
-	}
-	config, format, err := image.DecodeConfig(bytes.NewReader(raw))
-	if err != nil || (format != "png" && format != "jpeg" && format != "gif") || config.Width <= 0 || config.Height <= 0 || int64(config.Width) > maxPixels/int64(config.Height) {
-		return nil, errors.New(i18n.T(i18n.CoverImageImageFormatInvalid))
-	}
-	img, _, err := image.Decode(bytes.NewReader(raw))
-	if err != nil {
-		return nil, errors.New(i18n.T(i18n.CoverImageDecodeFailed))
-	}
-	return img, nil
-}
-
-// PrepareUpload 接收浏览器裁好的 PNG；先限制编码大小与尺寸，再分配像素内存。
-// 在后端生成限量 JPEG，确认页与发布使用同一份压缩结果。
-func PrepareUpload(ctx context.Context, value string) (*Prepared, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	const prefix = "data:image/png;base64,"
-	if len(value) > 2<<20 || !strings.HasPrefix(value, prefix) {
-		return nil, errors.New(i18n.T(i18n.CoverImageImageFormatInvalid))
-	}
-	encoded := value[len(prefix):]
-	if encoded == "" || strings.ContainsAny(encoded, "\r\n") {
-		return nil, errors.New(i18n.T(i18n.CoverImageImageFormatInvalid))
-	}
-	raw, err := base64.StdEncoding.Strict().DecodeString(encoded)
-	if err != nil {
-		return nil, errors.New(i18n.T(i18n.CoverImageImageFormatInvalid))
-	}
-	config, err := png.DecodeConfig(bytes.NewReader(raw))
-	if err != nil || config.Width != Width || config.Height != Height {
-		return nil, errors.New(i18n.T(i18n.CoverImageImageFormatInvalid))
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	reader := bytes.NewReader(raw)
-	img, err := png.Decode(reader)
-	if err != nil || reader.Len() != 0 {
-		return nil, errors.New(i18n.T(i18n.CoverImageDecodeFailed))
-	}
-	encodedJPEG, preview, err := encodeJPEG(ctx, img)
-	if err != nil {
-		return nil, err
-	}
-	return &Prepared{
-		JPEG: encodedJPEG, Image: preview, SourceWidth: Width, SourceHeight: Height,
-		source: img, zoom: 1, centerX: 0.5, centerY: 0.5,
-	}, nil
-}
-
+// Prepare 为终端同时准备上传数据和与其一致的像素预览。
 func Prepare(ctx context.Context, path string) (*Prepared, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	// 先调用 Stat，避免传入 FIFO 路径时阻塞；打开后再次检查文件描述符，
-	// 确保不会读取被替换的文件或非普通文件。
-	info, err := os.Stat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > MaxFileSize {
-		return nil, errors.New(i18n.T(i18n.CoverImageRegularFileRequired))
-	}
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, errors.New(i18n.T(i18n.CoverImageFileOpenFailed))
-	}
-	defer file.Close()
-	opened, err := file.Stat()
-	if err != nil || !opened.Mode().IsRegular() || !os.SameFile(info, opened) || opened.Size() > MaxFileSize {
-		return nil, errors.New(i18n.T(i18n.CoverImageFileChanged))
-	}
-	raw, err := io.ReadAll(io.LimitReader(file, MaxFileSize+1))
-	if err != nil {
-		return nil, errors.New(i18n.T(i18n.CoverImageFileReadFailed))
-	}
-	if err = ctx.Err(); err != nil {
-		return nil, err
-	}
-	source, err := Decode(raw)
+	return prepare(ctx, path, true)
+}
+
+// PrepareJPEG 供直接展示 JPEG 的客户端使用，后续取景也不再额外解码预览。
+func PrepareJPEG(ctx context.Context, path string) (*Prepared, error) {
+	return prepare(ctx, path, false)
+}
+
+func prepare(ctx context.Context, path string, preview bool) (*Prepared, error) {
+	raw, err := readFile(ctx, path)
 	if err != nil {
 		return nil, err
 	}
-	prepared := &Prepared{source: source, SourceWidth: source.Bounds().Dx(), SourceHeight: source.Bounds().Dy()}
-	return prepared.Reframe(ctx, 1, 0.5, 0.5)
+	if err := checkHeader(ctx, imageReader{ctx, bytes.NewReader(raw)}); err != nil {
+		return nil, err
+	}
+	p := &Prepared{source: source{raw: raw}}
+	src, err := p.source.load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	p.SourceWidth, p.SourceHeight = src.Bounds().Dx(), src.Bounds().Dy()
+	p.zoom, p.centerX, p.centerY = 1, 0.5, 0.5
+	return p.render(ctx, src, preview)
 }
 
 // Framing 返回相对自动适配的倍率，以及取景中心在原图中的比例坐标。
@@ -136,75 +65,111 @@ func (p *Prepared) Framing() (zoom int, centerX, centerY float64) {
 	return p.zoom, p.centerX, p.centerY
 }
 
-// Reframe 从保留的原图重新取景，输出固定为 720×540；旧结果和原图均不修改。
-// 中心坐标自动限制在原图内，缩小后也不会留下空白边缘。
+// Reframe 从原图重新取景，失败或取消不影响上一次已确认的结果。
 func (p *Prepared) Reframe(ctx context.Context, zoom int, centerX, centerY float64) (*Prepared, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if p == nil || p.source == nil || zoom < 1 || zoom > 8 ||
+	if p == nil || p.zoom == 0 || zoom < 1 || zoom > 8 ||
 		math.IsNaN(centerX) || math.IsNaN(centerY) || math.IsInf(centerX, 0) || math.IsInf(centerY, 0) {
 		return nil, errors.New(i18n.T(i18n.CoverImageFramingInvalid))
 	}
-	bounds := p.source.Bounds()
-	w, h := float64(bounds.Dx()), float64(bounds.Dy())
-	scale := math.Max(float64(Width)/w, float64(Height)/h) * float64(zoom)
-	halfWidth, halfHeight := float64(Width)/scale/w/2, float64(Height)/scale/h/2
+	w, h := float64(p.SourceWidth), float64(p.SourceHeight)
+	scale := math.Max(Width/w, Height/h) * float64(zoom)
+	halfWidth, halfHeight := min(0.5, Width/scale/w/2), min(0.5, Height/scale/h/2)
 	centerX = max(halfWidth, min(1-halfWidth, centerX))
 	centerY = max(halfHeight, min(1-halfHeight, centerY))
 	if zoom == p.zoom && centerX == p.centerX && centerY == p.centerY {
 		return p, nil
 	}
-	output := image.NewNRGBA(image.Rect(0, 0, Width, Height))
-	// 使用浮点取景中心，避免奇数尺寸或极小源图因裁剪取整而改变比例。
-	transform := f64.Aff3{scale, 0, float64(Width)/2 - scale*(float64(bounds.Min.X)+centerX*w), 0, scale, float64(Height)/2 - scale*(float64(bounds.Min.Y)+centerY*h)}
-	draw.CatmullRom.Transform(output, transform, p.source, bounds, draw.Src, nil)
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	encoded, preview, err := encodeJPEG(ctx, output)
+	next := *p
+	next.zoom, next.centerX, next.centerY = zoom, centerX, centerY
+	src, err := next.source.load(ctx)
 	if err != nil {
 		return nil, err
 	}
-	next := *p
-	next.JPEG, next.Image = encoded, preview
-	next.zoom, next.centerX, next.centerY = zoom, centerX, centerY
-	next.Cropped = zoom > 1 || int64(p.SourceWidth)*Height != int64(p.SourceHeight)*Width
-	return &next, nil
+	return next.render(ctx, src, p.Image != nil)
 }
 
-// encodeJPEG 从未压缩的裁剪结果编码，逐级降低质量直到符合上传上限。
-// 透明像素合成白底；预览从最终字节解码，避免确认前后显示不同图片。
-func encodeJPEG(ctx context.Context, img image.Image) ([]byte, image.Image, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, nil, err
+// 连续拖动时复用 720×540 画布。它不属于任何草稿，也不跨帧借出像素；
+// 空闲缓冲可由 GC 回收，不能把可变的原图或 JPEG 放进池中。
+var cropBuffers = sync.Pool{New: func() any {
+	return image.NewRGBA(image.Rect(0, 0, Width, Height))
+}}
+
+// render 只写入尚未交付的草稿，不覆盖上一帧的数据。
+func (p *Prepared) render(ctx context.Context, src image.Image, preview bool) (*Prepared, error) {
+	bounds := src.Bounds()
+	w, h := float64(bounds.Dx()), float64(bounds.Dy())
+	scale := math.Max(Width/w, Height/h) * float64(p.zoom)
+	// 浮点取景避免奇数尺寸、非零起点或极小源图因裁剪取整改变比例。
+	x, y := float64(bounds.Min.X)+p.centerX*w, float64(bounds.Min.Y)+p.centerY*h
+	transform := f64.Aff3{scale, 0, Width/2 - scale*x, 0, scale, Height/2 - scale*y}
+	output := cropBuffers.Get().(*image.RGBA)
+	defer func() {
+		clear(output.Pix)
+		cropBuffers.Put(output)
+	}()
+	// 极长窄图放大后，整幅图的目标坐标可能溢出绘图库的 int32。
+	// 只传入覆盖画幅和 Catmull-Rom 插值邻域的源区域。
+	margin := draw.CatmullRom.Support*max(1, 1/scale) + 1
+	dx, dy := Width/scale/2+margin, Height/scale/2+margin
+	region := image.Rect(int(x-dx), int(y-dy), int(x+dx)+1, int(y+dy)+1).Intersect(bounds)
+	// 分带处理，使大图缩小时也能在两带间响应取消。
+	const bandHeight = 60
+	for top := 0; top < Height; top += bandHeight {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		band := output.SubImage(image.Rect(0, top, Width, top+bandHeight)).(*image.RGBA)
+		draw.CatmullRom.Transform(band, transform, src, region, draw.Src, nil)
 	}
-	if opaque, ok := img.(interface{ Opaque() bool }); !ok || !opaque.Opaque() {
-		background := image.NewRGBA(img.Bounds())
-		draw.Draw(background, background.Bounds(), image.White, image.Point{}, draw.Src)
-		draw.Draw(background, background.Bounds(), img, img.Bounds().Min, draw.Over)
-		img = background
+	encoded, err := encodeJPEG(ctx, output, len(p.JPEG))
+	if err != nil {
+		return nil, err
 	}
+	p.JPEG = encoded
+	p.Cropped = p.zoom > 1 || int64(p.SourceWidth)*Height != int64(p.SourceHeight)*Width
+	if preview {
+		p.Image, err = jpeg.Decode(bytes.NewReader(encoded))
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if err != nil {
+			return nil, errors.New(i18n.T(i18n.CoverImageDecodeFailed))
+		}
+	}
+	return p, nil
+}
+
+func encodeJPEG(ctx context.Context, img *image.RGBA, previousSize int) ([]byte, error) {
+	// RGBA 已预乘透明度，直接合成白底，不再分配第二幅画布。
+	for i := 0; i < len(img.Pix); i += 4 {
+		pixel := img.Pix[i : i+4]
+		if white := 255 - pixel[3]; white != 0 {
+			pixel[0] += white
+			pixel[1] += white
+			pixel[2] += white
+			pixel[3] = 255
+		}
+	}
+	// 始终从未压缩的画幅逐级降低质量，复用同一缓冲区。
 	var encoded bytes.Buffer
+	encoded.Grow(previousSize)
 	for quality := 95; quality >= 50; quality -= 5 {
 		if err := ctx.Err(); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		encoded.Reset()
 		if err := jpeg.Encode(&encoded, img, &jpeg.Options{Quality: quality}); err != nil {
-			return nil, nil, errors.New(i18n.T(i18n.CoverImageEncodeFailed))
-		}
-		if encoded.Len() > MaxUploadSize {
-			continue
-		}
-		preview, err := jpeg.Decode(bytes.NewReader(encoded.Bytes()))
-		if err != nil {
-			return nil, nil, errors.New(i18n.T(i18n.CoverImageDecodeFailed))
+			return nil, errors.New(i18n.T(i18n.CoverImageEncodeFailed))
 		}
 		if err := ctx.Err(); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
-		return encoded.Bytes(), preview, nil
+		if encoded.Len() <= MaxUploadSize {
+			return encoded.Bytes(), nil
+		}
 	}
-	return nil, nil, errors.New(i18n.T(i18n.CoverImageUploadTooLarge))
+	return nil, errors.New(i18n.T(i18n.CoverImageUploadTooLarge))
 }

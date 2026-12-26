@@ -1,7 +1,7 @@
 //! 仅在这里解引用调用方指针。Go 持有会话，停止所有调用后才释放。
 
-use arcana_engine::{Client, Event, Host, Outcome, queues};
-use std::{ffi::c_char, panic::catch_unwind, slice, str, sync::Mutex};
+use arcana_engine::{Client, Host, MAX_FRAME, queues};
+use std::{panic::catch_unwind, ptr, slice, sync::Mutex};
 
 pub struct ArcanaHost {
     host: Host,
@@ -9,9 +9,9 @@ pub struct ArcanaHost {
 }
 
 #[repr(C)]
-pub struct ArcanaCommand {
-    id: u64,
-    name: *const c_char,
+pub struct ArcanaFrame {
+    data: *const u8,
+    len: usize,
 }
 
 #[unsafe(no_mangle)]
@@ -24,7 +24,7 @@ pub extern "C" fn arcana_create() -> Box<ArcanaHost> {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn arcana_run(session: &ArcanaHost) -> i32 {
+pub extern "C" fn arcana_run(session: &ArcanaHost, english: bool) -> i32 {
     let Some(client) = session
         .client
         .lock()
@@ -33,7 +33,7 @@ pub extern "C" fn arcana_run(session: &ArcanaHost) -> i32 {
     else {
         return 1;
     };
-    let result = catch_unwind(|| arcana_gui::run(client));
+    let result = catch_unwind(|| arcana_gui::run(client, english));
     session.host.close();
     match result {
         Ok(Ok(())) => 0,
@@ -46,37 +46,38 @@ pub extern "C" fn arcana_run(session: &ArcanaHost) -> i32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn arcana_next(session: &ArcanaHost, out: &mut ArcanaCommand) -> bool {
-    let Some(command) = session.host.next_command() else {
+pub extern "C" fn arcana_next(session: &ArcanaHost, out: &mut ArcanaFrame) -> bool {
+    let Some(request) = session.host.next_command() else {
         return false;
     };
-    *out = ArcanaCommand {
-        id: command.id,
-        name: command.action.name().as_ptr(),
+    let len = request.len();
+    *out = ArcanaFrame {
+        data: Box::into_raw(request.into_boxed_slice()).cast(),
+        len,
     };
     true
 }
 
 /// # Safety
-/// 非空指针必须指向本次调用期间可读的 len 个字节，不保留 Go 内存。
+/// 仅接受 arcana_next 返回且尚未释放的完整帧。
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn arcana_reply(
-    session: &ArcanaHost,
-    id: u64,
-    version: *const c_char,
-    len: usize,
-) -> bool {
-    let result = if version.is_null() {
-        Outcome::Unavailable
-    } else {
-        // SAFETY: 调用方保证缓冲区在本次调用期间有效。
-        let bytes = unsafe { slice::from_raw_parts(version.cast::<u8>(), len) };
-        let Ok(value) = str::from_utf8(bytes) else {
-            return false;
-        };
-        Outcome::Version(value.to_owned())
-    };
-    session.host.reply(Event { id, result })
+pub unsafe extern "C" fn arcana_release(frame: ArcanaFrame) {
+    let data = ptr::slice_from_raw_parts_mut(frame.data.cast_mut(), frame.len);
+    // SAFETY: 调用方原样交回上面移交的 Box<[u8]>。
+    drop(unsafe { Box::from_raw(data) });
+}
+
+/// # Safety
+/// data 指向至少 len 个可读字节，在本次调用结束前有效。
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arcana_reply(session: &ArcanaHost, data: *const u8, len: usize) -> bool {
+    if data.is_null() || len == 0 || len > MAX_FRAME {
+        return false;
+    }
+    // SAFETY: 只在同步解码期间借用 Go 提供的内存。
+    session
+        .host
+        .reply(unsafe { slice::from_raw_parts(data, len) })
 }
 
 #[unsafe(no_mangle)]

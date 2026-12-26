@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"errors"
 	"slices"
 
 	"arcana-world/internal/i18n"
@@ -160,38 +159,24 @@ func (m *Model) editTTSField(id string) tea.Cmd {
 }
 
 func (m *Model) saveTTSField(id, value string) tea.Cmd {
-	cmd, err := m.setTTSField(id, value)
-	if err != nil {
-		m.warnStatus(clean(err.Error()))
-		return cmd
-	}
-	// 只有终端自己的编辑框保存成功后才关闭；网页提交不影响终端当前界面。
-	m.mode = ""
-	m.input.SetValue("")
-	m.input.Blur()
-	return cmd
-}
-
-func (m *Model) setTTSField(id, value string) (tea.Cmd, error) {
-	secret := false
-	known := false
 	for _, field := range m.ttsProvider().Fields {
-		if field.ID == id {
-			known, secret = true, field.Secret
-			break
+		if field.ID != id {
+			continue
 		}
+		cfg := m.config
+		settings, err := cfg.TTS.WithValue(id, value).Normalize()
+		if err != nil {
+			m.warnStatus(clean(err.Error()))
+			return nil
+		}
+		m.mode = ""
+		m.input.SetValue("")
+		m.input.Blur()
+		if field.Secret {
+			return m.saveTTSSecret(id, settings.Values()[id])
+		}
+		cfg.TTS = settings
+		return m.saveConfig(cfg, false)
 	}
-	if !known {
-		return nil, errors.New(i18n.T(i18n.WebRequestInvalid))
-	}
-	cfg := m.config
-	settings, err := cfg.TTS.WithValue(id, value).Normalize()
-	if err != nil {
-		return nil, err
-	}
-	if secret {
-		return m.saveTTSSecret(id, settings.Values()[id]), nil
-	}
-	cfg.TTS = settings
-	return m.saveConfig(cfg, false), nil
+	return nil
 }

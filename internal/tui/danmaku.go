@@ -115,7 +115,7 @@ func (m *Model) readChat() tea.Cmd {
 			if e.Time.Equal(since) && (e.RoomID < sinceRoom || e.RoomID == sinceRoom && e.Sequence < sinceSequence) {
 				return false
 			}
-			return chatEventVisible(e, showOther) && !blocked.Blocks(e)
+			return presentation.ChatEventVisible(e, showOther) && !blocked.Blocks(e)
 		})
 		return chatPageMsg{request: request, revision: revision, entries: entries, err: err, limit: limit, showOther: showOther, blocklist: blocklist, at: at}
 	}

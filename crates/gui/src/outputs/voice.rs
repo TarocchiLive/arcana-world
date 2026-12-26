@@ -1,262 +1,250 @@
 use super::*;
-use gpui_kit::component::{
-    IndexPath,
-    input::Input,
-    select::{SearchableVec, Select, SelectState},
-};
+use form::TextKey;
+use gpui_kit::component::WindowExt;
 
-const PROVIDERS: &[&str] = &["Edge", "MeloTTS", "Kokoro", "Piper", "千问", "豆包"];
-const EDGE: usize = 0;
-const MELO: usize = 1;
-const KOKORO: usize = 2;
-const PIPER: usize = 3;
-const QWEN: usize = 4;
-const DOUBAO: usize = 5;
-
-pub(super) struct Voice {
-    provider: usize,
-    volume: Percent,
-    edge: Entity<SelectState<SearchableVec<&'static str>>>,
-    local: [Option<Local>; 3],
-    cloud: [Option<Cloud>; 2],
+pub(super) fn settings_title(provider: &str) -> &'static str {
+    match provider {
+        "edge" => tr("Edge 设置", "Edge settings"),
+        "melo" => tr("MeloTTS 设置", "MeloTTS settings"),
+        "kokoro" => tr("Kokoro 设置", "Kokoro settings"),
+        "piper" => tr("Piper 设置", "Piper settings"),
+        "qwen" => tr("千问 TTS 设置", "Qwen TTS settings"),
+        "doubao" => tr("豆包 TTS 设置", "Doubao TTS settings"),
+        _ => tr("语音设置", "Voice settings"),
+    }
 }
 
-impl Voice {
-    pub(super) fn new(window: &mut Window, cx: &mut Context<Shell>) -> Self {
-        let voices = SearchableVec::new(vec![
-            "晓晓（普通话女声）",
-            "晓伊（普通话女声）",
-            "云希（普通话男声）",
-            "云健（普通话男声）",
-            "云夏（普通话男声）",
-            "云扬（普通话男声）",
-            "晓佳（粤语女声）",
-            "云龙（粤语男声）",
-            "晓臻（台湾普通话女声）",
-            "云哲（台湾普通话男声）",
-        ]);
-        Self {
-            provider: EDGE,
-            volume: Percent::new(80., cx),
-            edge: cx.new(|cx| SelectState::new(voices, Some(IndexPath::new(0)), window, cx)),
-            local: [None, None, None],
-            cloud: [None, None],
-        }
-    }
+pub(super) fn current(data: &api::Voice) -> &api::Provider {
+    data.providers
+        .iter()
+        .find(|p| p.id == data.provider)
+        .unwrap()
+}
 
-    pub(super) fn view(&mut self, window: &mut Window, cx: &mut Context<Shell>) -> Div {
-        let provider = self.provider;
-        let providers = tabs(
-            "outputs-provider",
-            PROVIDERS,
-            provider,
+pub(super) fn set_param(data: &mut api::Outputs, provider: String, id: String, value: String) {
+    data.voice.as_mut().unwrap().providers.push(api::Provider {
+        id: provider,
+        fields: vec![api::Parameter {
+            id,
+            value,
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+}
+
+impl Form {
+    pub(super) fn voice(
+        &mut self,
+        data: &api::Voice,
+        locked_off: bool,
+        window: &mut Window,
+        cx: &mut Context<Shell>,
+    ) -> Div {
+        let selected = data
+            .providers
+            .iter()
+            .position(|p| p.id == data.provider)
+            .unwrap();
+        let providers = self.select(
+            ("provider", tr("语音供应商", "Speech provider"), false),
+            selected,
+            || {
+                data.providers
+                    .iter()
+                    .map(|p| (p.id.clone().into(), p.label.clone().into()))
+                    .collect()
+            },
+            window,
             cx,
-            |shell, index, _| {
-                shell.outputs.voice.as_mut().unwrap().provider = index;
+            |shell, index, cx| {
+                let provider = shell.outputs.data.voice.as_ref().unwrap().providers[index]
+                    .id
+                    .clone();
+                shell.change_outputs(cx, move |data| {
+                    data.voice.as_mut().unwrap().provider = provider
+                });
             },
         );
-        let options = match provider {
-            EDGE => card(cx)
-                .child(row().child(heading("Edge 朗读")).child(badge("在线")))
-                .child(field(
-                    "音色",
-                    Select::new(&self.edge)
-                        .accessibility_label("Edge 音色")
-                        .w_full(),
-                )),
-            MELO..=PIPER => self.local[provider - MELO]
-                .get_or_insert_with(|| Local::new(provider, window, cx))
-                .view(provider, cx),
-            QWEN..=DOUBAO => self.cloud[provider - QWEN]
-                .get_or_insert_with(|| Cloud::new(provider, window, cx))
-                .view(provider, cx),
-            _ => unreachable!(),
-        };
         column()
-            .flex_none()
             .child(
-                card(cx)
-                    .child(row().child(icon(I::AudioLines)).child(heading("语音服务")))
+                fields(window, false)
                     .child(providers)
-                    .child(self.volume.field("播报音量", cx)),
+                    .child(self.volume(data.volume, cx)),
             )
-            .child(options)
             .child(
                 row()
+                    .flex_wrap()
                     .child(
-                        button("outputs-voice-play", "试听语音")
-                            .primary()
-                            .icon(I::Play)
+                        button("outputs-voice-play", tr("试听语音", "Preview voice"))
+                            .disabled(locked_off)
                             .on_click(cx.listener(|shell, _, _, cx| {
                                 shell.request(Action::PreviewVoice, cx)
                             })),
                     )
                     .child(
-                        button("outputs-voice-stop", "停止试听")
-                            .icon(I::Square)
-                            .on_click(
-                                cx.listener(|shell, _, _, cx| shell.request(Action::StopVoice, cx)),
-                            ),
-                    )
-                    .child(muted("仅预览设置，不播放音频或发送文本。")),
+                        button(
+                            "outputs-voice-stop",
+                            tr("停止播放并清空队列", "Stop playback and clear queue"),
+                        )
+                        .ghost()
+                        .on_click(
+                            cx.listener(|shell, _, _, cx| shell.request(Action::StopVoice, cx)),
+                        ),
+                    ),
             )
     }
-}
 
-struct Local {
-    backend: usize,
-    threads: Number,
-    speed: Number,
-    kokoro: Option<Entity<SelectState<SearchableVec<String>>>>,
-}
-
-impl Local {
-    fn new(provider: usize, window: &mut Window, cx: &mut Context<Shell>) -> Self {
-        Self {
-            backend: 0,
-            threads: Number::new("推理线程数", 4, 1, 32, window, cx),
-            speed: Number::new("语速（%）", 100, 50, 200, window, cx),
-            kokoro: (provider == KOKORO).then(|| {
-                cx.new(|cx| {
-                    SelectState::new(kokoro_voices(), Some(IndexPath::new(3)), window, cx)
-                        .searchable(true)
-                })
-            }),
+    pub(super) fn provider(
+        &mut self,
+        data: &api::Voice,
+        pending: Option<Action>,
+        status: &SharedString,
+        window: &mut Window,
+        cx: &mut Context<Shell>,
+    ) -> Div {
+        let provider = current(data);
+        let mut grid = fields(window, false);
+        for (index, field) in provider.fields.iter().enumerate() {
+            let control = if !field.options.is_empty() {
+                let selected = field
+                    .options
+                    .iter()
+                    .position(|id| id == &field.value)
+                    .unwrap();
+                let backend = field.id == "backend";
+                self.select(
+                    (
+                        if backend { "backend" } else { "voice" },
+                        &field.label,
+                        !backend,
+                    ),
+                    selected,
+                    || {
+                        field
+                            .options
+                            .iter()
+                            .zip(&field.labels)
+                            .map(|(id, label)| (id.clone().into(), label.clone().into()))
+                            .collect()
+                    },
+                    window,
+                    cx,
+                    move |shell, option, cx| {
+                        let provider = current(shell.outputs.data.voice.as_ref().unwrap());
+                        let field = &provider.fields[index];
+                        let (provider, id, value) = (
+                            provider.id.clone(),
+                            field.id.clone(),
+                            field.options[option].clone(),
+                        );
+                        shell.change_outputs(cx, move |data| set_param(data, provider, id, value));
+                    },
+                )
+            } else {
+                let key = if field.secret {
+                    TextKey::Secret
+                } else {
+                    TextKey::Param(index)
+                };
+                self.text(key, &field.label, &field.value, window, cx)
+            };
+            grid = grid.child(control);
         }
-    }
-
-    fn view(&self, provider: usize, cx: &mut Context<Shell>) -> Div {
-        let backend = tabs(
-            "outputs-local-backend",
-            &["WebGPU", "CPU"],
-            self.backend,
-            cx,
-            move |shell, index, _| {
-                let voice = shell.outputs.voice.as_mut().unwrap();
-                voice.local[provider - MELO].as_mut().unwrap().backend = index;
-            },
-        );
-        let title = match provider {
-            MELO => "MeloTTS · 中英双语",
-            KOKORO => "Kokoro v1.1 · 中英双语",
-            _ => "Piper · 仅英语",
-        };
-        card(cx)
-            .child(row().child(heading(title)).child(badge("本地模型")))
-            .child(
-                grid(3)
-                    .child(field("推理后端", backend))
-                    .child(self.threads.field())
-                    .child(self.speed.field()),
-            )
-            .when_some(self.kokoro.as_ref(), |panel, voices| {
-                panel.child(field(
-                    "音色",
-                    Select::new(voices)
-                        .w_full()
-                        .accessibility_label("Kokoro 音色")
-                        .search_placeholder("按音色名、语言或 ID 搜索"),
-                ))
-            })
-            .when(provider == PIPER, |panel| {
-                panel.child(setting("音色", "", badge("LJSpeech · 美式英语女声")))
-            })
-            .child(setting(
-                "语音模型",
-                "预览模式不读取本机的模型状态。",
-                row()
-                    .child(button("outputs-model-install", "安装模型").on_click(
-                        cx.listener(|shell, _, _, cx| shell.request(Action::InstallVoiceModel, cx)),
-                    ))
-                    .child(button("outputs-model-verify", "校验模型").on_click(
-                        cx.listener(|shell, _, _, cx| shell.request(Action::VerifyVoiceModel, cx)),
-                    )),
-            ))
+        column().child(grid).when(provider.model, |body| {
+            body.child(model_controls(provider, pending, status, cx))
+        })
     }
 }
 
-// Kokoro v1.1 的 ID 按音色文件中的顺序排列，并非音色名中的数字。
-fn kokoro_voices() -> SearchableVec<String> {
-    const FEMALE: &[u8] = &[
-        1, 2, 3, 4, 5, 6, 7, 8, 17, 18, 19, 21, 22, 23, 24, 26, 27, 28, 32, 36, 38, 39, 40, 42, 43,
-        44, 46, 47, 48, 49, 51, 59, 60, 67, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 83, 84, 85, 86,
-        87, 88, 90, 92, 93, 94, 99,
-    ];
-    let mut voices = Vec::with_capacity(103);
-    voices.extend(
-        [
-            "af_maple（美式英语女声，ID 0）",
-            "af_sol（美式英语女声，ID 1）",
-            "bf_vale（英式英语女声，ID 2）",
-        ]
-        .map(String::from),
+pub(super) fn clear_key(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    let provider = current(shell.outputs.data.voice.as_ref().unwrap());
+    confirm(
+        Action::SaveVoiceKey,
+        provider.id.clone(),
+        tr("删除语音密钥？", "Delete API key?"),
+        tr_format!(
+            "删除 {} 的密钥后，该服务将无法合成语音。",
+            "{} will no longer be able to synthesize speech.",
+            provider.label
+        ),
+        window,
+        cx,
     );
-    for &n in FEMALE {
-        voices.push(format!("zf_{n:03}（中文女声，ID {}）", voices.len()));
-    }
-    for n in (1..=100).filter(|n| FEMALE.binary_search(n).is_err()) {
-        voices.push(format!("zm_{n:03}（中文男声，ID {}）", voices.len()));
-    }
-    SearchableVec::new(voices)
 }
 
-struct Cloud {
-    endpoint: Entity<InputState>,
-    model: Entity<InputState>,
-    voice: Entity<InputState>,
-    language: Option<Entity<InputState>>,
+fn model_controls(
+    provider: &api::Provider,
+    pending: Option<Action>,
+    progress: &SharedString,
+    cx: &mut Context<Shell>,
+) -> Div {
+    let body = column().gap_2().child(muted(provider.model_status.clone()));
+    if matches!(
+        pending,
+        Some(Action::InstallVoiceModel | Action::VerifyVoiceModel)
+    ) {
+        let cancel = if pending == Some(Action::VerifyVoiceModel) {
+            tr("取消校验", "Cancel verification")
+        } else {
+            tr("取消安装", "Cancel installation")
+        };
+        return body.child(
+            row().flex_wrap().child(muted(progress.clone())).child(
+                button("outputs-model-cancel", cancel)
+                    .ghost()
+                    .on_click(cx.listener(|shell, _, _, cx| shell.request(Action::Cancel, cx))),
+            ),
+        );
+    }
+    let id = provider.id.clone();
+    let name = provider.label.clone();
+    let size = (provider.archive_size + 500_000) / 1_000_000;
+    let verify = id.clone();
+    body.child(row().flex_wrap()
+        .child(button("outputs-model-install", tr("安装模型", "Install model")).ghost()
+            .on_click(cx.listener(move |_, _, window, cx| {
+                confirm(Action::InstallVoiceModel, id.clone(), tr("安装语音模型？", "Install voice model?"),
+                    tr_format!("{name} 将优先使用本地压缩包，没有时下载约 {size} MB。校验通过后替换现有模型。",
+                        "Use a local archive for {name} if available, or download about {size} MB. Replace the current model after verification."),
+                    window, cx);
+            })))
+        .child(button("outputs-model-verify", tr("校验模型", "Verify model")).ghost()
+            .on_click(cx.listener(move |shell, _, _, cx| {
+                shell.submit(Request { action: Action::VerifyVoiceModel as i32, provider: verify.clone(), ..Default::default() }, cx);
+            }))))
 }
 
-impl Cloud {
-    fn new(provider: usize, window: &mut Window, cx: &mut Context<Shell>) -> Self {
-        let (endpoint, model, voice) = if provider == QWEN {
-            (
-                "https://dashscope.aliyuncs.com/api/v1",
-                "qwen3-tts-flash",
-                "Cherry",
-            )
-        } else {
-            (
-                "https://openspeech.bytedance.com",
-                "seed-tts-2.0",
-                "zh_female_vv_uranus_bigtts",
-            )
-        };
-        let mut text =
-            |value: &'static str| cx.new(|cx| InputState::new(window, cx).default_value(value));
-        Self {
-            endpoint: text(endpoint),
-            model: text(model),
-            voice: text(voice),
-            language: (provider == QWEN).then(|| text("Auto")),
-        }
-    }
-
-    fn view(&self, provider: usize, cx: &App) -> Div {
-        let model = if provider == QWEN {
-            "模型"
-        } else {
-            "资源 ID"
-        };
-        card(cx)
-            .child(
-                row()
-                    .child(heading(PROVIDERS[provider]))
-                    .child(badge("云端")),
-            )
-            .child(field("服务地址（Base URL）", Input::new(&self.endpoint)))
-            .child(
-                grid(if self.language.is_some() { 3 } else { 2 })
-                    .child(field(model, Input::new(&self.model)))
-                    .child(field("音色", Input::new(&self.voice)))
-                    .when_some(self.language.as_ref(), |row, language| {
-                        row.child(field("语言", Input::new(language)))
-                    }),
-            )
-            .child(setting(
-                "API Key",
-                "请勿在服务地址或其他字段中填写密钥。",
-                badge("预览不接受密钥"),
-            ))
-    }
+fn confirm(
+    action: Action,
+    provider: String,
+    title: &'static str,
+    message: String,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) {
+    let shell = cx.entity();
+    window.open_alert_dialog(cx, move |dialog, _, _| {
+        let shell = shell.clone();
+        let provider = provider.clone();
+        dialog
+            .centered()
+            .confirm()
+            .title(title)
+            .description(message.clone())
+            .ok_text(tr("确认", "Confirm"))
+            .cancel_text(tr("取消", "Cancel"))
+            .on_ok(move |_, _, cx| {
+                shell.update(cx, |shell, cx| {
+                    shell.submit(
+                        Request {
+                            action: action as i32,
+                            provider: provider.clone(),
+                            ..Default::default()
+                        },
+                        cx,
+                    )
+                })
+            })
+    });
 }

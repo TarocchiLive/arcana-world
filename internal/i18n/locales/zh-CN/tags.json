@@ -12,6 +12,5 @@
   "tags.too_long": "单个标签最多 %d 个字",
   "tags.too_many": "最多 %d 个标签",
   "tags.rejected": "以下标签未通过平台审核：%s",
-  "tags.remove": "删除标签",
   "tags.remove_confirm": "删除标签「%s」？"
 }

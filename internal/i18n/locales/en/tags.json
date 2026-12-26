@@ -12,6 +12,5 @@
   "tags.too_long": "Each tag can have up to %d characters",
   "tags.too_many": "Up to %d tags",
   "tags.rejected": "Bilibili rejected these tags: %s",
-  "tags.remove": "Remove tag",
   "tags.remove_confirm": "Remove tag “%s”?"
 }

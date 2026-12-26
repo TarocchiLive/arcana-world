@@ -15,10 +15,9 @@ type Config struct {
 	Proxy     string               `json:"proxy"`    // 留空时使用环境变量；"direct" 禁用代理
 	Protocol  string               `json:"protocol"` // 支持 rtmp、srt、srt-fallback 和 rtmpsrt
 	TUITheme  string               `json:"tui_theme,omitempty"`
-	// 空值与 tui 均使用 TUI；webui 使用浏览器界面。
+	GUITheme  string               `json:"gui_theme,omitempty"` // 留空跟随系统
+	// 空值与 tui 均使用终端界面；gui 使用原生图形界面。
 	DefaultUI string `json:"default_ui,omitempty"`
-	// 默认仅监听本机；手动改为 0.0.0.0 后，局域网设备可直接控制应用。
-	WebBindAddress string `json:"web_bind_address"`
 	// 零值保留默认动效、完整标题和结果通知。
 	TUIMotionDisabled            bool `json:"tui_motion_disabled,omitempty"`
 	TUICompactHeader             bool `json:"tui_compact_header,omitempty"`

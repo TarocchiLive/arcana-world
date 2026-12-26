@@ -1,0 +1,717 @@
+use crate::{Action, Page, Reply, Request, Shell, ui::*};
+use gpui_kit::{
+    component::{
+        ActiveTheme, Disableable, Selectable, Theme, ThemeMode,
+        button::{Button, ButtonVariants},
+        scroll::ScrollableElement,
+    },
+    prelude::*,
+    *,
+};
+use std::{collections::VecDeque, time::Duration};
+
+static THEMES: std::sync::LazyLock<[(&'static str, &'static str); 3]> =
+    std::sync::LazyLock::new(|| {
+        [
+            ("", crate::tr("系统", "System")),
+            ("light", crate::tr("浅色", "Light")),
+            ("dark", crate::tr("深色", "Dark")),
+        ]
+    });
+
+#[derive(Default)]
+pub(super) struct Chrome {
+    theme: usize,
+    saving_theme: Option<usize>,
+    serial: u64,
+    notices: VecDeque<Notice>,
+}
+
+struct Notice {
+    id: u64,
+    text: SharedString,
+    warning: bool,
+    detailed: bool,
+    expanded: bool,
+    timeout: Option<Task<()>>,
+}
+
+impl Notice {
+    fn arm(&mut self, cx: &Context<Shell>) {
+        if self.detailed {
+            return;
+        }
+        let duration = Duration::from_millis(if self.warning { 9000 } else { 2500 });
+        let id = self.id;
+        self.timeout = Some(cx.spawn(async move |view, cx| {
+            cx.background_executor().timer(duration).await;
+            let _ = view.update(cx, |shell, cx| shell.chrome.dismiss(id, cx));
+        }));
+    }
+}
+
+impl Chrome {
+    pub(super) fn apply_theme(&self, window: &mut Window, cx: &mut App) {
+        let mode = match self.theme {
+            1 => ThemeMode::Light,
+            2 => ThemeMode::Dark,
+            _ => window.appearance().into(),
+        };
+        Theme::change(mode, Some(window), cx);
+        palette(cx);
+    }
+
+    pub(super) fn accept_theme(
+        &mut self,
+        action: Action,
+        reply: &Reply,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let index = match action {
+            Action::Initialize | Action::ResetSettings => reply.settings.as_ref().map(|s| {
+                THEMES
+                    .iter()
+                    .position(|(id, _)| *id == s.theme)
+                    .unwrap_or(0)
+            }),
+            Action::SaveTheme => self.saving_theme.take().filter(|_| reply.error.is_empty()),
+            _ => None,
+        };
+        if let Some(index) = index {
+            self.theme = index;
+            self.apply_theme(window, cx);
+        }
+    }
+
+    pub(super) fn notify(&mut self, text: SharedString, warning: bool, cx: &Context<Shell>) {
+        if self.notices.iter().any(|n| n.text == text) {
+            return;
+        }
+        self.serial += 1;
+        let detailed = text.chars().nth(160).is_some();
+        let mut notice = Notice {
+            id: self.serial,
+            text,
+            warning,
+            detailed,
+            expanded: false,
+            timeout: None,
+        };
+        notice.arm(cx);
+        if self.notices.len() == 3 {
+            self.notices.pop_front();
+        }
+        self.notices.push_back(notice);
+    }
+
+    fn dismiss(&mut self, id: u64, cx: &mut Context<Shell>) {
+        self.notices.retain(|n| n.id != id);
+        cx.notify();
+    }
+
+    fn notifications(&self, compact: bool, cx: &Context<Shell>) -> Div {
+        let theme = cx.theme();
+        column()
+            .absolute()
+            .top(px(if compact { 124. } else { 72. }))
+            .right(px(18.))
+            .w(px(380.))
+            .gap(px(10.))
+            .children(self.notices.iter().map(|n| {
+                let id = n.id;
+                let long = n.detailed;
+                let color = if n.warning {
+                    theme.danger
+                } else {
+                    theme.success
+                };
+                let content = if long && !n.expanded {
+                    let summary = n.text.split([':', '：', '\n']).next().unwrap_or_default();
+                    if summary.chars().count() <= 80 {
+                        summary.to_owned().into()
+                    } else {
+                        crate::tr(
+                            "展开详情查看完整消息。",
+                            "Expand details to read the full message.",
+                        )
+                        .into()
+                    }
+                } else {
+                    n.text.clone()
+                };
+                row()
+                    .id(("notice", id))
+                    .occlude()
+                    .items_start()
+                    .w_full()
+                    .rounded(px(10.))
+                    .shadow_lg()
+                    .bg(theme.background)
+                    .border_1()
+                    .border_color(theme.border)
+                    .p_3()
+                    .on_hover(cx.listener(move |shell, hovered: &bool, _, cx| {
+                        if let Some(n) = shell.chrome.notices.iter_mut().find(|n| n.id == id) {
+                            if *hovered {
+                                n.timeout = None;
+                            } else {
+                                n.arm(cx);
+                            }
+                        }
+                    }))
+                    .child(div().w(px(3.)).h(px(24.)).rounded_full().bg(color))
+                    .child(
+                        column()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_1()
+                            .items_start()
+                            .text_size(px(13.5))
+                            .when(n.warning, |el| {
+                                el.child(heading(crate::tr("提示", "Notice")).text_color(color))
+                            })
+                            .child(
+                                div()
+                                    .id(("notice-text", id))
+                                    .w_full()
+                                    .max_h(px(130.))
+                                    .overflow_y_scroll()
+                                    .child(content),
+                            )
+                            .when(long, |el| {
+                                el.child(
+                                    Button::new(("notice-details", id))
+                                        .ghost()
+                                        .label(if n.expanded {
+                                            crate::tr("收起", "Collapse")
+                                        } else {
+                                            crate::tr("展开详情", "Details")
+                                        })
+                                        .on_click(cx.listener(move |s, _, _, cx| {
+                                            if let Some(n) =
+                                                s.chrome.notices.iter_mut().find(|n| n.id == id)
+                                            {
+                                                n.expanded = !n.expanded;
+                                                cx.notify();
+                                            }
+                                        })),
+                                )
+                            }),
+                    )
+                    .child(
+                        Button::new(("dismiss", id))
+                            .ghost()
+                            .label(crate::tr("关闭", "Close"))
+                            .on_click(cx.listener(move |s, _, _, cx| s.chrome.dismiss(id, cx))),
+                    )
+            }))
+    }
+}
+
+enum Tone {
+    Off,
+    Good,
+    Wait,
+    Live,
+}
+
+fn pill(text: &'static str, tone: Tone, cx: &App) -> Div {
+    let theme = cx.theme();
+    let (bg, ink) = match tone {
+        Tone::Off => (surface2(cx), theme.muted_foreground),
+        Tone::Good => (
+            rgb(if theme.is_dark() { 0x15302a } else { 0xe3f4ec }).into(),
+            theme.success,
+        ),
+        Tone::Wait => (
+            rgb(if theme.is_dark() { 0x3a2c12 } else { 0xfdf1dc }).into(),
+            theme.warning,
+        ),
+        Tone::Live => (theme.button_danger, theme.button_danger_foreground),
+    };
+    row()
+        .flex_none()
+        .h(px(26.))
+        .gap(px(7.))
+        .px(px(10.))
+        .rounded_full()
+        .bg(bg)
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_size(px(12.5))
+        .text_color(ink)
+        .child(div().size(px(7.)).rounded_full().bg(ink.opacity(0.85)))
+        .child(text)
+}
+
+impl Shell {
+    fn navigation(&self, compact: bool, cx: &Context<Self>) -> Div {
+        let theme = cx.theme();
+        let menu = if compact {
+            row()
+                .w_full()
+                .flex_none()
+                .px_2()
+                .py_1()
+                .border_t_1()
+                .border_color(theme.border)
+                .bg(theme.sidebar)
+        } else {
+            column().w_full()
+        };
+        menu.gap(px(2.))
+            .children(
+                Page::all()
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, (page, label))| {
+                        let current = page == self.page;
+                        Button::new(("page", index))
+                            .ghost()
+                            .accessibility_label(label)
+                            .selected(current)
+                            .aria_selected(current)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme.sidebar_foreground)
+                            .when_else(
+                                compact,
+                                |b| {
+                                    b.flex_1()
+                                        .min_w_0()
+                                        .h(px(44.))
+                                        .px(px(2.))
+                                        .label(label)
+                                        .text_size(px(11.5))
+                                },
+                                |b| {
+                                    b.h(px(38.))
+                                        .w_full()
+                                        .px(px(10.))
+                                        .child(div().w_full().text_size(px(14.5)).child(label))
+                                },
+                            )
+                            .when(current, |b| b.bg(accent_soft(cx)).text_color(theme.primary))
+                            .on_click(cx.listener(move |shell, _, window, cx| {
+                                window.blur(cx);
+                                shell.navigate(page, cx);
+                            }))
+                    }),
+            )
+    }
+
+    fn brand(&self, cx: &Context<Self>) -> Div {
+        let update = self.preferences.update_url();
+        row()
+            .gap_1()
+            .flex_wrap()
+            .child(
+                row()
+                    .id("brand")
+                    .gap_1()
+                    .px_2()
+                    .py(px(2.))
+                    .text_size(px(15.))
+                    .role(Role::Button)
+                    .aria_label("Arcana World")
+                    .tab_index(0)
+                    .on_key_down(cx.listener(|s, e: &KeyDownEvent, window, cx| {
+                        if matches!(e.keystroke.key.as_str(), "enter" | "space") {
+                            cx.stop_propagation();
+                            window.blur(cx);
+                            s.navigate(Page::Studio, cx);
+                        }
+                    }))
+                    .child("Arcana")
+                    .child(div().font_weight(FontWeight::BOLD).child("World"))
+                    .cursor_pointer()
+                    .on_click(cx.listener(|s, _, window, cx| {
+                        window.blur(cx);
+                        s.navigate(Page::Studio, cx);
+                    })),
+            )
+            .when(!update.is_empty(), |bar| {
+                bar.child(
+                    Button::new("new-release")
+                        .ghost()
+                        .label(crate::tr("新版本", "Update"))
+                        .text_color(cx.theme().warning)
+                        .text_size(px(12.))
+                        .px_1()
+                        .on_click(
+                            cx.listener(|s, _, _, cx| cx.open_url(s.preferences.update_url())),
+                        ),
+                )
+            })
+    }
+
+    fn account_link(&self, compact: bool, cx: &Context<Self>) -> impl IntoElement {
+        let account = self
+            .identity
+            .accounts
+            .iter()
+            .find(|a| a.uid == self.identity.active_uid);
+        let initial = account
+            .and_then(|a| a.name.chars().next())
+            .unwrap_or('?')
+            .to_uppercase()
+            .to_string();
+        let theme = cx.theme();
+        row()
+            .id("account")
+            .rounded(px(7.))
+            .cursor_pointer()
+            .p(if compact { px(3.) } else { px(8.) })
+            .role(Role::Button)
+            .aria_label(crate::tr("账号", "Accounts"))
+            .tab_index(0)
+            .on_key_down(cx.listener(|s, e: &KeyDownEvent, window, cx| {
+                if matches!(e.keystroke.key.as_str(), "enter" | "space") {
+                    cx.stop_propagation();
+                    window.blur(cx);
+                    s.navigate(Page::Accounts, cx);
+                }
+            }))
+            .hover(|el| el.bg(surface2(cx)))
+            .child(
+                row()
+                    .justify_center()
+                    .flex_none()
+                    .size(px(32.))
+                    .rounded_full()
+                    .bg(accent_soft(cx))
+                    .text_color(theme.primary)
+                    .font_weight(FontWeight::BOLD)
+                    .child(initial),
+            )
+            .when(!compact, |el| {
+                el.child(
+                    column()
+                        .min_w_0()
+                        .gap_0()
+                        .flex_1()
+                        .child(
+                            heading(account.map_or_else(
+                                || crate::tr("未登录", "Not signed in").into(),
+                                |a| a.name.clone(),
+                            ))
+                            .truncate()
+                            .text_size(px(13.5)),
+                        )
+                        .child(
+                            muted(account.map_or_else(
+                                || crate::tr("前往账号页登录", "Open Accounts to sign in").into(),
+                                |a| format!("UID {}", a.uid),
+                            ))
+                            .truncate()
+                            .text_size(px(12.)),
+                        ),
+                )
+            })
+            .on_click(cx.listener(|s, _, window, cx| {
+                window.blur(cx);
+                s.navigate(Page::Accounts, cx);
+            }))
+    }
+
+    fn theme_switch(&self, cx: &Context<Self>) -> Div {
+        row()
+            .gap(px(2.))
+            .p(px(3.))
+            .rounded(px(7.))
+            .bg(surface2(cx))
+            .w(px(198.))
+            .children(THEMES.iter().enumerate().map(|(index, &(theme, label))| {
+                let current = self.chrome.theme == index;
+                Button::new(("theme", index))
+                    .ghost()
+                    .selected(current)
+                    .aria_selected(current)
+                    .label(label)
+                    .h(px(28.))
+                    .flex_1()
+                    .px_1()
+                    .text_size(px(13.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .disabled(self.show_busy())
+                    .when(current, |b| {
+                        b.bg(cx.theme().background)
+                            .text_color(cx.theme().primary)
+                            .shadow_sm()
+                    })
+                    .on_click(cx.listener(move |s, _, _, cx| {
+                        if !current
+                            && s.submit(
+                                Request {
+                                    action: Action::SaveTheme as i32,
+                                    theme: theme.into(),
+                                    ..Default::default()
+                                },
+                                cx,
+                            )
+                        {
+                            s.chrome.saving_theme = Some(index);
+                        }
+                    }))
+            }))
+    }
+
+    fn sidebar(&self, compact: bool, cx: &Context<Self>) -> Div {
+        let theme = cx.theme();
+        if compact {
+            return row()
+                .flex_none()
+                .px_3()
+                .h(px(52.))
+                .w_full()
+                .bg(theme.sidebar)
+                .border_b_1()
+                .border_color(theme.border)
+                .child(self.brand(cx))
+                .child(div().flex_1())
+                .child(self.account_link(true, cx))
+                .child(self.theme_switch(cx));
+        }
+        column()
+            .flex_none()
+            .h_full()
+            .w(px(224.))
+            .px(px(12.))
+            .pt(px(18.))
+            .pb(px(14.))
+            .border_r_1()
+            .border_color(theme.border)
+            .bg(theme.sidebar)
+            .child(self.brand(cx))
+            .child(self.navigation(false, cx))
+            .child(div().flex_1())
+            .child(
+                column()
+                    .gap(px(10.))
+                    .child(self.account_link(false, cx))
+                    .child(self.theme_switch(cx)),
+            )
+    }
+
+    fn session_bar(&self, compact: bool, narrow: bool, cx: &Context<Self>) -> Div {
+        let live = self.room.as_ref().is_some_and(|r| r.live);
+        let connected = self.obs.connected;
+        let busy = self.show_busy();
+        let connecting = busy && self.pending.is_some_and(|(_, a)| a == Action::ConnectObs);
+        let (label, action) = if self.identity.active_uid.is_empty() {
+            (crate::tr("登录账号", "Sign in"), None)
+        } else if self.room.is_none() {
+            (
+                crate::tr("载入直播间", "Load room"),
+                Some(Action::RefreshRoom),
+            )
+        } else if live {
+            (
+                crate::tr("结束直播", "End broadcast"),
+                Some(Action::StopLive),
+            )
+        } else {
+            (crate::tr("开始直播", "Go live"), Some(Action::StartLive))
+        };
+        let obs_action = if connected {
+            Action::DisconnectObs
+        } else {
+            Action::ConnectObs
+        };
+        let obs_text = if connecting {
+            crate::tr("OBS 连接中…", "OBS connecting…")
+        } else if self.obs.reconnecting {
+            crate::tr("OBS 重连中", "OBS reconnecting")
+        } else if self.obs.active {
+            crate::tr("OBS 推流中", "OBS streaming")
+        } else if connected {
+            crate::tr("OBS 已连接", "OBS connected")
+        } else {
+            crate::tr("OBS 未连接", "OBS offline")
+        };
+        let obs_tone = if connecting || self.obs.reconnecting {
+            Tone::Wait
+        } else if connected {
+            Tone::Good
+        } else {
+            Tone::Off
+        };
+        let can_cancel = busy
+            && !self.canceling
+            && self.pending.is_some_and(|(_, a)| {
+                !matches!(
+                    a,
+                    Action::Initialize
+                        | Action::PollLogin
+                        | Action::LoginLink
+                        | Action::CancelLogin
+                        | Action::CancelCover
+                        | Action::SaveTheme
+                )
+            });
+        row()
+            .flex_none()
+            .min_h(px(60.))
+            .w_full()
+            .px(px(if compact { 12. } else { 22. }))
+            .gap(px(10.))
+            .when(compact, |bar| bar.flex_wrap().py_2().gap_y_1())
+            .bg(cx.theme().background)
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .child(
+                row()
+                    .gap(px(6.))
+                    .flex_none()
+                    .when(compact, |el| el.flex_1().flex_wrap())
+                    .when(narrow, |el| el.flex_none().w_full())
+                    .child(pill(
+                        if live {
+                            crate::tr("直播中", "LIVE")
+                        } else if self.room.is_some() {
+                            crate::tr("未开播", "Off air")
+                        } else {
+                            crate::tr("房间未载入", "No room")
+                        },
+                        if live { Tone::Live } else { Tone::Off },
+                        cx,
+                    ))
+                    .child(pill(obs_text, obs_tone, cx))
+                    .child(pill(
+                        if self.chat.connected {
+                            crate::tr("弹幕已连接", "Chat connected")
+                        } else {
+                            crate::tr("弹幕未连接", "Chat offline")
+                        },
+                        if self.chat.connected {
+                            Tone::Good
+                        } else {
+                            Tone::Off
+                        },
+                        cx,
+                    )),
+            )
+            .when(!compact, |bar| {
+                bar.child(muted(self.status.clone()).min_w_0().flex_1().truncate())
+            })
+            .when(can_cancel && !compact, |bar| {
+                bar.child(self.cancel_button(cx))
+            })
+            .child(
+                row()
+                    .gap(px(8.))
+                    .flex_none()
+                    .when(narrow, |el| el.flex_1())
+                    .child(
+                        button(
+                            "obs-action",
+                            if connecting {
+                                crate::tr("连接中…", "Connecting…")
+                            } else {
+                                crate::action_label(obs_action)
+                            },
+                        )
+                        .when(narrow, |b| b.flex_1().px_1())
+                        .disabled(busy)
+                        .on_click(cx.listener(move |s, _, window, cx| {
+                            s.open_action(obs_action, window, cx)
+                        })),
+                    )
+                    .child(
+                        button("live-action", label)
+                            .when_else(narrow, |b| b.flex_1().px_1(), |b| b.min_w(px(128.)))
+                            .disabled(action.is_some() && busy)
+                            .when_else(live, |b| b.danger(), |b| b.primary())
+                            .on_click(cx.listener(move |s, _, window, cx| {
+                                if let Some(action) = action {
+                                    s.open_action(action, window, cx);
+                                } else {
+                                    window.blur(cx);
+                                    s.navigate(Page::Accounts, cx);
+                                }
+                            })),
+                    ),
+            )
+            .when(compact, |bar| {
+                bar.child(
+                    row()
+                        .w_full()
+                        .h(px(24.))
+                        .child(muted(self.status.clone()).min_w_0().flex_1().truncate())
+                        .when(can_cancel, |line| line.child(self.cancel_button(cx))),
+                )
+            })
+    }
+
+    fn cancel_button(&self, cx: &Context<Self>) -> Button {
+        button("cancel-command", crate::tr("取消", "Cancel"))
+            .ghost()
+            .h(px(24.))
+            .px_1()
+            .on_click(cx.listener(|s, _, _, cx| s.request(Action::Cancel, cx)))
+    }
+}
+
+impl Render for Shell {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let compact = window.viewport_size().width <= px(900.);
+        let chat = self.page == Page::Chat;
+        let page = match self.page {
+            Page::Studio => self.studio(window, cx),
+            Page::Chat => self.chat(window, cx),
+            Page::Outputs => self.outputs(window, cx),
+            Page::Accounts => self.accounts(window, cx),
+            Page::Settings => self.settings(window, cx),
+            Page::Guide => self.guide(window, cx),
+        };
+        let body = div()
+            .w_full()
+            .max_w(px(if chat { 1400. } else { 1240. }))
+            .when_else(
+                compact,
+                |el| el.px(px(14.)).py(px(16.)),
+                |el| el.p(px(24.)).pb(px(if chat { 20. } else { 32. })),
+            )
+            .when(chat, |el| el.h_full().when(compact, |el| el.p_0()))
+            .child(page);
+        let workspace = column()
+            .gap_0()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .w_full()
+            .h_full()
+            .child(self.session_bar(compact, window.viewport_size().width <= px(620.), cx))
+            .child(
+                div()
+                    .id("page-scroll")
+                    .flex()
+                    .justify_center()
+                    .items_start()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .when(!chat, |el| {
+                        el.overflow_y_scroll()
+                            .track_scroll(&self.scroll)
+                            .vertical_scrollbar(&self.scroll)
+                    })
+                    .child(body),
+            );
+        div()
+            .relative()
+            .size_full()
+            .flex()
+            .gap_0()
+            .bg(cx.theme().muted)
+            .text_color(cx.theme().foreground)
+            .text_size(px(14.5))
+            .line_height(px(21.75))
+            .when_else(compact, |el| el.flex_col(), |el| el.flex_row())
+            .child(self.sidebar(compact, cx))
+            .child(workspace)
+            .when(compact, |el| el.child(self.navigation(true, cx)))
+            .when(!self.chrome.notices.is_empty(), |el| {
+                el.child(self.chrome.notifications(compact, cx))
+            })
+    }
+}

@@ -1,32 +1,22 @@
 package tui
 
 import (
-	"context"
 	"errors"
 	"fmt"
 
+	"arcana-world/internal/app"
 	"arcana-world/internal/i18n"
 
 	tea "charm.land/bubbletea/v2"
 )
 
-// UpdateResult 是一次版本检查的结果。
-type UpdateResult struct {
-	Latest string // 最新稳定版号，带 v 前缀
-	URL    string // 对应发布页
-	Newer  bool   // 最新稳定版是否高于当前版本
-}
-
-// UpdateCheck 按调用时的代理查询 GitHub 最新稳定版；失败时返回本地化错误。
-type UpdateCheck func(ctx context.Context, proxy string) (UpdateResult, error)
-
 type updateCheckResultMsg struct {
-	result UpdateResult
+	result app.UpdateResult
 	err    error
 }
 
 // ConfigureUpdateCheck 在模型初始化前设置当前版本与版本检查。
-func (m *Model) ConfigureUpdateCheck(current string, check UpdateCheck) error {
+func (m *Model) ConfigureUpdateCheck(current string, check app.UpdateCheck) error {
 	if m.initialized {
 		return errors.New("update check must be configured before model initialization")
 	}
@@ -35,7 +25,7 @@ func (m *Model) ConfigureUpdateCheck(current string, check UpdateCheck) error {
 	return nil
 }
 
-// checkUpdate 在后台查询一次；检查进行中不重复请求，进度由设置行与 Web 按钮显示。
+// checkUpdate 在后台查询一次；检查进行中不重复请求，进度由设置行显示。
 func (m *Model) checkUpdate(manual bool) tea.Cmd {
 	if m.updateCheck == nil {
 		return nil

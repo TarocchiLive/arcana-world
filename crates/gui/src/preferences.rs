@@ -1,15 +1,17 @@
+mod form;
 mod guide;
 
-use std::{cell::OnceCell, collections::VecDeque};
+use std::{collections::VecDeque, rc::Rc};
 
 use crate::{Action, Page, Shell, ui::*};
+use arcana_engine::{Reply, Request};
+use form::Draft;
 use gpui_kit::{
-    assets::IconName as I,
     component::{
         ActiveTheme, Disableable, WindowExt,
-        button::{ButtonVariant, ButtonVariants},
-        input::{Input, InputEvent, InputState, NumberInput},
-        switch::Switch,
+        button::{Button, ButtonVariant, ButtonVariants},
+        input::{Input, InputEvent, InputState},
+        scroll::ScrollableElement,
     },
     prelude::*,
     *,
@@ -20,324 +22,301 @@ const BEHAVIOR: usize = 1;
 const UPDATES: usize = 2;
 const MAINTENANCE: usize = 3;
 const ACTIVITY: usize = 4;
+const BROADCAST: usize = 5;
+static SECTIONS: std::sync::LazyLock<[&'static str; 6]> = std::sync::LazyLock::new(|| {
+    [
+        crate::tr("连接", "Connection"),
+        crate::tr("行为", "Behavior"),
+        crate::tr("更新", "Updates"),
+        crate::tr("维护", "Maintenance"),
+        crate::tr("操作记录", "Activity"),
+        crate::tr("WebSocket 广播", "WebSocket broadcast"),
+    ]
+});
 const CLEAR_CONFIRMATION: &str = "arcanaworldclear";
 
-struct ConnectionInputs {
-    obs_url: Entity<InputState>,
-    proxy: Entity<InputState>,
-    broadcast_addr: Entity<InputState>,
-}
-
+#[derive(Default)]
 pub(super) struct Preferences {
     tab: usize,
-    connections: OnceCell<ConnectionInputs>,
-    auto_connect: bool,
-    auto_stream: bool,
-    protocol: usize,
-    broadcast: bool,
-    listen: bool,
-    other_events: bool,
-    chat_limit: OnceCell<Entity<InputState>>,
-    stop_obs: bool,
-    stop_live: bool,
-    check_updates: bool,
-    clear_confirmation: OnceCell<(Entity<InputState>, Subscription)>,
+    draft: Option<Draft>,
+    update_url: String,
+    update_result: SharedString,
     paused_activity: Option<VecDeque<SharedString>>,
+    activity_scroll: ScrollHandle,
     guide: Option<guide::Guide>,
+    help_topic: Option<&'static str>,
 }
 
 impl Preferences {
-    pub(super) fn new() -> Self {
-        Self {
-            tab: CONNECTIONS,
-            connections: OnceCell::new(),
-            auto_connect: true,
-            auto_stream: true,
-            protocol: 0,
-            broadcast: false,
-            listen: true,
-            other_events: false,
-            chat_limit: OnceCell::new(),
-            stop_obs: true,
-            stop_live: true,
-            check_updates: true,
-            clear_confirmation: OnceCell::new(),
-            paused_activity: None,
-            guide: None,
-        }
-    }
-
-    pub(super) fn open_connections(&mut self) {
-        self.tab = CONNECTIONS;
-    }
-
-    fn toggle(
-        &mut self,
-        label: &'static str,
-        hint: &'static str,
-        value: fn(&mut Self) -> &mut bool,
-        cx: &Context<Shell>,
-    ) -> Div {
-        setting(
-            label,
-            hint,
-            Switch::new(label)
-                .accessibility_label(label)
-                .checked(*value(self))
-                .on_change(cx.listener(move |shell, checked: &bool, _, cx| {
-                    *value(&mut shell.preferences) = *checked;
-                    cx.notify();
-                })),
-        )
-    }
-
-    fn connections(&mut self, window: &mut Window, cx: &mut Context<Shell>) -> Div {
-        let fields = self.connections.get_or_init(|| ConnectionInputs {
-            obs_url: cx.new(|cx| InputState::new(window, cx).default_value("ws://127.0.0.1:4455")),
-            proxy: input("例如 http://127.0.0.1:7890", window, cx),
-            broadcast_addr: cx
-                .new(|cx| InputState::new(window, cx).default_value("127.0.0.1:7391")),
-        });
-        let obs_url = Input::new(&fields.obs_url);
-        let proxy = Input::new(&fields.proxy).cleanable(true);
-        let broadcast_addr = Input::new(&fields.broadcast_addr).disabled(!self.broadcast);
-        let protocol = tabs(
-            "settings-protocol",
-            &["RTMP", "RTMPSRT", "SRT 优先", "仅 SRT"],
-            self.protocol,
-            cx,
-            |shell, index, _| shell.preferences.protocol = index,
-        );
-        let protocol_hint = match self.protocol {
-            1 => "需安装 libsrt 1.5。OBS 与本应用须在同一台电脑上，并保持连接。",
-            2 => "直播间未提供 SRT 地址时，自动改用 RTMP。",
-            3 => "直播间未提供 SRT 地址时将无法推流，不会切换到 RTMP。",
-            _ => "默认协议，适合大多数直播间。",
-        };
-        column()
-            .flex_none()
-            .child(
-                card(cx)
-                    .child(section(I::Monitor, "OBS Studio"))
-                    .child(field("WebSocket 地址", obs_url))
-                    .child(setting(
-                        "OBS 密码",
-                        "使用 OBS 的服务器密码，不是 B 站密码。",
-                        badge("预览不接受密码"),
-                    ))
-                    .child(self.toggle(
-                        "自动连接 OBS",
-                        "启动时连接，开播前若未连接则再试一次。",
-                        |p| &mut p.auto_connect,
-                        cx,
-                    ))
-                    .child(self.toggle(
-                        "开播时自动推流",
-                        "关闭后需在 OBS 中手动开始推流。",
-                        |p| &mut p.auto_stream,
-                        cx,
-                    ))
-                    .child(setting("推流协议", "", protocol))
-                    .child(muted(protocol_hint)),
-            )
-            .child(
-                card(cx)
-                    .child(section(I::Network, "网络代理"))
-                    .child(field("HTTP、HTTPS 或 SOCKS5 地址", proxy))
-                    .child(muted(
-                        "留空使用系统环境变量，输入 direct 直连。请勿填写账号或密码。",
-                    )),
-            )
-            .child(
-                card(cx)
-                    .child(section(I::Radio, "WebSocket 广播"))
-                    .child(self.toggle(
-                        "启用广播",
-                        "向浏览器源或脚本转发弹幕和礼物等事件。",
-                        |p| &mut p.broadcast,
-                        cx,
-                    ))
-                    .child(field("监听地址（IP:端口）", broadcast_addr))
-                    .child(setting(
-                        "访问令牌",
-                        "建议启用验证，防止其他网页读取广播内容。",
-                        badge("预览不接受令牌"),
-                    ))
-                    .when(self.broadcast && !self.listen, |card| {
-                        card.child(muted("「行为」中的「接收弹幕」已关闭，广播将没有新事件。"))
-                    }),
-            )
-    }
-
-    fn behavior(&mut self, window: &mut Window, cx: &mut Context<Shell>) -> Div {
-        let limit = NumberInput::new(self.chat_limit.get_or_init(|| {
-            cx.new(|cx| {
-                InputState::new(window, cx)
-                    .default_value("30")
-                    .min(1.)
-                    .max(1000.)
-                    .validate(|value, _| value.bytes().all(|c| c.is_ascii_digit()))
-            })
-        }));
-        column()
-            .flex_none()
-            .child(
-                card(cx)
-                    .child(section(I::MessagesSquare, "弹幕"))
-                    .child(self.toggle(
-                        "接收弹幕",
-                        "关闭后，浮层、语音播报和广播也将收不到新消息。",
-                        |p| &mut p.listen,
-                        cx,
-                    ))
-                    .child(self.toggle(
-                        "显示其他事件",
-                        "包括分享、抽奖和 PK 进展等消息。",
-                        |p| &mut p.other_events,
-                        cx,
-                    ))
-                    .child(setting(
-                        "保留消息数",
-                        "实时列表保留 1 至 1000 条消息，不影响本地历史。",
-                        limit
-                            .accessibility_label("保留消息数")
-                            .placeholder("1–1000")
-                            .w(px(148.)),
-                    )),
-            )
-            .child(
-                card(cx)
-                    .child(section(I::LogOut, "退出应用时"))
-                    .child(self.toggle(
-                        "停止 OBS 推流",
-                        "不会关闭 OBS Studio。",
-                        |p| &mut p.stop_obs,
-                        cx,
-                    ))
-                    .child(self.toggle(
-                        "关闭直播间",
-                        "结束 B 站直播，与停止推流分别控制。",
-                        |p| &mut p.stop_live,
-                        cx,
-                    )),
-            )
-    }
-
-    fn maintenance(&self, window: &mut Window, cx: &mut Context<Shell>) -> Div {
-        let (confirmation, _) = self.clear_confirmation.get_or_init(|| {
-            let state = input("输入 arcanaworldclear 确认", window, cx);
-            let subscription = cx.subscribe(&state, |_, _, event: &InputEvent, cx| {
-                if matches!(event, InputEvent::Change) {
-                    cx.notify();
-                }
-            });
-            (state, subscription)
-        });
-        let confirmation = confirmation.clone();
-        let confirmed = &*confirmation.read(cx).value() == CLEAR_CONFIRMATION;
-        column()
-            .flex_none()
-            .child(
-                card(cx)
-                    .child(section(I::RefreshCcw, "恢复默认设置"))
-                    .child(setting(
-                        "重置应用偏好、浮层和语音播报",
-                        "保留账号、OBS 配置、屏蔽词和本地模型。",
-                        button("settings-reset", "恢复默认设置").on_click(cx.listener(|_, _, window, cx| {
-                            let shell = cx.entity();
-                            window.open_alert_dialog(cx, move |dialog, _, _| {
-                                let shell = shell.clone();
-                                dialog.confirm().centered()
-                                    .title("恢复默认设置？")
-                                    .description("恢复默认设置会停止浮层与播报。当前为预览，不会修改本地数据。")
-                                    .cancel_text("取消")
-                                    .ok_text("确认重置")
-                                    .ok_variant(ButtonVariant::Danger)
-                                    .on_ok(move |_, _, cx| {
-                                        shell.update(cx, |shell, cx| shell.request(Action::ResetSettings, cx));
-                                        true
-                                    })
-                            });
-                        })),
-                    )),
-            )
-            .child(
-                card(cx)
-                    .child(section(I::TriangleAlert, "清除应用数据"))
-                    .child(muted("清除范围包括设置、登录信息、弹幕历史、日志和模板。请先备份；本地语音模型会保留。"))
-                    .child(row().child(muted("请输入以下文字确认：")).child(badge(CLEAR_CONFIRMATION)))
-                    .child(row()
-                        .child(div().flex_1().min_w_0().child(Input::new(&confirmation).cleanable(true)))
-                        .child(button("settings-clear-data", "清除应用数据").danger().disabled(!confirmed)
-                            .on_click(cx.listener(move |shell, _, window, cx| {
-                                confirmation.update(cx, |state, cx| state.set_value("", window, cx));
-                                shell.request(Action::ClearData, cx);
-                            })))),
-            )
+    pub(super) fn update_url(&self) -> &str {
+        &self.update_url
     }
 }
 
-fn section(name: I, title: &'static str) -> Div {
-    row().child(icon(name)).child(heading(title))
+pub(super) fn confirm(
+    title: &'static str,
+    message: impl Into<SharedString>,
+    ok: &'static str,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+    submit: impl Fn(&mut Shell, &mut Context<Shell>) -> bool + 'static,
+) {
+    let shell = cx.entity();
+    let message = message.into();
+    let submit = Rc::new(submit);
+    window.open_alert_dialog(cx, move |dialog, _, _| {
+        let shell = shell.clone();
+        let submit = submit.clone();
+        dialog
+            .confirm()
+            .centered()
+            .title(title)
+            .description(message.clone())
+            .cancel_text(crate::tr("取消", "Cancel"))
+            .ok_text(ok)
+            .ok_variant(ButtonVariant::Danger)
+            .on_ok(move |_, _, cx| shell.update(cx, |shell, cx| submit(shell, cx)))
+    });
 }
 
 impl Shell {
+    pub(super) fn apply_preferences(
+        &mut self,
+        action: Action,
+        reply: &mut Reply,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let state = &mut self.preferences;
+        match action {
+            // 启动监听失败时，已读取的设置仍有效。
+            Action::Initialize | Action::ResetSettings => {
+                if let Some(settings) = reply.settings.take() {
+                    state.draft = Some(Draft::new(settings, window, cx));
+                }
+            }
+            Action::SaveSettings | Action::SaveObsPassword | Action::SaveBroadcastToken => {
+                if let Some(draft) = &mut state.draft {
+                    draft.finish(reply, window, cx);
+                }
+            }
+            _ => {}
+        }
+        if action == Action::CheckUpdate || !reply.update_url.is_empty() {
+            state.update_result = if reply.error.is_empty() {
+                reply.notice.clone().into()
+            } else {
+                reply.error.clone().into()
+            };
+            // 顶栏和设置页共用已经核对来源的发布链接。
+            state.update_url = if reply
+                .update_url
+                .starts_with("https://github.com/TarocchiLive/arcana-world/releases/tag/")
+            {
+                std::mem::take(&mut reply.update_url)
+            } else {
+                String::new()
+            };
+        }
+    }
+
+    pub(super) fn studio_obs(&self, cx: &Context<Self>) -> Div {
+        let body = match &self.preferences.draft {
+            Some(draft) => draft.obs_fields(true, self.show_busy(), cx),
+            None => muted(crate::tr(
+                "正在读取连接设置…",
+                "Loading connection settings…",
+            )),
+        };
+        panel("OBS Studio", Some(help_button("obs", cx)), body, cx)
+    }
+
+    pub(super) fn auto_stream(&self) -> bool {
+        self.preferences
+            .draft
+            .as_ref()
+            .is_some_and(|draft| draft.settings.auto_stream)
+    }
+
+    pub(super) fn auto_connect(&self) -> bool {
+        self.preferences
+            .draft
+            .as_ref()
+            .is_some_and(|draft| draft.settings.auto_connect)
+    }
+
+    pub(super) fn open_help(&mut self, topic: &'static str, cx: &mut Context<Self>) {
+        self.preferences.help_topic = Some(topic);
+        self.navigate(Page::Guide, cx);
+    }
+
     pub(super) fn settings(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let tab = self.preferences.tab;
-        let navigation = tabs(
-            "settings-tabs",
-            &["连接", "行为", "更新", "维护", "操作记录"],
+        if let Some(draft) = &mut self.preferences.draft {
+            draft.prepare(tab, window, cx);
+        }
+        let state = &self.preferences;
+        let compact = window.viewport_size().width <= px(900.);
+        let nav = subnav(
+            "settings-sections",
+            &*SECTIONS,
             tab,
+            &self.section_focus,
+            compact,
             cx,
-            |shell, index, _| shell.preferences.tab = index,
+            |shell, index, _| {
+                shell.preferences.tab = index;
+            },
         );
-        let content = match tab {
-            CONNECTIONS => self.preferences.connections(window, cx),
-            BEHAVIOR => self.preferences.behavior(window, cx),
-            UPDATES => card(cx)
+        let busy = self.show_busy();
+        let content = match (tab, &state.draft) {
+            (ACTIVITY, _) => self.activity_view(window, cx),
+            (_, None) => muted(crate::tr(
+                "尚未载入设置，请查看操作记录。",
+                "Settings unavailable. Check Activity.",
+            )),
+            (CONNECTIONS, Some(draft)) => draft.connections(busy, cx),
+            (BEHAVIOR, Some(draft)) => draft.behavior(busy, cx),
+            (BROADCAST, Some(draft)) => draft.broadcast(busy, cx),
+            (MAINTENANCE, _) => self.maintenance(cx),
+            (UPDATES, Some(draft)) => column()
+                .child(draft.updates(busy, cx))
+                .child(muted(tr_format!(
+                    "当前版本 {}",
+                    "Current version {}",
+                    self.version
+                )))
                 .child(
                     row()
-                        .justify_between()
-                        .child(section(I::Download, "Arcana World"))
-                        .child(badge(self.version.clone())),
+                        .child(
+                            button("settings-check-update", crate::tr("立即检查", "Check now"))
+                                .disabled(busy)
+                                .on_click(cx.listener(|shell, _, _, cx| {
+                                    shell.request(Action::CheckUpdate, cx);
+                                })),
+                        )
+                        .when(!state.update_url.is_empty(), |line| {
+                            line.child(
+                                button(
+                                    "settings-update-release",
+                                    crate::tr("打开 GitHub 发布页", "Open GitHub releases"),
+                                )
+                                .primary()
+                                .on_click(cx.listener(
+                                    |shell, _, _, cx| {
+                                        cx.open_url(shell.preferences.update_url());
+                                    },
+                                )),
+                            )
+                        }),
                 )
-                .child(self.preferences.toggle(
-                    "启动时检查更新",
-                    "只查询最新稳定版，不会自动下载或安装。",
-                    |p| &mut p.check_updates,
-                    cx,
-                ))
-                .child(setting(
-                    "手动检查",
-                    "从 GitHub 获取发布信息。",
-                    button("settings-check-update", "立即检查").on_click(
-                        cx.listener(|shell, _, _, cx| shell.request(Action::CheckUpdate, cx)),
-                    ),
-                )),
-            MAINTENANCE => self.preferences.maintenance(window, cx),
-            ACTIVITY => self.activity_view(cx),
+                .when(!state.update_result.is_empty(), |panel| {
+                    panel.child(muted(state.update_result.clone()))
+                }),
             _ => unreachable!(),
         };
         column()
             .w_full()
             .flex_none()
-            .child(navigation)
-            .when(tab != ACTIVITY, |page| {
-                page.child(
-                    row()
-                        .justify_between()
-                        .child(muted("仅供预览，修改不会保存，也不会影响直播或本地数据。"))
-                        .when(tab != MAINTENANCE, |bar| {
-                            bar.child(button("settings-save", "保存设置").primary().on_click(
-                                cx.listener(|shell, _, _, cx| {
-                                    shell.request(Action::SaveSettings, cx)
-                                }),
-                            ))
-                        }),
-                )
-            })
-            .child(content)
+            .gap(px(18.))
+            .child(page_header(crate::tr("设置", "Settings"), ""))
+            .child(
+                row()
+                    .w_full()
+                    .gap(px(18.))
+                    .items_start()
+                    .when(compact, |el| el.flex_col())
+                    .child(nav)
+                    .child(
+                        card(cx)
+                            .when(!compact, |el| el.flex_1())
+                            .min_w_0()
+                            .gap(px(18.))
+                            .p(px(20.))
+                            .child(heading(SECTIONS[tab]))
+                            .child(content),
+                    ),
+            )
             .into_any_element()
+    }
+
+    fn maintenance(&self, cx: &Context<Self>) -> Div {
+        let zone = |title, description, action: Button| {
+            column()
+                .flex_basis(px(260.))
+                .flex_grow_1()
+                .items_start()
+                .p(px(16.))
+                .gap(px(10.))
+                .rounded(px(10.))
+                .border_1()
+                .border_color(cx.theme().danger.opacity(0.3))
+                .child(heading(title).text_size(px(14.)))
+                .child(muted(description).flex_1())
+                .child(action.danger().disabled(self.show_busy()))
+        };
+        div().flex().flex_wrap().gap(px(14.))
+            .child(zone(
+                crate::tr("重置偏好设置", "Reset preferences"),
+                crate::tr("恢复应用偏好设置，执行前需要确认。", "Restore application preferences. You will review the operation before it runs."),
+                button("settings-reset", crate::tr("重置设置…", "Reset settings…")).on_click(cx.listener(|_, _, window, cx| {
+                    confirm(
+                        crate::tr("重置偏好设置？", "Reset preferences?"),
+                        crate::tr("将重置代理、广播、推流协议、退出行为、浮层和语音播报等偏好，丢弃相关设置中未保存的修改。保留账号、OBS 配置、屏蔽词和本地模型。", "Reset proxy, broadcast, streaming protocol, exit, overlay and voice preferences. Unsaved changes will be discarded. Accounts, OBS settings, block words and local models are kept."),
+                        crate::tr("重置设置", "Reset settings"), window, cx,
+                        |shell, cx| shell.submit(Request {
+                            action: Action::ResetSettings as i32,
+                            ..Default::default()
+                        }, cx),
+                    );
+                })),
+            ))
+            .child(zone(
+                crate::tr("清除本地数据", "Remove local data"),
+                crate::tr("清除账号、所有设置、弹幕历史和日志并退出。下次使用时需要重新登录。", "Erase accounts, preferences, chat history and logs, then quit. Sign in again next time."),
+                button("settings-clear-data", crate::tr("清除数据…", "Erase data…")).on_click(cx.listener(|_, _, window, cx| {
+                    Self::confirm_clear(window, cx);
+                })),
+            ))
+    }
+
+    fn confirm_clear(window: &mut Window, cx: &mut Context<Self>) {
+        let shell = cx.entity();
+        let confirmation = input(
+            crate::tr(
+                "输入 arcanaworldclear 确认",
+                "Type arcanaworldclear to confirm",
+            ),
+            window,
+            cx,
+        );
+        let invalid = Rc::new(std::cell::Cell::new(false));
+        window.open_alert_dialog(cx, move |dialog, _, _| {
+            let shell = shell.clone();
+            let confirmation = confirmation.clone();
+            let invalid = invalid.clone();
+            dialog.confirm().centered()
+                .title(crate::tr("永久清除应用数据并退出？", "Permanently erase local data and quit?"))
+                .description(crate::tr("退出时将按退出设置清理直播会话，删除所有设置、账号、密码、令牌、API Key、弹幕历史、日志和模板。应用目录中的本地模型会保留。此操作无法撤销。", "Exit settings apply to your broadcast. Preferences, accounts, passwords, tokens, API keys, chat history, logs and templates will be erased. Local models are kept. This cannot be undone."))
+                .child(field(crate::tr("请输入 arcanaworldclear 以清除", "Type arcanaworldclear to erase"), Input::new(&confirmation).aria_label(crate::tr("清除应用数据确认文字", "Confirmation text"))))
+                .when(invalid.get(), |dialog| dialog.child(muted(crate::tr("确认文字不匹配，尚未清除数据。", "Confirmation text does not match. No data was erased."))))
+                .cancel_text(crate::tr("取消", "Cancel"))
+                .ok_text(crate::tr("清除并退出", "Erase and quit"))
+                .ok_variant(ButtonVariant::Danger)
+                .on_ok(move |_, window, cx| {
+                    if confirmation.read(cx).text() != CLEAR_CONFIRMATION {
+                        invalid.set(true);
+                        confirmation.update(cx, |state, cx| state.focus(window, cx));
+                        window.refresh();
+                        return false;
+                    }
+                    shell.update(cx, |shell, cx| shell.submit(Request {
+                        action: Action::ClearData as i32,
+                        confirmation: CLEAR_CONFIRMATION.into(),
+                        ..Default::default()
+                    }, cx))
+                })
+        });
     }
 
     fn visible_activity(&self) -> &VecDeque<SharedString> {
@@ -347,95 +326,56 @@ impl Shell {
             .unwrap_or(&self.activity)
     }
 
-    fn activity_view(&self, cx: &Context<Self>) -> Div {
+    fn activity_view(&self, window: &Window, cx: &Context<Self>) -> Div {
         let paused = self.preferences.paused_activity.is_some();
         let records = self.visible_activity();
-        card(cx)
-            .child(
-                row()
-                    .justify_between()
-                    .child(section(I::Activity, "本次运行"))
-                    .child(
-                        row()
-                            .child(
-                                button(
-                                    "activity-pause",
-                                    if paused {
-                                        "恢复更新"
-                                    } else {
-                                        "暂停更新"
-                                    },
-                                )
-                                .on_click(cx.listener(
-                                    |shell, _, _, cx| {
-                                        let snapshot = &mut shell.preferences.paused_activity;
-                                        *snapshot =
-                                            snapshot.is_none().then(|| shell.activity.clone());
-                                        cx.notify();
-                                    },
-                                )),
-                            )
-                            .child(
-                                button("activity-copy", "复制记录")
-                                    .disabled(records.is_empty())
-                                    .on_click(cx.listener(|shell, _, _, cx| {
-                                        let mut text = String::new();
-                                        for entry in shell.visible_activity() {
-                                            if !text.is_empty() {
-                                                text.push('\n');
-                                            }
-                                            text.push_str(entry);
-                                        }
-                                        cx.write_to_clipboard(ClipboardItem::new_string(text));
-                                        shell.notice(
-                                            "已复制当前显示的记录，分享前请检查隐私信息。",
-                                            cx,
-                                        );
-                                    })),
-                            ),
-                    ),
-            )
-            .child(muted(if paused {
-                "显示已暂停，恢复后可查看新记录。"
-            } else {
-                "最新记录在上方，分享前请检查隐私信息。"
-            }))
-            .when(records.is_empty(), |panel| {
-                panel.child(muted("暂无操作记录。"))
-            })
-            .children(records.iter().map(|entry| {
-                div()
-                    .border_t_1()
-                    .border_color(cx.theme().border)
-                    .pt(px(10.))
-                    .child(entry.clone())
-            }))
-    }
-
-    pub(super) fn accounts(&mut self, _: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let scroll = &self.preferences.activity_scroll;
+        if !paused && scroll.max_offset().y + scroll.offset().y < px(70.) {
+            scroll.scroll_to_bottom();
+        }
         column()
-            .w_full()
-            .flex_none()
-            .child(
-                card(cx)
-                    .child(row().justify_between().child(section(I::Users, "已保存账号")).child(badge("预览")))
-                    .child(column().items_center().py(px(36.)).gap(px(12.))
-                        .child(div().rounded_full().p(px(16.)).bg(cx.theme().muted).child(icon(I::UserRound)))
-                        .child(heading("暂无可用账号"))
-                        .child(muted("此处不读取已保存的账号，也不会生成登录二维码。"))
-                        .child(row().mt(px(6.))
-                            .child(button("accounts-login", "扫码登录").icon(icon(I::QrCode)).primary()
-                                .on_click(cx.listener(|shell, _, window, cx| shell.open_action(Action::Login, window, cx))))
-                            .child(button("accounts-help", "登录帮助").ghost()
-                                .on_click(cx.listener(|shell, _, window, cx| {
-                                    shell.preferences.guide.get_or_insert_with(|| guide::Guide::new(window, cx)).show_login(window, cx);
-                                    shell.navigate(Page::Guide, cx);
-                                }))))),
-            )
-            .child(card(cx)
-                .child(section(I::ShieldCheck, "账号与安全"))
-                .child(muted("请用哔哩哔哩手机客户端扫码并确认登录。不要分享二维码、验证链接或登录凭据。"))
-                .child(muted("不同账号的直播间状态彼此独立。切换或移除账号前，请先核对昵称和 UID。")))
-            .into_any_element()
+            .gap(px(18.))
+            .child(row().flex_wrap()
+                .child(button("activity-pause", if paused { crate::tr("恢复更新", "Resume updates") } else { crate::tr("暂停更新", "Pause updates") })
+                    .on_click(cx.listener(|shell, _, _, cx| {
+                        let snapshot = &mut shell.preferences.paused_activity;
+                        *snapshot = snapshot.is_none().then(|| shell.activity.clone());
+                        cx.notify();
+                    })))
+                .child(button("activity-copy", crate::tr("复制记录", "Copy records"))
+                    .disabled(records.is_empty())
+                    .on_click(cx.listener(|shell, _, _, cx| {
+                        let mut text = String::new();
+                        for entry in shell.visible_activity().iter().rev() {
+                            if !text.is_empty() {
+                                text.push('\n');
+                            }
+                            text.push_str(entry);
+                        }
+                        cx.write_to_clipboard(ClipboardItem::new_string(text));
+                        shell.feedback(crate::tr("已复制当前显示的记录，分享前请检查隐私信息。", "Records copied. Review for private information before sharing.").into(), false, cx);
+                    })))
+                .child(button("activity-help", crate::tr("故障排查", "Troubleshooting")).ghost()
+                    .on_click(cx.listener(|shell, _, _, cx| shell.open_help("troubleshooting", cx)))))
+            .child(muted(if paused {
+                crate::tr("更新已暂停，显示内容可能不是最新。", "Updates paused. Displayed entries may be out of date.")
+            } else {
+                crate::tr("最近 200 条操作。详细诊断信息位于数据目录下的 logs/arcana-world.log。记录可能包含房间隐私信息，分享前请检查。", "Recent operations, last 200 entries. Detailed diagnostics are in logs/arcana-world.log in the data directory. Review before sharing: records can contain private room information.")
+            }))
+            .child(div()
+                .id("activity-log")
+                .min_h(px(200.))
+                .max_h(window.viewport_size().height * 0.58)
+                .track_scroll(scroll)
+                .overflow_y_scroll()
+                .vertical_scrollbar(scroll)
+                .tab_index(0)
+                .rounded(px(7.))
+                .bg(surface2(cx))
+                .child(column().gap_0().p(px(14.))
+                    .text_size(px(13.))
+                    .line_height(px(22.))
+                    .when(records.is_empty(), |el| el.child(crate::tr("暂无操作记录。", "No operations recorded.")))
+                    .children(records.iter().rev().map(|entry| div().child(entry.clone())))))
     }
 }

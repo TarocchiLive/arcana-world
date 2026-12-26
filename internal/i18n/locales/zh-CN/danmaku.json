@@ -17,7 +17,6 @@
   "danmaku.history_range_invalid": "请填写有效的起止时间，结束时间不能早于开始时间",
   "danmaku.history_keys": "↑↓ / PgUp / PgDn 滚动 · Home / End 首尾 · Esc 返回时间选择",
   "danmaku.empty": "暂无弹幕",
-  "danmaku.no_room": "登录后自动监听直播间",
   "danmaku.waiting": "等待登录",
   "danmaku.disabled": "已关闭",
   "danmaku.connecting": "连接中",

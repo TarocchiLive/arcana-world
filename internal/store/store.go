@@ -105,14 +105,11 @@ func addCookieSecrets(cookies map[string]string) {
 
 // DefaultConfig 返回新配置和设置重置所用的默认值。
 func DefaultConfig() config.Config {
-	return config.Config{WebBindAddress: "127.0.0.1", Protocol: "rtmp", OBSURL: "ws://127.0.0.1:4455", OBSAutoConnect: true, OBSAutoStream: true, DanmakuLimit: 30, WebSocketAddr: "127.0.0.1:7391", Overlay: overlay.DefaultSettings(), TTS: tts.DefaultSettings()}
+	return config.Config{Protocol: "rtmp", OBSURL: "ws://127.0.0.1:4455", OBSAutoConnect: true, OBSAutoStream: true, DanmakuLimit: 30, WebSocketAddr: "127.0.0.1:7391", Overlay: overlay.DefaultSettings(), TTS: tts.DefaultSettings()}
 }
 
 func applyConfigDefaults(c *config.Config) {
 	defaults := DefaultConfig()
-	if c.WebBindAddress == "" {
-		c.WebBindAddress = defaults.WebBindAddress
-	}
 	if c.Protocol == "" {
 		c.Protocol = defaults.Protocol
 	}
@@ -281,6 +278,7 @@ func SaveDefaultUI(dir, ui string) (err error) {
 		logger.Error("default ui save failed", "op", "decode_config", "err", err)
 		return errors.New(i18n.T(i18n.StoreConfigJsonInvalid))
 	}
+	delete(fields, "web_bind_address")
 	fields["default_ui"], err = json.Marshal(ui)
 	if err != nil {
 		logger.Error("default ui save failed", "op", "encode_ui", "err", err)
@@ -300,7 +298,7 @@ func SaveDefaultUI(dir, ui string) (err error) {
 
 func validateDefaultUI(ui string) error {
 	switch ui {
-	case "", "tui", "webui":
+	case "", "tui", "gui":
 		return nil
 	default:
 		return errors.New(i18n.T(i18n.StoreDefaultUIInvalid))
@@ -338,6 +336,10 @@ func readConfig(dir string, secure bool) (config.Config, []byte, error) {
 	if err := json.Unmarshal(data, &c); err != nil {
 		logger.Error("config json invalid", "path", path, "err", err)
 		return config.Config{}, nil, errors.New(i18n.T(i18n.StoreConfigJsonInvalid))
+	}
+	// 旧偏好只在读取时回退，等用户主动保存时再更新文件。
+	if c.DefaultUI == "webui" {
+		c.DefaultUI = "tui"
 	}
 	if err := validateDefaultUI(c.DefaultUI); err != nil {
 		logger.Error("config default ui invalid", "path", path, "ui", c.DefaultUI)
@@ -388,7 +390,19 @@ func (s *Store) Config() config.Config {
 	defer s.mu.Unlock()
 	return s.overrides.Apply(s.config)
 }
-func (s *Store) Accounts() []domain.AccountInfo { return s.Config().Accounts }
+
+// DefaultUI 只读取启动项，不复制账号、屏蔽词和语音配置。
+func (s *Store) DefaultUI() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.config.DefaultUI
+}
+
+func (s *Store) Accounts() []domain.AccountInfo {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]domain.AccountInfo(nil), s.config.Accounts...)
+}
 
 // SaveConfig 保留由凭据存储支持的账号索引；请使用 Save/Delete 修改索引。
 func (s *Store) SaveConfig(c config.Config) error {

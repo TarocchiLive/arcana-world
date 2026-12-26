@@ -1,380 +1,525 @@
+mod editor;
+mod panel;
+
 use crate::{Action, Page, Shell, ui::*};
+use arcana_engine::{Area, Reply};
+use editor::RoomEditor;
 use gpui_kit::{
-    assets::IconName as I,
-    component::{
-        ActiveTheme,
-        button::{Button, ButtonVariants},
-        input::{Input, InputEvent, InputState},
-    },
+    component::{ActiveTheme, Disableable, button::Button},
     prelude::*,
     *,
 };
+use panel::OpenPanel;
+use std::sync::Arc;
 
 pub(super) struct Studio {
-    title: Entity<InputState>,
-    announcement: Entity<InputState>,
-    tags: Entity<InputState>,
-    delay: Entity<InputState>,
-    filter: usize,
-    blocked: [Entity<InputState>; 2],
-    chat: std::cell::OnceCell<ChatInputs>,
-    channel: usize,
-    members: usize,
-    mute_duration: usize,
-    paused: bool,
-}
-
-struct ChatInputs {
-    message: Entity<InputState>,
-    search: Entity<InputState>,
-    _send: Subscription,
-}
-
-impl ChatInputs {
-    fn new(window: &mut Window, cx: &mut Context<Shell>) -> Self {
-        let message = input("发条弹幕…", window, cx);
-        let send = cx.subscribe(&message, |shell, input, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::PressEnter { .. }) {
-                shell.send_chat(&input, cx);
-            }
-        });
-        Self {
-            message,
-            search: input("搜索昵称或 UID", window, cx),
-            _send: send,
-        }
-    }
+    editor: RoomEditor,
+    panel: Option<OpenPanel>,
+    thumbnail_id: u64,
+    thumbnail: Option<Arc<RenderImage>>,
+    decoding: Option<Task<()>>,
 }
 
 impl Studio {
     pub(super) fn new(window: &mut Window, cx: &mut Context<Shell>) -> Self {
         Self {
-            title: input("给这场直播起个标题", window, cx),
-            announcement: input("向观众介绍今天的直播内容", window, cx),
-            tags: input("输入标签，用逗号分隔", window, cx),
-            delay: cx.new(|cx| {
-                InputState::new(window, cx)
-                    .placeholder("秒")
-                    .validate(|value, _| {
-                        value.is_empty()
-                            || value.bytes().all(|c| c.is_ascii_digit())
-                                && value.parse::<u32>().is_ok()
-                    })
-            }),
-            filter: 0,
-            blocked: std::array::from_fn(|_| input("输入屏蔽词", window, cx)),
-            chat: Default::default(),
-            channel: 0,
-            members: 0,
-            mute_duration: 0,
-            paused: false,
+            editor: RoomEditor::new(window, cx),
+            panel: None,
+            thumbnail_id: 0,
+            thumbnail: None,
+            decoding: None,
+        }
+    }
+
+    fn clear_thumbnail(&mut self, cx: &mut App) {
+        self.thumbnail_id = 0;
+        self.decoding = None;
+        if let Some(image) = self.thumbnail.take() {
+            cx.drop_image(image, None);
         }
     }
 }
 
+fn area_name(area: &Area) -> String {
+    if area.parent.is_empty() {
+        area.name.clone()
+    } else {
+        format!("{} / {}", area.parent, area.name)
+    }
+}
+
 impl Shell {
-    fn control(&self, action: Action, glyph: I, cx: &Context<Self>) -> Button {
-        button(action.label(), action.label())
-            .icon(icon(glyph))
-            .on_click(
-                cx.listener(move |shell, _, window, cx| shell.open_action(action, window, cx)),
-            )
+    // 缩略图和刷新回执分别到达，旧账号、旧封面或上一轮解码均不能覆盖新图。
+    pub(super) fn apply_thumbnail(&mut self, reply: &mut Reply, cx: &mut Context<Self>) {
+        if reply.thumbnail.is_empty()
+            || self.generation != reply.generation
+            || self.studio.thumbnail_id == 0
+            || self.studio.thumbnail_id != reply.operation_id
+        {
+            return;
+        }
+        self.decode_thumbnail(std::mem::take(&mut reply.thumbnail), cx);
     }
 
-    pub(super) fn studio(&self, cx: &mut Context<Self>) -> AnyElement {
-        let studio = &self.studio;
-        let room = card(cx)
-            .child(
-                row()
-                    .justify_between()
-                    .child(heading("直播间信息"))
-                    .child(self.control(Action::RefreshRoom, I::RefreshCw, cx).ghost()),
-            )
-            .child(field("直播标题", Input::new(&studio.title)))
-            .child(
-                row()
-                    .flex_wrap()
-                    .child(self.control(Action::Category, I::LayoutGrid, cx))
-                    .child(self.control(Action::Cover, I::Image, cx))
-                    .child(self.control(Action::StreamInfo, I::KeyRound, cx)),
-            )
-            .child(field("公告", Input::new(&studio.announcement)))
-            .child(field("房间标签", Input::new(&studio.tags)))
-            .child(setting(
-                "直播延时（秒）",
-                "",
-                div().w(px(110.)).child(Input::new(&studio.delay)),
-            ))
-            .child(
-                row()
-                    .justify_end()
-                    .child(self.control(Action::SaveRoom, I::Check, cx).primary()),
-            );
-        let blocklist = card(cx)
-            .child(heading("屏蔽词"))
-            .child(tabs(
-                "filter",
-                &["全局屏蔽词", "播报屏蔽词"],
-                studio.filter,
-                cx,
-                |shell, i, _| shell.studio.filter = i,
-            ))
-            .child(
-                row()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(Input::new(&studio.blocked[studio.filter])),
+    fn decode_thumbnail(&mut self, bytes: Vec<u8>, cx: &mut Context<Self>) {
+        let renderer = cx.svg_renderer();
+        let decode = cx.background_spawn(async move {
+            Image::from_bytes(ImageFormat::Jpeg, bytes).to_image_data(renderer)
+        });
+        self.studio.decoding = Some(cx.spawn(async move |shell, cx| {
+            if let Ok(image) = decode.await {
+                let _ = shell.update(cx, |shell, cx| {
+                    if let Some(old) = shell.studio.thumbnail.replace(image) {
+                        cx.drop_image(old, None);
+                    }
+                    cx.notify();
+                });
+            }
+        }));
+    }
+
+    pub(super) fn apply_room(
+        &mut self,
+        action: Action,
+        reply: &mut Reply,
+        changed_identity: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let new_room = self
+            .studio
+            .editor
+            .room_id
+            .zip(self.room.as_ref())
+            .is_some_and(|(id, room)| id != room.id);
+        if changed_identity || new_room || reply.room_cleared {
+            self.close_studio_panel(window, cx);
+            self.studio.clear_thumbnail(cx);
+            // 修改代理会重建客户端，同一账号重新查询房间时保留尚未提交的草稿。
+            if new_room
+                || (changed_identity
+                    && !matches!(action, Action::SaveSettings | Action::ResetSettings))
+            {
+                self.studio.editor.clear_room(window, cx);
+            }
+        }
+        if self.room.as_ref().is_some_and(|room| !room.has_cover) {
+            self.studio.clear_thumbnail(cx);
+        } else if action == Action::UploadCover && !reply.thumbnail.is_empty() {
+            self.studio.clear_thumbnail(cx);
+            self.decode_thumbnail(std::mem::take(&mut reply.thumbnail), cx);
+        } else if matches!(
+            action,
+            Action::QueryRoom | Action::RefreshRoom | Action::SwitchAccount | Action::ConfirmLogin
+        ) && reply.operation_id == reply.id
+        {
+            self.studio.clear_thumbnail(cx);
+            self.studio.thumbnail_id = reply.id;
+        }
+        self.studio
+            .editor
+            .apply(self.room.as_ref(), action, reply, window, cx);
+        self.apply_studio_panel(action, reply, window, cx);
+    }
+
+    fn studio_action(
+        &self,
+        id: &'static str,
+        label: &'static str,
+        action: Action,
+        cx: &Context<Self>,
+    ) -> Button {
+        button(id, label).disabled(self.show_busy()).on_click(
+            cx.listener(move |shell, _, window, cx| shell.open_action(action, window, cx)),
+        )
+    }
+
+    fn room_summary(&self, narrow: bool, cx: &Context<Self>) -> Div {
+        let Some(room) = &self.room else {
+            let signed_in = !self.identity.active_uid.is_empty();
+            return row()
+                .self_flex_start()
+                .max_w_full()
+                .flex_wrap()
+                .gap(px(14.))
+                .p(px(14.))
+                .rounded(px(10.))
+                .border_1()
+                .border_dashed()
+                .border_color(cx.theme().border)
+                .child(muted(if signed_in {
+                    crate::tr(
+                        "尚未载入直播间，刷新后即可编辑。",
+                        "Room not loaded yet. Refresh to load it.",
                     )
-                    .child(self.control(Action::SaveBlocklist, I::Check, cx)),
-            );
-        let welcome = card(cx)
-            .gap_2()
-            .bg(cx.theme().primary.opacity(0.1))
-            .border_color(cx.theme().primary.opacity(0.18))
-            .child(muted("BILIBILI LIVE"))
-            .child(heading("准备开播").text_size(px(22.)))
-            .child(muted("尚未绑定直播间"))
-            .child(
-                row()
-                    .mt_2()
-                    .child(self.control(Action::Login, I::QrCode, cx).primary()),
-            );
-        let checklist = card(cx).child(heading("开播准备")).children(
-            [
-                ("登录账号", Page::Accounts),
-                ("设置房间信息", Page::Studio),
-                ("配置 OBS", Page::Settings),
-            ]
-            .into_iter()
-            .enumerate()
-            .map(|(index, (label, page))| {
-                let hover = cx.theme().muted;
-                row()
-                    .id(("check", index))
-                    .rounded_md()
-                    .py_1()
+                } else {
+                    crate::tr(
+                        "登录账号后载入直播间，再连接 OBS。",
+                        "Sign in to load your room, then connect OBS.",
+                    )
+                }))
+                .child(if signed_in {
+                    self.studio_action(
+                        "load-empty-room",
+                        crate::tr("刷新房间", "Refresh room"),
+                        Action::RefreshRoom,
+                        cx,
+                    )
+                } else {
+                    button("studio-accounts", crate::tr("前往账号", "Go to Accounts"))
+                        .on_click(cx.listener(|shell, _, _, cx| shell.navigate(Page::Accounts, cx)))
+                });
+        };
+        let width = if narrow { 112. } else { 176. };
+        let cover = div()
+            .id("room-cover")
+            .flex_none()
+            .relative()
+            .w(px(width))
+            .h(px(width * 0.75))
+            .rounded(px(7.))
+            .overflow_hidden()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(surface2(cx))
+            .child(match &self.studio.thumbnail {
+                Some(image) => img(image.clone())
+                    .size_full()
+                    .object_fit(ObjectFit::Cover)
+                    .into_any_element(),
+                None => muted(crate::tr("暂无封面", "No cover"))
+                    .text_size(px(12.))
+                    .into_any_element(),
+            })
+            .when(room.live, |frame| {
+                frame.child(
+                    div()
+                        .absolute()
+                        .top_2()
+                        .left_2()
+                        .px(px(7.))
+                        .py(px(2.))
+                        .rounded(px(5.))
+                        .bg(rgb(0xd23e5b))
+                        .text_color(rgb(0xffffff))
+                        .font_weight(FontWeight::BOLD)
+                        .text_size(px(11.))
+                        .child(crate::tr("直播中", "LIVE")),
+                )
+            })
+            .when(room.has_cover, |frame| {
+                frame
                     .cursor_pointer()
-                    .hover(move |el| el.bg(hover))
-                    .child(icon(I::Circle).text_color(cx.theme().muted_foreground))
-                    .child(div().flex_1().child(label))
-                    .child(icon(I::ChevronRight))
-                    .on_click(cx.listener(move |shell, _, window, cx| {
-                        if page == Page::Settings {
-                            shell.preferences.open_connections();
-                        }
-                        shell.navigate(page, cx);
-                        if page == Page::Studio {
-                            shell.studio.title.focus_handle(cx).focus(window, cx);
+                    .focusable()
+                    .tab_stop(true)
+                    .on_key_down(cx.listener(|shell, event: &KeyDownEvent, window, cx| {
+                        if matches!(event.keystroke.key.as_str(), "enter" | "space") {
+                            cx.stop_propagation();
+                            shell.open_action(Action::ViewCover, window, cx);
                         }
                     }))
-            }),
-        );
-        let obs = card(cx)
-            .child(
-                row()
-                    .justify_between()
-                    .child(heading("OBS Studio"))
-                    .child(badge("未连接")),
-            )
-            .child(muted("通过 WebSocket 控制推流"))
-            .child(
-                row()
-                    .flex_wrap()
-                    .child(self.control(Action::ConnectObs, I::Plug, cx))
-                    .child(button("obs-config", "配置").ghost().on_click(cx.listener(
-                        |shell, _, _, cx| {
-                            shell.preferences.open_connections();
-                            shell.navigate(Page::Settings, cx);
-                        },
-                    ))),
-            );
+                    .on_click(cx.listener(|shell, _, window, cx| {
+                        shell.open_action(Action::ViewCover, window, cx)
+                    }))
+            });
+        let meta = |label: &'static str, value: String| {
+            row()
+                .text_size(px(13.))
+                .child(muted(label).flex_none().w(px(58.5)))
+                .child(div().flex_1().min_w_0().child(value))
+        };
         row()
-            .w_full()
             .items_start()
-            .gap_4()
-            .child(column().min_w_0().flex_1().child(room).child(blocklist))
+            .gap(px(if narrow { 12. } else { 16. }))
+            .child(cover)
             .child(
                 column()
-                    .w(px(308.))
-                    .flex_none()
-                    .child(welcome)
-                    .child(checklist)
-                    .child(obs),
-            )
-            .into_any_element()
-    }
-
-    fn send_chat(&mut self, message: &Entity<InputState>, cx: &mut Context<Self>) {
-        if message.read(cx).value().trim().is_empty() {
-            self.notice("请输入弹幕内容", cx);
-        } else {
-            self.request(Action::SendChat, cx);
-        }
-    }
-
-    pub(super) fn chat(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let studio = &self.studio;
-        let inputs = studio.chat.get_or_init(|| ChatInputs::new(window, cx));
-        let message = inputs.message.clone();
-        let search = inputs.search.clone();
-        let timeline = card(cx)
-            .child(
-                row().justify_between().child(heading("实时消息")).child(
-                    button(
-                        "pause-chat",
-                        if studio.paused {
-                            "恢复滚动"
+                    .flex_1()
+                    .min_w_0()
+                    .gap(px(10.))
+                    .child(
+                        heading(if room.title.is_empty() {
+                            crate::tr("未设置标题", "Untitled room").into()
                         } else {
-                            "暂停滚动"
-                        },
+                            room.title.clone()
+                        })
+                        .text_size(px(18.)),
                     )
-                    .icon(icon(if studio.paused { I::Play } else { I::Pause }))
-                    .ghost()
-                    .on_click(cx.listener(|shell, _, _, cx| {
-                        shell.studio.paused = !shell.studio.paused;
-                        cx.notify();
-                    })),
-                ),
+                    .child(
+                        column()
+                            .gap_1()
+                            .child(meta(crate::tr("房间号", "Room"), room.id.to_string()))
+                            .child(meta(
+                                crate::tr("分区", "Category"),
+                                room.area
+                                    .as_ref()
+                                    .filter(|area| area.id > 0)
+                                    .map(area_name)
+                                    .unwrap_or_else(|| crate::tr("未设置", "Not set").into()),
+                            )),
+                    )
+                    .when(!room.cover_status.is_empty(), |el| {
+                        el.child(muted(room.cover_status.clone()))
+                    }),
             )
-            .child(tabs(
-                "channel",
-                &["全部", "弹幕", "礼物", "醒目留言", "进场"],
-                studio.channel,
-                cx,
-                |shell, i, _| shell.studio.channel = i,
+    }
+
+    fn room_card(&self, narrow: bool, cx: &Context<Self>) -> Div {
+        let disabled = self.show_busy() || self.room.is_none();
+        let tool = |b: Button| {
+            b.flex_1()
+                .min_w_0()
+                .h(px(44.))
+                .px(px(6.))
+                .bg(surface2(cx))
+                .text_size(px(13.))
+        };
+        let first = row()
+            .gap_2()
+            .flex_1()
+            .min_w_0()
+            .child(tool(
+                self.studio_action(
+                    "room-area",
+                    crate::tr("分区", "Category"),
+                    Action::Category,
+                    cx,
+                )
+                .disabled(disabled),
             ))
-            .child(
-                column()
-                    .h(px(318.))
-                    .bg(cx.theme().muted)
-                    .rounded_lg()
-                    .items_center()
-                    .justify_center()
-                    .child(
-                        icon(I::MessagesSquare)
-                            .size(px(34.))
-                            .text_color(cx.theme().primary),
-                    )
-                    .child(heading("尚未连接直播间"))
-                    .child(muted("连接后可在这里查看实时互动"))
-                    .child(self.control(Action::ConnectChat, I::Radio, cx)),
-            )
-            .child(
-                row()
-                    .child(div().min_w_0().flex_1().child(Input::new(&message)))
-                    .child(
-                        button("send", "发送")
-                            .primary()
-                            .icon(icon(I::Send))
-                            .on_click(
-                                cx.listener(move |shell, _, _, cx| shell.send_chat(&message, cx)),
-                            ),
-                    ),
-            );
-        let people = card(cx)
-            .child(
-                row().justify_between().child(heading("观众管理")).child(
-                    self.control(Action::RefreshMembers, I::RefreshCw, cx)
-                        .ghost(),
-                ),
-            )
-            .child(tabs(
-                "members",
-                &["在线", "大航海", "房管", "黑名单", "禁言"],
-                studio.members,
-                cx,
-                |shell, i, _| shell.studio.members = i,
+            .child(tool(
+                self.studio_action(
+                    "room-change-cover",
+                    crate::tr("封面", "Cover"),
+                    Action::Cover,
+                    cx,
+                )
+                .disabled(disabled),
+            ));
+        let second = row()
+            .gap_2()
+            .flex_1()
+            .min_w_0()
+            .child(tool(
+                button("room-delay", crate::tr("延迟", "Delay"))
+                    .disabled(disabled)
+                    .on_click(cx.listener(|shell, _, window, cx| shell.open_delay(window, cx))),
             ))
-            .child(
-                row()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(Input::new(&search).cleanable(true)),
-                    )
-                    .child(
-                        Button::new("search-member")
-                            .icon(I::Search)
-                            .tooltip("查找观众")
-                            .accessibility_label("查找观众")
-                            .on_click(cx.listener(move |shell, _, _, cx| {
-                                if search.read(cx).value().trim().is_empty() {
-                                    shell.notice("请输入昵称或 UID", cx);
-                                } else {
-                                    shell.request(Action::SearchMember, cx);
-                                }
-                            })),
-                    ),
-            )
-            .child(
-                column()
-                    .h(px(220.))
-                    .items_center()
-                    .justify_center()
-                    .child(icon(I::Users))
-                    .child(muted(
-                        [
-                            "暂无在线观众",
-                            "暂无大航海成员",
-                            "暂无房管记录",
-                            "暂无黑名单记录",
-                            "暂无禁言记录",
-                        ][studio.members],
-                    )),
-            )
-            .when(studio.members == 4, |panel| {
-                panel.child(field(
-                    "禁言时长",
-                    tabs(
-                        "mute-duration",
-                        &["1 小时", "24 小时", "永久"],
-                        studio.mute_duration,
+            .child(tool(
+                self.studio_action(
+                    "room-stream",
+                    crate::tr("推流信息", "Stream key"),
+                    Action::StreamInfo,
+                    cx,
+                )
+                .disabled(
+                    disabled || !self.room.as_ref().is_some_and(|room| room.stream_available),
+                ),
+            ));
+        let tools = if narrow {
+            column()
+                .gap_2()
+                .child(first.flex_none())
+                .child(second.flex_none())
+        } else {
+            row().gap_2().child(first).child(second)
+        };
+        let body = column()
+            .gap(px(18.))
+            .child(self.room_summary(narrow, cx))
+            .child(tools)
+            .child(self.room_fields(cx));
+        panel(
+            crate::tr("直播间", "Live room"),
+            Some(help_button("room", cx)),
+            body,
+            cx,
+        )
+    }
+
+    fn readiness(&self, cx: &Context<Self>) -> Div {
+        let uid = &self.identity.active_uid;
+        let signed_in = !uid.is_empty();
+        let account = self
+            .identity
+            .accounts
+            .iter()
+            .find(|account| account.uid == *uid);
+        let area = self
+            .room
+            .as_ref()
+            .and_then(|room| room.area.as_ref())
+            .filter(|area| area.id > 0);
+        let items: [(&str, SharedString, bool, Option<Button>); 5] = [
+            (
+                crate::tr("账号", "Accounts"),
+                if signed_in {
+                    account
+                        .filter(|a| !a.name.is_empty())
+                        .map_or_else(|| uid.clone(), |a| format!("{} · {}", a.name, uid))
+                        .into()
+                } else {
+                    crate::tr("未登录", "Not signed in").into()
+                },
+                signed_in,
+                (!signed_in).then(|| {
+                    button("ready-login", crate::tr("登录", "Sign in"))
+                        .on_click(cx.listener(|shell, _, _, cx| shell.navigate(Page::Accounts, cx)))
+                }),
+            ),
+            (
+                crate::tr("直播间", "Live room"),
+                self.room.as_ref().map_or_else(
+                    || crate::tr("未载入", "Not loaded").into(),
+                    |room| tr_format!("房间 {}", "Room {}", room.id).into(),
+                ),
+                self.room.is_some(),
+                (signed_in && self.room.is_none()).then(|| {
+                    self.studio_action(
+                        "ready-load",
+                        crate::tr("载入", "Load"),
+                        Action::RefreshRoom,
                         cx,
-                        |shell, i, _| shell.studio.mute_duration = i,
-                    ),
-                ))
-            })
-            .when_some(
-                match studio.members {
-                    2 => Some(Action::AddModerator),
-                    3 => Some(Action::Block),
-                    4 => Some(Action::Mute),
-                    _ => None,
-                },
-                |panel, action| {
-                    let search = inputs.search.clone();
-                    panel.child(
-                        button(
-                            "moderate",
-                            if action == Action::Mute {
-                                "禁言观众"
-                            } else {
-                                action.label()
-                            },
-                        )
-                        .on_click(cx.listener(
-                            move |shell, _, window, cx| {
-                                if search.read(cx).value().trim().is_empty() {
-                                    shell.notice("请先输入要管理的昵称或 UID", cx);
-                                    search.focus_handle(cx).focus(window, cx);
-                                    return;
-                                }
-                                shell.open_action(action, window, cx);
-                            },
-                        )),
                     )
-                },
-            )
-            .child(muted("选择观众后可查看资料、设置房管或禁言。"));
-        row()
+                }),
+            ),
+            (
+                crate::tr("分区", "Category"),
+                area.map_or_else(
+                    || crate::tr("开播前必须设置", "Required before going live").into(),
+                    |a| area_name(a).into(),
+                ),
+                area.is_some(),
+                (self.room.is_some() && area.is_none()).then(|| {
+                    self.studio_action(
+                        "ready-area",
+                        crate::tr("选择", "Choose"),
+                        Action::Category,
+                        cx,
+                    )
+                }),
+            ),
+            (
+                "OBS",
+                if self.obs.connected {
+                    crate::tr("已连接", "Connected")
+                } else {
+                    crate::tr(
+                        "可选，自动推流时需要",
+                        "Optional, needed for auto streaming",
+                    )
+                }
+                .into(),
+                self.obs.connected,
+                (!self.obs.connected).then(|| {
+                    self.studio_action(
+                        "ready-obs",
+                        crate::tr("连接", "Connection"),
+                        Action::ConnectObs,
+                        cx,
+                    )
+                }),
+            ),
+            (
+                crate::tr("弹幕", "Chat"),
+                if self.chat.connected {
+                    crate::tr("接收中", "Receiving")
+                } else {
+                    crate::tr("未连接", "Not connected")
+                }
+                .into(),
+                self.chat.connected,
+                None,
+            ),
+        ];
+        let list = column()
+            .gap_0()
+            .my(px(-6.))
+            .children(
+                items
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, (label, detail, done, fix))| {
+                        let color: Hsla = if done {
+                            rgb(0x19805f).into()
+                        } else if i < 3 {
+                            rgb(0xb17208).into()
+                        } else {
+                            cx.theme().border
+                        };
+                        row()
+                            .min_h(px(52.))
+                            .py(px(6.))
+                            .gap_3()
+                            .when(i > 0, |el| el.border_t_1().border_color(cx.theme().border))
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .size(px(10.))
+                                    .rounded_full()
+                                    .border_2()
+                                    .border_color(color)
+                                    .when(done, |el| el.bg(color)),
+                            )
+                            .child(
+                                column()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .gap_0()
+                                    .child(heading(label).text_size(px(13.5)))
+                                    .child(muted(detail).text_size(px(12.5)).truncate()),
+                            )
+                            .when_some(fix, |el, button| {
+                                el.child(button.h(px(30.)).text_size(px(13.)))
+                            })
+                    }),
+            );
+        panel(crate::tr("开播准备", "Ready to go live"), None, list, cx)
+    }
+
+    pub(super) fn studio(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let width = window.viewport_size().width;
+        let main = column()
+            .min_w_0()
+            .gap(px(18.))
+            .child(self.room_card(width <= px(560.), cx))
+            .child(self.blocklist_card(cx));
+        let side = column()
+            .min_w_0()
+            .gap(px(18.))
+            .child(self.readiness(cx))
+            .child(self.studio_obs(cx));
+        let grid = if width <= px(1100.) {
+            column().child(main).child(side)
+        } else {
+            row()
+                .items_start()
+                .child(main.flex_1().flex_grow(1.35))
+                .child(side.flex_1().min_w(px(320.)))
+        };
+        column()
             .w_full()
-            .items_start()
-            .gap_4()
-            .child(div().flex_1().min_w_0().child(timeline))
-            .child(div().w(px(360.)).flex_none().child(people))
+            .gap(px(18.))
+            .child(
+                page_header(
+                    crate::tr("直播台", "Studio"),
+                    crate::tr(
+                        "准备直播间与 OBS；任何页面都可在顶栏开播或停播。",
+                        "Prepare the room and OBS. Go live from the top bar on any page.",
+                    ),
+                )
+                .child(
+                    self.studio_action(
+                        "refresh-studio",
+                        crate::tr("刷新房间", "Refresh room"),
+                        Action::RefreshRoom,
+                        cx,
+                    )
+                    .disabled(self.show_busy() || self.identity.active_uid.is_empty()),
+                ),
+            )
+            .child(grid.gap(px(18.)).w_full().flex_none())
             .into_any_element()
     }
 }
