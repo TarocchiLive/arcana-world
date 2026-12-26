@@ -8,16 +8,17 @@ GNOME Wayland 不提供 layer-shell 协议，精美浮层需要配套的 GNOME S
 
 ## 适用版本
 
-扩展支持 GNOME 45 至 51，其中 48.7 已实测。其余版本对照 [GNOME 扩展迁移文档](https://gjs.guide/extensions/upgrading/gnome-shell-45.html)和 Mutter 接口核对，未发现影响本扩展的变化。GNOME 44 及更早版本的扩展格式不同，不受支持。
+扩展声明支持 GNOME Shell 45 至 51。请使用 Wayland 会话，并在登录桌面的同一用户下安装和启用扩展。
 
 ## 安装
 
-扩展位于 Linux 发行包和源码仓库的 `extensions/gnome/arcana-overlay@arcana-world`。在解压目录或项目根目录执行：
+扩展位于 Linux 完整发行包和源码仓库的 `extensions/gnome/arcana-overlay@arcana-world`。在解压目录或项目根目录执行：
 
 ```sh
 dest="${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/arcana-overlay@arcana-world"
 mkdir -p "$dest"
-cp extensions/gnome/arcana-overlay@arcana-world/{metadata.json,extension.js} "$dest/"
+src=extensions/gnome/arcana-overlay@arcana-world
+cp "$src/metadata.json" "$src/extension.js" "$dest/"
 ```
 
 注销并重新登录 GNOME，然后启用扩展：
@@ -26,7 +27,7 @@ cp extensions/gnome/arcana-overlay@arcana-world/{metadata.json,extension.js} "$d
 gnome-extensions enable arcana-overlay@arcana-world
 ```
 
-之后在「弹幕浮层」页选择「精美浮层」并打开「浮层」开关即可。
+在原生窗口「输出 → 位置与尺寸」或终端「弹幕浮层」页选择「精美浮层」，打开浮层开关。可用「示例预览」检查位置，不需要等待直播间消息。
 
 ## 使用说明
 
@@ -46,10 +47,11 @@ gnome-extensions uninstall arcana-overlay@arcana-world
 
 ## 常见问题
 
-错误信息显示在「弹幕浮层」页和「日志」页。
+在原生窗口「设置 → 操作记录」或终端「日志」查看操作结果。若只看到简短提示，在数据目录的 `logs/arcana-world.log` 查找具体原因。
 
 | 错误信息包含 | 处理 |
 | --- | --- |
+| `GNOME requires a connected session D-Bus` | 从已登录的图形桌面启动应用，检查当前用户的会话总线 |
 | `enable the Arcana Elegant GNOME Shell extension` | 扩展没有运行。确认已安装并重新登录，再执行启用命令 |
 | `An overlay owner is already active` | 已有一个精美浮层在运行，先关闭它 |
 | `extension disabled or service owner changed`、`extension disconnected` | 锁屏或扩展被禁用。恢复后关闭再打开「浮层」开关 |

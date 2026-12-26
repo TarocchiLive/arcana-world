@@ -13,7 +13,7 @@ The desktop overlay shows room status and live chat in a fixed area of the scree
 | Native overlay | Simple text display with adjustable font, colors, outline, and opacity |
 | Elegant overlay | Adds message entrance animations, gradients, rounded corners, and shadows, with finer layout and motion settings; can hide when no new messages arrive |
 
-Both overlays show the same content and keep separate appearance settings.
+Both overlays share content, position, size, fonts, colors, and display selection. Switching to the native overlay preserves the Elegant overlay's extra layout and motion settings.
 
 ## Supported platforms
 
@@ -30,39 +30,35 @@ On macOS the overlay appears on every desktop space and needs no Accessibility o
 
 ## Turn on the overlay
 
-1. Extract the entire release package and run `arcana-world` at its root (`arcana-world.exe` on Windows).
-2. Open the Danmaku overlay page, choose Native overlay or Elegant overlay under Overlay style, and turn on the Overlay switch.
-3. Check displays in Select overlay displays, and the events to show in Select overlay events.
+Extract the full archive and keep `libexec/` next to the main program. The overlay appears on the computer running Arcana World and closes when the main program exits.
 
-WebUI offers the same settings under Outputs. The overlay appears on the computer running Arcana World and closes when the main program exits. Keep the main program, `LICENSE`, and the `libexec` directory together, and move them as a whole.
+- **Native window (`--gui`):** Under Outputs → Position & size, choose an overlay style and content mode. Click Choose displays, select the monitors, then click Apply. Pick events under Overlay events and turn on Desktop overlay.
+- **Terminal (`--tui`):** Press `3` to open Danmaku overlay, choose an Overlay style, and turn on Overlay. Use Select overlay displays to pick monitors and `r` to refresh the list. Choose what to show under Select events.
 
-`arcana-world -overlay` or `-overlay=false` applies to the current launch only and does not change the saved switch.
+Both interfaces support multiple displays. Selecting none hides the overlay. When a selected display disconnects, its overlay does not move to another screen and returns when the display reconnects.
+
+`--overlay` or `--overlay=false` overrides the saved switch for this launch without changing it. The GUI locks the switch when you use either option. Restart without the option to toggle it in the window.
 
 ### Content
 
-Content mode in Overlay content and appearance offers Live danmaku, Room status, and Status and danmaku.
+Choose Live danmaku, Room status, or Status and danmaku. In the terminal, find Content mode under Overlay content and appearance. Turning off chat listening clears the messages but can still leave the room status visible.
 
-Chat stays in sync with the main chat list and takes up to its latest 100 selected events, also bounded by the main list's chat limit. The panel fills its height from the newest message upward; Elegant overlay also applies its Visible messages setting. Overlay event selections are independent of TTS. Turning off chat listening clears the overlay. To change how text is formatted, see the in-app help topic Customize overlay and TTS formats.
+In the terminal, messages come from the main chat list. The GUI reads recent events for the current room independently, so pausing the list does not pause the overlay. Both use the chat limit, up to 100 messages. The panel gives priority to the newest messages that fit. The Elegant overlay also applies its Visible messages limit.
+
+Overlay and speech events are selected separately. [Global block words](../../docs/blocklist.md) apply to both. To change the wording, edit `templates/overlay.en.yaml` or `templates/overlay.zh-CN.yaml` in the data directory and restart. For examples, see Customize overlay and TTS formats in terminal help.
 
 ### Appearance
 
-Overlay content and appearance adjusts position, size, fonts, colors, and opacity. Elegant overlay adds three groups: Elegant overlay text, Elegant overlay panel, and Elegant overlay motion.
+- With the overlay on, use Sample preview to check its appearance without signing in or waiting for messages. Samples are not saved to history or read aloud. Turn off preview or leave the page to restore actual content.
+- In the GUI, use Outputs to adjust position, size, padding, typography, and colors. In the terminal, use Overlay content and appearance. Valid input previews live; `Enter` saves, `Esc` reverts, and `↑` / `↓` step through numeric values.
+- The Elegant overlay adds layout and motion controls. With Hide when no new messages on, the panel fades out after the text stays unchanged for the set time and fades back in when it changes.
+- On macOS or Windows, enable Show in Dock or Show in taskbar for the Elegant overlay to help OBS find it. Capture still depends on system permissions and the capture method.
 
-- While the overlay runs, valid input appears on it immediately. Enter saves; Esc restores the saved value.
-- Use ↑/↓ in numeric fields to step position, size, padding, and font size by 1, font weight by 100, and opacity by 0.01.
-- Without live chat, turn on Sample preview on the Danmaku overlay page to see how each event type looks, without signing in. Samples are not saved to history or read aloud; turning preview off or leaving the page restores actual content.
-- With Hide when no new messages on, Elegant overlay fades out after the content stays unchanged for the set number of seconds and fades back in on new messages.
-- Elegant overlay can turn on Show in Dock on macOS or Show in taskbar on Windows to help OBS find the window. Capture still depends on system permissions and the capture method.
-
-Restore appearance defaults resets only overlay appearance, keeping the content mode and switch.
-
-### Displays
-
-Select overlay displays accepts several displays and applies each change immediately; press `r` to refresh the list. Unchecking all hides the overlay. When a selected display disconnects, its overlay does not move to another screen and returns when the display reconnects.
+Restoring the default appearance resets position, size, displays, fonts, and other appearance settings. It keeps the overlay style, content mode, and on/off switch.
 
 ### Overlay not visible
 
-- The Danmaku overlay page shows the overlay state and latest error; the Logs page has details. After a failure, turn the Overlay switch off and on to retry.
+- See Settings → Activity (GUI) or Logs (terminal). Run `arcana-world --doctor --overlay` to check the selected helper's path and desktop environment without starting the overlay. After fixing the problem, switch the overlay off and back on.
 - Check the selected displays, that chat listening is on, that the events are selected, and that block words are not hiding the messages.
 - With automatic hiding on, the panel hides while there are no new messages.
 
@@ -126,7 +122,7 @@ Use only one of `-clock`, `-stdin`, and `-demo`. Each `-stdin` line can be up to
 - `-displays '["ID1","ID2"]'`: show the same content on several displays.
 - `-display` or `-output`: select one display. On macOS use `-display <ID>`; on Windows use `-display 2` (the second display) or `-output <device name>`; on Linux use `-output <output name>`, such as `DP-1`.
 
-`-displays` cannot be combined with `-display` or `-output`.
+`-displays '[]'` hides the overlay on all displays. `-displays` cannot be combined with `-display` or `-output`.
 
 ### Elegant overlay options
 
@@ -149,7 +145,7 @@ From the project root:
 ```sh
 make overlay      # Native overlay
 make overlay-qt   # Elegant overlay
-make desktop      # Main program, both overlays, and speech helper
+make desktop      # Full version: native GUI, both overlays, and speech helper
 ```
 
-`make desktop-native` builds the full package without Elegant overlay. Dependencies and Qt setup are covered in [Building from source](../../docs/building.md#浮层) (Chinese).
+`make desktop-native` builds the main executable with the native GUI, the native overlay, and the speech helper, without the Elegant overlay. Dependencies and Qt setup are covered in [Building from source](../../docs/building.md#浮层) (Chinese).

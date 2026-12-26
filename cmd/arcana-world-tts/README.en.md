@@ -8,25 +8,28 @@ Reads chat messages, gifts, and Super Chats aloud, using an online voice or a vo
 
 ## Quick start
 
-1. On the TTS page, choose a voice provider and open its settings. In WebUI, go to Outputs → Voice.
-2. Pick a voice. For a cloud voice, enter your API key; for a local voice, install the model.
-3. Choose "Preview the current voice" (in WebUI: Preview voice) and make sure you can hear it.
-4. In "Select spoken events" (in WebUI: Voice events), tick what should be read, then turn speech on.
+Extract the full release archive, keep `libexec/` next to the main program, and replace both when upgrading. The minimal version omits the speech helper, which is required for playback even with online voices.
 
-Sound plays on the computer running Arcana World. Each provider keeps its own settings, so switching back does not lose them. Extract the whole release archive and keep the `libexec/` folder next to the main program; replace both when you upgrade.
+1. In the native window (`--gui`), open Outputs → Voice. In the terminal (`--tui`), press `4` for TTS. Choose a provider and open its settings.
+2. Pick a voice. Enter your API key for Qwen or Doubao, or install the model for a local voice. Choose Preview voice or Preview the current voice to check the volume on the computer running Arcana World.
+3. Choose what to read under Voice events (GUI) or Select events (terminal), then turn on speech.
+
+Provider settings, volume, and event choices are saved. **The speech switch lasts only for the current run.** Use `--tts` to start with speech on or `--tts=false` to disable both speech and previews. Either option locks the switch for that run.
+
+Stopping playback and clearing the queue does not turn off speech for future events. Up to five messages can wait in the queue. New messages are skipped when it fills up. For busy rooms, select fewer events or add [speech block words](../../docs/blocklist.md).
 
 ## Which voice should I use?
 
 | Voice | What it offers | What you need |
 | --- | --- | --- |
 | Edge | Free, several Chinese voices, occasionally unreachable for a while | Internet access |
-| Qwen | Paid cloud voice, reliable | An Alibaba Cloud Model Studio API key |
-| Doubao | Paid cloud voice, reliable, many voices | A Volcano Engine API key |
+| Qwen | Cloud synthesis with a choice of model and language | An Alibaba Cloud Model Studio API key |
+| Doubao | Cloud synthesis with a choice of resource and voice | A Volcano Engine API key |
 | MeloTTS | Local, Chinese and English, one female voice | About 164 MB model download |
 | Kokoro v1.1 | Local, Chinese and English, 103 voices | About 365 MB model download |
 | Piper | Local, English only, an American female voice | About 67 MB model download |
 
-Local voices work offline once installed, but they use some of your computer's power while speaking, so keep an eye on it while streaming games.
+Online voices send the text to the provider for synthesis. Qwen and Doubao may charge for usage. Local voices work offline once installed but use your computer's resources.
 
 ## Qwen and Doubao
 
@@ -38,9 +41,9 @@ A saved API key is not shown again; to change it, just enter a new one. Restore 
 
 ## Local models
 
-The first time you pick a model that isn't installed, the app asks whether to download it. You can also choose Install model in the settings. You can cancel a download at any time; it picks up where it left off next time, and the model is checked before it is installed.
+Choose Install model in the provider's settings. The app checks existing model files and local archives before downloading anything, and verifies the download before installation. If you cancel, choose Install model again to resume where the server supports it.
 
-Models are kept in the `models/tts/` folder next to the main program, so the program must be in a place you can write to. All data folders share these models, and neither Clear application data nor Restore default settings removes them.
+Models live in `models/tts/` next to the actual executable. All data directories using that installation share the same models; `--config-dir` does not change this path. Installation requires write access. For read-only installations such as the Nix store, use the full archive in a writable directory instead. Neither Clear application data nor Restore default settings removes models. When upgrading, keep `models/tts/` for the new version to verify.
 
 ### Installing a model yourself
 
@@ -54,7 +57,7 @@ If downloading in the app is too slow, download the model package yourself:
 
 Then do one of the following:
 
-- Put the downloaded archive at the archive path shown in the settings and choose Install model.
+- Put the archive at the exact path shown in the settings, including the filename (for example, rename the MeloTTS ZIP to `melo-zh-en.zip`), then choose Install model.
 - Extract all files from the archive into the model folder shown in the settings and choose Verify model. The files must sit directly in that folder, not inside an extra subfolder.
 
 ## GPU or CPU
@@ -77,18 +80,16 @@ On NixOS, system-configured graphics drivers are discovered automatically; no ma
 | The preview works, but nothing is read during a stream | Check the speech switch, chat listening, and selected events; only events that arrive after you turn speech on are read |
 | The API key is rejected or the service is not enabled | Enter the API key again and make sure your account has speech synthesis and the chosen voice enabled |
 | Cannot reach the service | Check the network and proxy; for Qwen and Doubao, also check the service address |
-| Model verification fails | Install it again; when installing yourself, use the complete package from the table above and make sure the files are not inside an extra subfolder |
+| Model verification fails | Check the model version and folder layout. If the archive is damaged, move it out of the folder before choosing Install model to download it again |
 | The folder cannot be written | Move the whole program to a writable location, then install the model |
 | The speech component is missing | Extract the full release archive again and keep the `libexec/` folder |
 
-To change the wording that is read aloud, see "Customize overlay and TTS formats" in terminal help.
+Use `arcana-world --doctor --tts` to check the helper path and presence of local model files. This does not synthesize or play audio or test connectivity. On macOS, follow the quarantine instructions in `看我.txt` in the full release archive.
+
+To change the wording, edit `templates/tts.en.yaml` or `templates/tts.zh-CN.yaml` in the data directory and restart. See Customize overlay and TTS formats in terminal help for examples.
 
 ## Building from source
 
-`make desktop` also builds the speech program. It needs Python 3, CMake 3.24 or later, Ninja, and a C/C++ compiler; Linux also needs the ALSA development package. Use `make tts` to build only the speech program. See the full per-platform requirements with:
-
-```sh
-bash scripts/build.sh --help
-```
+`make tts` builds only the speech helper and its runtime libraries. Both `make desktop` and `make desktop-native` include the helper. See [Building from source](../../docs/building.md#语音) (Chinese) or run `bash scripts/build.sh --help` for platform requirements.
 
 Keep the licenses included in the model packages. See the [main project's acknowledgments](../../README.en.md#acknowledgments) for related projects.

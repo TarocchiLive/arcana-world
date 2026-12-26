@@ -17,8 +17,8 @@ Arcana World is a cross-platform bilibili live streaming and chat client for Win
 **[Documentation](https://tarocchilive.github.io/arcana-world/)** (Chinese only for now) · [Download](https://github.com/TarocchiLive/arcana-world/releases/latest) · [Troubleshooting](https://tarocchilive.github.io/arcana-world/reference/troubleshooting)
 
 <p align="center">
-  <img src="assets/arcana-world-03.webp" alt="Main menu" width="48%">
-  <img src="assets/arcana-world-07.webp" alt="Overlay settings" width="48%">
+  <img src="assets/arcana-world-01.webp" alt="Live page" width="48%">
+  <img src="assets/arcana-world-03.webp" alt="Chat and moderation" width="48%">
   <img src="assets/arcana-world-04.webp" alt="Cover preview" width="48%">
   <img src="assets/arcana-world-05.webp" alt="Chat overlay" width="48%">
 </p>
@@ -26,14 +26,16 @@ Arcana World is a cross-platform bilibili live streaming and chat client for Win
 ## Features
 
 - Scan to sign in, connect OBS, and go live with one click
-- Real-time chat and moderation, with a click-through desktop chat overlay
-- Chat, gift, and Super Chat announcements: Edge, Qwen, and Doubao cloud voices, or MeloTTS, Kokoro, and Piper local voices
-- Terminal interface and local web panel, with typical memory usage around 40 MB
-- WebSocket chat broadcast for OBS browser sources or your own scripts
+- [Real-time chat and local history](docs/danmaku-whitelist.md), moderation, [block words](docs/blocklist.md), and a click-through [desktop overlay](cmd/arcana-world-overlay/README.en.md)
+- [Speech](cmd/arcana-world-tts/README.en.md) for chat, gifts, and Super Chats: Edge, Qwen, and Doubao cloud voices, or MeloTTS, Kokoro, and Piper local voices
+- [WebSocket chat broadcast](docs/websocket-broadcast.md) for OBS browser sources or your own scripts
 
 ## Install
 
-Download the archive for your platform from the [latest release](https://github.com/TarocchiLive/arcana-world/releases/latest), extract it, and run `arcana-world` (`arcana-world.exe` on Windows, or `arcana-world-webui.exe` for the web panel).
+Download the archive for your platform from the [latest release](https://github.com/TarocchiLive/arcana-world/releases/latest):
+
+- **Minimal** (`-minimal-` in the filename): a standalone, pure Go terminal app for streaming, chat moderation, and WebSocket broadcasts.
+- **Full**: one executable with both the terminal interface and a native GUI, plus overlay and speech helpers. Extract the entire archive and keep `libexec/` alongside the executable. Windows ARM64 includes only the native overlay.
 
 Package managers are also available:
 
@@ -45,36 +47,32 @@ scoop install tarocchilive/arcana-world
 
 See [Install & update](https://tarocchilive.github.io/arcana-world/guide/install) for the Debian / Ubuntu APT repository, macOS quarantine removal, upgrading, and uninstalling.
 
+## Launch and go live
+
+Run `./arcana-world` from the extracted folder (`.\arcana-world.exe` in Windows PowerShell). The first launch opens the terminal interface. In the full version, use `--gui` or `--tui` to choose the interface for this run. Run the program with `--default-gui` or `--default-tui` instead to save a preference and exit. It takes effect on the next launch.
+
+1. Open Accounts and scan the QR code with the Bilibili app. Edit your room in Studio (GUI) or Room (terminal).
+2. In OBS Studio, enable the server under Tools → WebSocket Server Settings. Enter the address (default `ws://127.0.0.1:4455`) and server password in Studio (GUI) or OBS (terminal), then connect.
+3. Start or stop streaming from the GUI's top bar or the terminal's Live page. Opening the room and starting OBS are separate steps. If OBS fails, check both before trying again.
+4. Use Chat in either interface to send messages and manage viewers. Configure the overlay and speech in Outputs (GUI) or on the Danmaku overlay and TTS pages (terminal).
+
+**Before quitting:** By default, both exit options in Settings are on: stop OBS streaming and close the live room. The terminal applies them even to streams started elsewhere. The GUI applies them only to streams started in that window. Switching or deleting the active account stops its stream regardless of these settings. [RTMPSRT](docs/building.md#rtmpsrt-运行库) needs a separate libsrt installation and stops forwarding when the app exits.
+
+Both interfaces use `~/.arcana/world`. Only one instance can use a data directory at a time. Use `--config-dir` to choose another directory, `--help` for startup options, or `--doctor` for read-only diagnostics.
+
 ## Build from source
 
 ```sh
 git clone https://github.com/TarocchiLive/arcana-world.git
 cd arcana-world
-make build      # Terminal app only; needs Go 1.26.8+
-make desktop    # Full desktop package with overlay and speech helpers
+# Choose one target. Output goes to bin/.
+make build           # Minimal version, Go 1.26.8+
+make gui             # Both interfaces, no helpers built
+make desktop         # Full version
+make desktop-native  # Full version without the Elegant overlay; use on Windows ARM64
 ```
 
-On NixOS, use `nix build`. See [Building from source](docs/building.md) for overlay and speech dependencies, and [Contributing](https://tarocchilive.github.io/arcana-world/development/) for development conventions.
-
-## TODO
-
-- [x] Fetch direct Bilibili stream URLs, connect to OBS, and start broadcasts automatically.
-- [x] Receive Bilibili live chat messages and browse gifts and chat history in the TUI.
-- [x] Add a Bilibili live chat overlay.
-- [x] Add TTS chat readouts and gift announcements.
-- [x] Switch the overlay between monitors without restarting.
-- [x] Add mouse support to the TUI.
-- [x] Refactor and improve the TUI layout and appearance.
-- [x] Send live chat messages from the terminal.
-- [x] Refactor and improve the overlay layout and appearance.
-- [x] Support the iTerm2 image protocol for cover previews.
-- [x] Support resizing and cropping cover images in the terminal.
-- [x] Check for new versions.
-- [x] Support Scoop and APT repositories.
-- [ ] Support Homebrew and nixpkgs repositories.
-- [ ] Add a bot protocol interface.
-- [x] Optional WebUI control panel.
-- [?] Native GUI support (under consideration).
+On NixOS, use `nix build` for the full version or `nix build .#arcana-world` for the minimal version. See [Building from source](docs/building.md) and the [architecture overview](docs/architecture.md) for dependencies and project structure (in Chinese).
 
 ## Feedback
 
@@ -92,6 +90,7 @@ Licensed under [GPL-3.0-only](LICENSE).
 
 - [Radekyspec/StartLive](https://github.com/Radekyspec/StartLive)
 - [Bubble Tea](https://github.com/charmbracelet/bubbletea)
+- [GPUI Kit](https://gpui-kit.com/docs/installation)
 - [Kotonoha](https://github.com/locez/kotonoha)
 - [Bubbles](https://github.com/charmbracelet/bubbles)
 - [Lip Gloss](https://github.com/charmbracelet/lipgloss)

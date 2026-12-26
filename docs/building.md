@@ -1,28 +1,28 @@
 # 从源码构建
 
-这份指南面向自行编译的用户和贡献者。普通使用请直接下载发行包；快速上手见 [README](../README.md#从源码构建)。
+普通使用请按 [README](../README.md) 下载发行包。这里列出 Windows amd64/arm64、Linux amd64/arm64 和 macOS arm64（Apple 芯片）的构建方法。界面、业务层和辅助进程的关系见[架构概览](architecture.md)。
 
-支持 Windows amd64/arm64、Linux amd64/arm64 和 macOS arm64（Apple 芯片）。
-
-所有命令都在**项目根目录**执行。
+在**项目根目录**执行以下命令。Make 目标使用 Bash；Windows 可使用带 `cygpath` 的 Bash 环境。先安装 `go.mod` 指定的 Go 版本（1.26.8 或更高版本）。
 
 ## 选择构建目标
 
 | 命令 | 产物 | 说明 |
 | --- | --- | --- |
-| `make build` | `bin/arcana-world`（Windows 为 `bin/arcana-world.exe`，同时生成 `bin/arcana-world-webui.exe`） | 只构建终端主程序，不依赖 CGO，不需要图形或语音依赖 |
-| `make gui` | `bin/arcana-world`（Windows 加 `.exe`） | 含原生界面预览的主程序，使用 `--native-gui` 打开 |
+| `make build`（默认） | `bin/arcana-world`（Windows 为 `bin/arcana-world.exe`） | 最小版本：纯 Go 终端主程序，`CGO_ENABLED=0` |
+| `make gui` | `bin/arcana-world`（Windows 加 `.exe`） | 只构建同时支持 `--tui` 和 `--gui` 的主程序 |
 | `make overlay` | `bin/libexec/arcana-world-overlay-native` | 原生浮层 helper |
 | `make overlay-qt` | Linux、Windows：`bin/libexec/arcana-world-overlay-qt`；macOS：`bin/libexec/Arcana World Elegant Overlay.app/Contents/MacOS/arcana-world-overlay-qt`；另含 Qt 运行库 | 精美浮层 helper，只能在目标系统本机构建 |
 | `make tts` | `bin/libexec/arcana-world-tts` 及语音运行库 | 语音 helper |
-| `make desktop` | 主程序加上述三个 helper | 完整桌面包 |
-| `make desktop-native` | 主程序、原生浮层、语音 helper | 不含 Qt；会移除此前构建留下的 Qt 文件 |
-| `make webui` | `bin/arcana-world-webui.exe` | 仅 Windows 的 WebUI 启动器 |
-| `make run` | 无 | 执行 `go run ./cmd/arcana-world` |
-| `make check` | 无 | 执行 `go test -race ./...` 和 `go vet ./...` |
+| `make desktop` | 带原生 GUI 的主程序加上述三个 helper | 完整版本 |
+| `make desktop-native` | 带原生 GUI 的主程序、原生浮层、语音 helper | 不含 Qt；会移除该输出目录中部署清单记录的 Qt 文件 |
+| `make run` | 临时终端程序 | 执行 `go run ./cmd/arcana-world`，不使用 `bin/` 下的主程序或辅助程序 |
+| `make check` | 无 | Go 竞态测试和 `go vet`，另检查 `ttssmoke` 标签下的语音代码；竞态检测需要 cgo |
+| `make check-gui` | 无发行包 | 按 GUI 构建方式链接 Rust 库，测试带 `nativegui` 标签的 `internal/native`，不打开窗口 |
+| `make check-rust` | 无发行包 | 检查工作区的 Rust 格式，运行 Clippy（所有目标，警告视为错误） |
+| `make proto` | Go 和 Rust 协议源文件 | 仅修改原生协议时需要；需 `protoc`、`protoc-gen-go` 和 `protoc-gen-prost` |
 | `make clean` | 无 | 见[清理](#清理) |
 
-构建目标由 `scripts/build.sh` 执行，`make` 只是传入变量：
+不带参数的 `make` 构建最小版本；不带参数的 `bash scripts/build.sh` 构建完整版本。下列变量适用于脚本中的构建目标：
 
 | 变量 | 默认值 | 作用 |
 | --- | --- | --- |
@@ -33,33 +33,40 @@
 
 ```sh
 make desktop BUILD_JOBS=8
-make build GOOS=windows GOARCH=amd64 VERSION=v0.4.2
+make build GOOS=windows GOARCH=amd64 OUT_DIR=bin/minimal
 ```
 
-`overlay-qt`、`desktop` 和 `tts` 需要在与目标一致的系统和架构上构建。Windows 的 Qt 构建只支持 amd64，arm64 使用 `desktop-native`。`overlay` 在 Linux 上同样要求本机架构，并会收集运行库。
+`gui`、`check-gui`、`overlay-qt`、`desktop`、`desktop-native` 和 `tts` 需要在与目标一致的系统和架构上构建。Windows 的 Qt 构建只支持 amd64，arm64 完整版本使用 `desktop-native`，不含精美浮层。`overlay` 在 Linux 上同样要求本机架构，并会收集运行库。
+
+上述主程序目标默认写入同一个文件。`make build` 和 `make gui` 只替换主程序，不清理先前生成的 `libexec/`。要同时保留不同版本，或确认最小版本能独立使用，请分别指定 `OUT_DIR`。
 
 完整参数和各平台工具链要求见 `bash scripts/build.sh --help`。该脚本还支持 `rtmpsrt`，见 [RTMPSRT 运行库](#rtmpsrt-运行库)。
 
 ## 依赖
 
-### Go
+### 最小版本
 
-版本以 `go.mod` 的 `go` 行为准（当前为 1.26.8）。
+`make build` 不需要 Rust、C 编译器、Qt、Python 或 CMake。没有 Make 和 Bash 时，可直接用 Go 构建，例如在 PowerShell 中：
 
-### 只要终端功能
+```powershell
+$env:CGO_ENABLED = '0'
+go build -o bin/arcana-world.exe ./cmd/arcana-world
+```
 
-`make build` 只需要 Go，不需要 C 编译器、Qt、Python 或 CMake。
+### 原生图形界面
 
-### 原生界面预览
+`make gui`、`make desktop`、`make desktop-native` 和 `make check-gui` 使用锁定依赖的 Rust Release 构建。安装 C/C++ 工具链和 rustup，使用 `rust-toolchain.toml` 指定的 Rust。脚本先构建 `arcana-ffi` 静态库，再用 cgo 将其链接进主程序。**原生窗口不依赖 Qt**，只有精美浮层需要 Qt。
 
-在目标系统上安装 Go、C/C++ 工具链和 rustup。项目固定 Rust 1.100.1；图形环境依赖见 [GPUI Kit 安装指南](https://gpui-kit.com/docs/installation)。macOS 需要 Xcode 和 Metal 工具链。Windows 使用与 cgo 编译器匹配的 Rust GNU 工具链。
+- macOS：安装 Xcode 和 Metal 工具链。
+- Windows：安装 Python 3、llvm-mingw（含 `llvm-ar`）、Windows SDK（含 `fxc.exe`）。`rustc --print host-tuple` 必须是 `x86_64-pc-windows-gnullvm` 或 `aarch64-pc-windows-gnullvm`，仅给 MSVC 工具链添加交叉编译目标不够。按 `scripts/ci-desktop.sh` 的方式安装对应宿主工具链并设置 `RUSTUP_TOOLCHAIN`。可用 `GUI_CC`、`GUI_CXX` 分别指定 llvm-mingw 的 `clang` 和 `clang++`，不要替换 Qt 使用的 UCRT64 GCC。
+- Debian / Ubuntu：安装 `build-essential pkg-config libxcb1-dev libxkbcommon-x11-dev libfreetype-dev libfontconfig1-dev libwayland-dev`，运行时需要可用的图形桌面和显卡驱动。Linux 下 `make gui` 直接使用系统运行库，完整版本另将主程序依赖部署到 `libexec/`。
 
 ```sh
 make gui
-./bin/arcana-world --native-gui
+./bin/arcana-world --gui
 ```
 
-预览使用中文，切换页面时保留本次编辑，退出后丢弃。登录、开播、发送弹幕等操作未连接实际服务。`--gui` 仍打开网页面板。`make build` 可重新生成纯 Go 版本；`cargo clean` 可清理 Rust 构建缓存。
+`--gui` 打开原生窗口，`--tui` 进入终端界面。两个界面共用数据目录，切换前请先退出当前界面。普通构建使用仓库中的协议代码，无需额外安装 Protobuf 工具。修改 `internal/native/wire/native.proto` 后，在根目录运行 `make proto` 同步 Go 和 Rust 代码，再分别执行 `make check-gui` 和 `make check-rust`。
 
 ### 浮层
 
@@ -68,13 +75,13 @@ make gui
 | 平台 | 依赖 |
 | --- | --- |
 | macOS | Xcode Command Line Tools |
-| Linux | Wayland、Pango/Cairo 开发库、`pkg-config`、`patchelf`、xkeyboard-config 数据 |
+| Linux | C 编译器、Wayland、Pango/Cairo 开发库、`pkg-config`、Python 3、`patchelf`、xkeyboard-config 数据 |
 | Windows | 只需 Go |
 
 Debian/Ubuntu 安装 Linux 依赖：
 
 ```sh
-sudo apt-get install libwayland-dev libpango1.0-dev libcairo2-dev pkg-config python3 patchelf xkb-data fontconfig-config
+sudo apt-get install build-essential libwayland-dev libpango1.0-dev libcairo2-dev pkg-config python3 patchelf xkb-data fontconfig-config
 ```
 
 Windows 可直接用 Go 构建：
@@ -94,8 +101,19 @@ go build -o bin/libexec/arcana-world-overlay-native.exe ./cmd/arcana-world-overl
 | Windows amd64 | MSYS2 UCRT64 的 GCC、CMake、Ninja、Python，以及 curl、tar、原生 Windows amd64 Go | 在 UCRT64 shell 中 `source scripts/setup-windows-qt.sh`，准备 Qt 6.8.3 |
 
 - macOS 也可使用现成的 Qt >= 6.11（稳定的原生显示器 ID 需要这一版本）：`CMAKE_PREFIX_PATH` 指向安装前缀，`QTPATHS` 指向 `bin/qtpaths`。
-- Linux 的 DBus 组件用于 [GNOME 精美浮层](gnome-overlay.md)。`setup-linux-qt.sh` 通过 apt 和 sudo 安装构建依赖；发行包在 Ubuntu 24.04 上用它构建，以保持 glibc 基线。非 CI 环境需将安装前缀设为 `CMAKE_PREFIX_PATH`，把其 `bin` 加入 PATH，并将 `QTPATHS` 指向 `bin/qtpaths`。
-- Windows 的 Qt 与 cgo 必须使用同一套 UCRT64 编译器，不可混用 MSVC Qt。Windows arm64 没有对应的 Qt6 MinGW 构建，只提供原生浮层。
+- Linux 的 DBus 组件用于 [GNOME 精美浮层](gnome-overlay.md)。发行包以 Ubuntu 24.04 为构建基线。`setup-linux-qt.sh` 通过 sudo 和 apt 安装依赖，本地运行后需要在当前 shell 设置 Qt 路径。
+- Windows 的 Qt（至少 6.7）与精美浮层的 cgo 必须使用同一套 UCRT64 编译器，不可混用 MSVC Qt。Windows arm64 只提供原生浮层。
+
+例如，在 Ubuntu 24.04 上安装好 Go 和 Rust 后，构建完整版本：
+
+```sh
+export QT_BUILD_PREFIX="$HOME/.cache/arcana-world-qt"
+bash scripts/setup-linux-qt.sh
+sudo apt-get install -y libxcb1-dev libxkbcommon-x11-dev libvulkan1 xkb-data fontconfig-config
+export CMAKE_PREFIX_PATH="$QT_BUILD_PREFIX" QTPATHS="$QT_BUILD_PREFIX/bin/qtpaths"
+export PATH="$QT_BUILD_PREFIX/bin:$PATH" QT_LICENSE_DIR="$QT_BUILD_PREFIX/share/licenses"
+make desktop
+```
 
 macOS 和 Windows 脚本会设置后续构建所需的环境变量。`QT_BUILD_PREFIX` 指定 SDK 安装目录，`BUILD_JOBS` 指定编译并发数，`--help` 列出全部选项。`scripts/native-deps.json` 列出匹配的预编译 SDK 时，脚本直接下载并校验，不在本地编译；选择方式同[语音原生库](#语音原生库)的 `NATIVE_DEPS`。SDK 安装目录和工作目录应为空或由当前脚本创建；工具链或配置变化后，脚本会清理并重建这两个目录，没有归属标记的旧目录会保留，请另选空目录。
 
@@ -103,16 +121,16 @@ macOS 和 Windows 脚本会设置后续构建所需的环境变量。`QT_BUILD_P
 
 `make overlay-qt` 把 Qt 插件和间接依赖的动态库复制到 `libexec`，改写 macOS/Linux 的加载路径，并对修改过的 macOS 二进制重新临时签名。Windows 只部署 `qwindows.dll` 和实际依赖的 Qt、MinGW DLL，第三方许可合并在 `libexec/licenses/THIRD_PARTY_NOTICES.txt`，源码地址见同目录的 `SOURCE.txt`。
 
-Linux 便携包包含两种浮层所需的动态库、XKB 数据和字体配置，无需设置库路径；glibc、内核、显示服务和显卡驱动使用系统提供的版本。显式设置的 `XKB_CONFIG_ROOT`、`FONTCONFIG_FILE` 和 `FONTCONFIG_PATH` 会保留。
+Linux 完整便携包包含原生窗口和两种浮层所需的链接库、XKB 数据和字体配置，无需设置库路径；glibc、内核、显示服务、字体和显卡驱动使用系统提供的版本。显式设置的 `XKB_CONFIG_ROOT`、`FONTCONFIG_FILE` 和 `FONTCONFIG_PATH` 会保留。浮层需要 Wayland 会话，不能用主窗口能否启动来判断浮层是否可用。
 
 ### 语音
 
 `make tts`、`make desktop` 和 `make desktop-native` 会构建语音 helper：
 
 - Python 3、C/C++ 编译器；
-- 从源码构建语音运行库时，另需 CMake >= 3.24 和 Ninja；
-- Linux 另需 ALSA 开发库和 `pkg-config`（Debian/Ubuntu：`libasound2-dev pkg-config`），以及 Vulkan loader、`patchelf` 和发行版软件包的许可数据；
-- Windows 使用 MinGW-w64 编译 helper，通过 `TTS_CC`、`TTS_CXX`、`TTS_OBJDUMP` 指定；从源码构建 Windows GPU 运行库还需要 Visual Studio 2022 或 2026 的 C++ 工具。细节见 `bash scripts/build.sh --help`。
+- 从源码构建语音运行库时另需 CMake >= 3.24，Linux 和 macOS 默认使用 Ninja；
+- Linux 另需 ALSA 开发库、`pkg-config`、Vulkan loader、`patchelf` 和发行版软件包的许可数据（Debian/Ubuntu：`libasound2-dev pkg-config libvulkan1 patchelf`）；
+- Windows 使用 MinGW-w64 编译 helper，通过 `TTS_CC`、`TTS_CXX`、`TTS_OBJDUMP` 指定。源码构建 Windows GPU 运行库还需 Visual Studio 2022 或 2026 的 C++ 工具和匹配的可再分发文件，目录取 `VCToolsRedistDir` 或 `TTS_MSVC_REDIST_DIR`；离线用 `TTS_MSVC_LICENSE_FILE` 指定许可文件。再分发须遵守 Visual Studio 许可条款。
 
 语音 helper 的 GPU 运行库支持 macOS 14+ 的 Apple Silicon，以及 Linux、Windows 的 x64 和 ARM64。
 
@@ -120,7 +138,9 @@ Linux 部署脚本按 SONAME 打包 `libvulkan.so.1`；若构建环境无法自�
 
 ### RTMPSRT 运行库
 
-默认构建不包含 libsrt。需要把它打包进发行目录时，在已有主程序旁执行：
+只有 RTMPSRT 需要 libsrt；常规 RTMP 和 SRT 不需要。默认构建不包含 libsrt。RTMPSRT 要求应用连接本机 OBS（`localhost` 或回环 IP），推流期间不能退出应用或断开 OBS 控制连接。
+
+主程序优先从自身旁的 `lib/` 加载。Windows 仅从 `lib/srt.dll` 加载；Linux 和 macOS 也会尝试系统库，macOS 还会查找 `/opt/homebrew/opt/srt/lib/libsrt.dylib`。如需打包，在目标系统和架构上构建主程序后，从项目根目录执行（使用与主程序相同的 `OUT_DIR`）：
 
 ```sh
 SRT_LIBRARY=/path/to/libsrt.so SRT_LICENSE_DIR=/path/to/licenses bash scripts/build.sh rtmpsrt
@@ -129,11 +149,11 @@ SRT_LIBRARY=/path/to/libsrt.so SRT_LICENSE_DIR=/path/to/licenses bash scripts/bu
 - `SRT_LIBRARY`：libsrt 动态库文件（Windows 为 `srt.dll`，macOS 为 `libsrt.dylib`）。
 - `SRT_LICENSE_DIR`：libsrt 及其依赖的许可目录，必须包含 `SOURCE.txt`。
 
-`scripts/deploy-srt.py` 会把库和它的依赖复制到 `OUT_DIR/lib`，写入 `licenses/srt`，并在 macOS、Linux 上改写为相对加载路径。主程序从自身所在目录的 `lib` 加载 libsrt。该目标要求本机系统和架构。
+`scripts/deploy-srt.py` 将库及其依赖复制到 `OUT_DIR/lib`，把许可写入 `OUT_DIR/licenses/srt`，并在 macOS 和 Linux 上改写为相对加载路径。
 
 ## 语音原生库
 
-`make tts` 先尝试下载预编译包，没有可用的预编译包时自动改为从源码构建。`NATIVE_DEPS` 控制这一选择：
+`make tts` 和各平台的 Qt SDK 准备脚本按 `NATIVE_DEPS` 选择来源。`auto` 仅在清单缺项或与本地脚本不匹配时改用源码构建；下载失败或校验不通过会终止构建，不会静默切换来源。
 
 | 取值 | 行为 |
 | --- | --- |
@@ -194,21 +214,23 @@ nix build
 
 | 包 | 内容 |
 | --- | --- |
-| `default`、`arcana-world-desktop` | 主程序、原生浮层、精美浮层和语音 helper |
-| `arcana-world-desktop-native` | 主程序、原生浮层和语音 helper，不含 Qt |
-| `arcana-world` | 只含终端主程序 |
-| `arcana-world-gui` | 静态链接 Rust 界面的主程序，使用 `--native-gui` 打开预览 |
+| `default`、`arcana-world-desktop` | 完整版本：带原生 GUI 的主程序、原生浮层、精美浮层和语音 helper |
+| `arcana-world-desktop-native` | 带原生 GUI 的主程序、原生浮层和语音 helper，不含 Qt |
+| `arcana-world` | 最小版本：只含纯 Go 终端主程序 |
+| `arcana-world-gui` | 支持 `--tui` 和 `--gui` 的主程序，不含 helper |
 | `arcana-world-overlay-native` | 原生浮层 helper |
 | `arcana-world-overlay-qt` | 精美浮层 helper |
 | `arcana-world-tts` | 语音 helper |
 
-使用 `nix build .#<包名>` 构建指定的包。完整包的 helper 位于 `result/bin/libexec`。macOS 上的 `arcana-world-overlay-qt` 与完整包要求 nixpkgs 的 Qt >= 6.11，版本不足时报错，可改用 `arcana-world-desktop-native`。
+使用 `nix build .#<包名>` 构建指定的包。完整版本的 helper 位于 `result/bin/libexec`。macOS 上的 `arcana-world-overlay-qt` 与完整版本要求 nixpkgs 的 Qt >= 6.11，版本不足时报错，可改用 `arcana-world-desktop-native`。
 
-`nix run`（默认应用）和 `nix run .#arcana-world-desktop` 运行完整包。`nix run .#arcana-world-gui` 直接打开原生界面预览，不启动浏览器。也可用 `nix build .#arcana-world-gui` 构建后执行 `./result/bin/arcana-world --native-gui`。
+`nix run` 和 `nix run .#arcana-world-desktop` 运行完整版本。用 `nix run . -- --gui` 打开原生窗口，或用 `nix run . -- --tui` 进入终端界面。`nix run .#arcana-world-gui` 则直接启动不含辅助程序的原生窗口。
+
+本地语音模型安装在实际可执行文件旁的 `models/tts/`，不能写入只读的 Nix store。需要本地合成时，在 `nix develop` 中将程序构建到可写目录，或使用完整便携包。
 
 ### 开发环境
 
-`nix develop` 进入 `default` 开发环境，包含 Go、CMake、Python 3、`pkg-config`、Qt 6（Linux 另含 `patchelf`、Wayland 与 LayerShellQt、xkeyboard-config、fontconfig），并设置 `CGO_ENABLED=1` 和 `NATIVE_DEPS=source`：Nix 环境不下载预编译包，Qt 使用 nixpkgs 提供的版本，语音运行库从源码构建。在其中使用 `make`：
+`nix develop` 进入 `default` 开发环境，包含 Go、Rust、CMake、Python 3、`pkg-config`、Qt 6（Linux 另含 `patchelf`、Wayland 与 LayerShellQt、xkeyboard-config、fontconfig），并设置 `CGO_ENABLED=1` 和 `NATIVE_DEPS=source`：Nix 环境不下载预编译包，Qt 使用 nixpkgs 提供的版本，语音运行库从源码构建。在其中使用 `make`：
 
 ```sh
 nix develop .#arcana-world-gui -c make gui
@@ -220,7 +242,7 @@ nix develop -c make desktop
 
 | 名称 | 用途 |
 | --- | --- |
-| `default` | 完整桌面构建、原生界面预览 |
+| `default` | 完整版本构建，含原生 GUI、浮层和语音依赖 |
 | `arcana-world-gui` | Go、`rust-toolchain.toml` 指定的 Rust、Clippy、rustfmt 和图形依赖，`CGO_ENABLED=1` |
 | `arcana-world` | 仅 Go，`CGO_ENABLED=0`，用于终端主程序 |
 | `arcana-world-overlay-native` | 原生浮层（Linux 含 Wayland、Pango、Cairo 开发库） |
@@ -236,12 +258,12 @@ make clean
 
 `make clean` 删除：
 
-- `$(OUT_DIR)/arcana-world`、`arcana-world.exe`、`arcana-world-webui.exe`；
+- `$(OUT_DIR)/arcana-world`、`arcana-world.exe`；
 - `$(OUT_DIR)/libexec`，即全部 helper、Qt 与语音运行库；
 - `$(OUT_DIR)/.overlay-qt-build`；
 - `$(OUT_DIR)/.tts-native-*`，包括已下载的源码包。
 
-`$(OUT_DIR)/lib`（RTMPSRT 运行库）不在清理范围内。
+`make clean` 不清理 Rust 的 `target/`、`$(OUT_DIR)/models/tts/`、RTMPSRT 运行库及许可。Rust 缓存可用 `cargo clean` 清理；要卸载脚本部署的 RTMPSRT 文件，用 `python3 scripts/deploy-srt.py --remove bin`（自定义输出目录时替换 `bin`）。
 
 ## 运行构建产物
 
@@ -249,27 +271,19 @@ make clean
 ./bin/arcana-world
 ```
 
-Windows 为 `bin/arcana-world.exe`。主程序从自身所在目录的 `libexec/` 查找 helper（Windows 加 `.exe`），macOS 的 Qt helper 直接使用应用包内路径：
+Windows 为 `bin/arcana-world.exe`。主程序解析符号链接后，从实际安装目录的 `libexec/` 查找辅助程序（Windows 加 `.exe`），路径见上方构建目标表。运行库和 `.arcana-*-files.json` 清单由部署脚本维护，搬迁时整体移动。重复构建会清理不再使用的依赖，遇到无清单的旧文件应换用新的 `OUT_DIR`。
 
-| 文件 | 来源 |
-| --- | --- |
-| `bin/libexec/arcana-world-overlay-native` | `make overlay`、`desktop`、`desktop-native` |
-| `bin/libexec/arcana-world-overlay-qt`（Linux、Windows） | `make overlay-qt`、`desktop` |
-| `bin/libexec/Arcana World Elegant Overlay.app/Contents/MacOS/arcana-world-overlay-qt`（macOS） | `make overlay-qt`、`desktop` |
-| `bin/libexec/arcana-world-tts` | `make tts`、`desktop`、`desktop-native` |
-
-`libexec` 里的运行库和 `.arcana-*-files.json` 清单由部署脚本维护，请保持目录完整，搬迁时整体移动。重复构建会清理已移除的依赖；清单缺失的旧输出目录请换一个新的 `OUT_DIR`。
-
-macOS 的 Qt 应用包内，Qt 运行库在 `Contents/Frameworks`，平台插件在 `Contents/PlugIns/platforms`，`qt.conf` 在 `Contents/Resources`。发行包附带双语 `看我.txt`；确认来源可信后，在解压后的包根目录执行 `xattr -dr com.apple.quarantine .`，再执行 `./arcana-world`。每次升级完整替换包后重复此操作；只允许主程序运行，语音 helper 仍可能被系统拦截。
+macOS 的精美浮层位于独立的 `.app` 内。使用下载的完整发行包时，按包内「看我.txt」处理下载隔离标记；只允许主程序运行，语音和浮层仍可能被系统拦截。
 
 Linux 语音 helper 在初始化 GPU 时，通过 Vulkan Loader 的 [`VK_ADD_DRIVER_FILES`](https://github.com/KhronosGroup/Vulkan-Loader/blob/main/docs/LoaderDriverInterface.md#additional-driver-discovery) 追加存在的 `/run/opengl-driver/share/vulkan/icd.d`，使便携包也能发现 NixOS 系统驱动。标准驱动搜索和过滤规则保持不变；已有追加路径保留且优先，显式设置 `VK_DRIVER_FILES` 或 `VK_ICD_FILENAMES` 时完全沿用用户配置。设置仅作用于语音 helper，不改变主程序环境。显卡驱动仍由系统提供。
 
 ```sh
-./bin/arcana-world -overlay
-./bin/arcana-world -doctor
+./bin/arcana-world --tui --overlay
+./bin/arcana-world --gui --tts
+./bin/arcana-world --doctor
 ```
 
-`-overlay` 启用浮层，`-doctor` 检查配置、凭据存储及可选辅助程序。浮层的启用与调整见 [Arcana World Overlay](../cmd/arcana-world-overlay/README.md#开启浮层)，语音见[语音播报说明](../cmd/arcana-world-tts/README.md)。
+`--overlay` 和 `--tts` 分别在本次启动启用[浮层](../cmd/arcana-world-overlay/README.md#开启浮层)和[语音](../cmd/arcana-world-tts/README.md)。`--doctor` 只读检查环境，不会实际运行辅助程序或测试设备。加上 `--overlay` 或 `--tts`，相应组件缺失才会被视为阻断问题。诊断时不要同时指定 `--gui` 或 `--tui`。
 
 ### 语音冒烟验证
 
@@ -282,9 +296,16 @@ ARCANA_TTS_SMOKE=edge,melo,kokoro,piper ARCANA_TTS_SMOKE_BACKEND=cpu \
   ./.local/tts-smoke/tts-smoke.test -test.run '^TestRealSynthesis$' -test.v -test.timeout 45m
 ```
 
-`ARCANA_TTS_SMOKE_BACKEND` 可选 `cpu` 或 `webgpu`。`.github/workflows/tts-smoke.yml` 在托管 runner 上按 CI 的七种平台组合验证 CPU；托管 runner 没有可用 GPU，WebGPU 只能在本机验证。
+`ARCANA_TTS_SMOKE_BACKEND` 可选 `cpu` 或 `webgpu`。`.github/workflows/tts-smoke.yml` 在 Linux、macOS 和 Windows 验证 Edge，并在五种发行平台组合上验证本地 CPU 合成。WebGPU 需在具备相应硬件与驱动的机器上验证。
 
 ## 常见问题
+
+### GUI 不可用或找不到辅助程序
+
+- 提示需要完整版本：确认运行的是 `make gui`、`make desktop` 或 `make desktop-native` 生成的文件。`make run` 和 `make build` 都不包含原生窗口。
+- 缺少辅助程序：`make gui` 不构建浮层或语音。使用同一个 `OUT_DIR` 构建所需组件，运行其中的主程序，不要用 `go run` 启动。
+- Windows 提示需要 `gnullvm`：检查当前 shell 的 `RUSTUP_TOOLCHAIN` 和 `rustc --print host-tuple` 是否与 Go 的宿主架构匹配，确认 `PATH` 中有 llvm-mingw 和 Windows SDK 工具。
+- Linux 原生窗口启动失败：确认处于可用的图形会话，显卡驱动可正常工作，并保留完整的 `libexec/`。仅需终端时可单独构建 `make build`。
 
 ### `‘-Wformat-security’ ignored without ‘-Wformat’`
 
@@ -307,9 +328,8 @@ LINUX_LICENSE_DIR=/path/to/licenses make desktop
 | 提示 | 处理 |
 | --- | --- |
 | `BUILD_JOBS must be a positive integer.` | `BUILD_JOBS` 设为正整数 |
-| `Elegant overlay requires a matching host architecture and C++ toolchain.` | 在目标系统和架构上构建，或改用 `desktop-native` |
+| `Elegant overlay requires a matching host architecture and C++ toolchain.` | 在目标系统和架构上构建；`desktop-native` 的 GUI 和语音也要求本机架构 |
 | `Windows Qt builds require amd64; use desktop-native for other architectures.` | 改用 `make desktop-native` |
-| `webui: the launcher is Windows-only` | `webui` 目标仅在 `GOOS=windows` 时可用 |
 | `Existing unmanaged Qt runtime; use a clean or new OUT_DIR for desktop-native.` | 输出目录里的 Qt 文件不是这套脚本部署的，使用新的 `OUT_DIR` |
 | `Existing unmanaged runtime file: ...; use a clean/new output directory` | 同上 |
 | `Prebuilt ... predates the local build scripts`、`No prebuilt ... in scripts/native-deps.json` | `NATIVE_DEPS=auto` 会自动改为源码构建；`prebuilt` 模式下改用 `auto` 或 `source` |
