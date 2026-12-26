@@ -272,23 +272,15 @@ func (m *Model) updateTTS() tea.Cmd {
 	r.loading = true
 	r.request++
 	msg := ttsEventsMsg{owner: r, request: r.request, generation: r.generation, room: r.room, revision: revision, baseline: !r.loaded, latest: r.latest}
-	history, after := r.history, r.latest
+	history := r.history
 	return func() tea.Msg {
-		limit := 64
 		if msg.baseline {
-			limit = 1
+			msg.latest, msg.err = history.LatestSequence(msg.room)
+			return msg
 		}
-		events, err := history.Page(msg.room, 0, limit)
-		msg.err = err
-		if len(events) != 0 {
-			msg.latest = max(after, events[0].Sequence)
-		}
-		if !msg.baseline {
-			count := 0
-			for count < len(events) && events[count].Sequence > after {
-				count++
-			}
-			msg.events = events[:count]
+		msg.events, msg.err = history.PageAfter(msg.room, 0, msg.latest, 64)
+		if len(msg.events) != 0 {
+			msg.latest = msg.events[0].Sequence
 			slices.Reverse(msg.events)
 		}
 		return msg
@@ -320,7 +312,7 @@ func (m *Model) handleTTSEvents(msg ttsEventsMsg) tea.Cmd {
 		if err != nil {
 			m.warnOutputTemplates(err)
 		}
-		text := overlayChatPlain(rendered, tts.MaxTextRunes-1)
+		text := presentation.PlainText(rendered, tts.MaxTextRunes-1)
 		if text == "" {
 			continue
 		}

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sync"
 
+	"arcana-world/internal/app"
 	"arcana-world/internal/bili"
 	"arcana-world/internal/i18n"
 	"arcana-world/internal/tts"
@@ -189,33 +190,13 @@ func (m *Model) ttsModelText() string {
 			job.mu.Lock()
 			p := job.progress
 			job.mu.Unlock()
-			stage := i18n.T(i18n.TTSModelBusy)
-			switch p.Stage {
-			case "downloading":
-				stage = i18n.T(i18n.TTSModelDownloading)
-			case "verifying":
-				stage = i18n.T(i18n.TTSModelVerifying)
-			case "extracting":
-				stage = i18n.T(i18n.TTSModelExtracting)
-			case "ready":
-				stage = i18n.T(i18n.TTSModelReady)
-			}
-			state = stage
-			if p.Stage == "downloading" {
-				const mb = 1 << 20
-				downloaded := float64(p.Downloaded) / mb
-				if p.Total > 0 {
-					state = fmt.Sprintf(i18n.T(i18n.TTSModelWorking), stage, downloaded, float64(p.Total)/mb, min(100, p.Downloaded*100/p.Total))
-				} else {
-					state = fmt.Sprintf(i18n.T(i18n.TTSModelWorkingUnknown), stage, downloaded)
-				}
-			}
+			state = app.VoiceModelProgress(p)
 		}
 	}
 	return fmt.Sprintf(i18n.T(i18n.TTSModelStatus), state, status.Dir, status.Archive)
 }
 
-// 模型动作在终端与网页共用，取消按钮只描述当前阶段。
+// 取消按钮只描述当前阶段。
 func (m *Model) ttsModelActions() []choice {
 	if m.tts != nil && m.tts.modelJob != nil {
 		job := m.tts.modelJob

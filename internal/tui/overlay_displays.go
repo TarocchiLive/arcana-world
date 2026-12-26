@@ -7,18 +7,20 @@ import (
 	"slices"
 	"strings"
 
+	"arcana-world/internal/app"
 	"arcana-world/internal/i18n"
 	"arcana-world/internal/overlay"
 	tea "charm.land/bubbletea/v2"
 )
 
 func (m *Model) pickOverlayDisplays() tea.Cmd {
-	options := overlay.Options{Config: m.config.Overlay.Config("")}
+	settings := m.config.Overlay
+	var executable string
 	if m.overlay != nil {
-		options = m.overlay.options
+		executable = m.overlay.options.Executable
 	}
 	return work(m, operation[[]overlay.Display]{label: i18n.OutputDisplays, discardOnCancel: true, handle: (*Model).handleOverlayDisplays}, func(ctx context.Context) ([]overlay.Display, error) {
-		return overlay.ListDisplays(ctx, options)
+		return app.OutputDisplays(ctx, executable, settings)
 	})
 }
 
@@ -37,12 +39,6 @@ func (m *Model) handleOverlayDisplays(displays []overlay.Display, err error, lab
 		// 系统提供的名称即使含控制字符，也只能占一个选项行。
 		name := strings.ReplaceAll(clean(display.Name), "\n", " ")
 		m.choices = append(m.choices, choice{name, display.ID})
-	}
-	for _, id := range m.config.Overlay.Displays {
-		if !slices.ContainsFunc(displays, func(display overlay.Display) bool { return display.ID == id }) {
-			name := strings.ReplaceAll(clean(id), "\n", " ")
-			m.choices = append(m.choices, choice{fmt.Sprintf(i18n.T(i18n.OutputDisplayDisconnected), name), id})
-		}
 	}
 	if len(m.choices) == 0 {
 		m.mode = ""
