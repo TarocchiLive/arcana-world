@@ -368,16 +368,18 @@ impl Shell {
             )
     }
 
-    fn brand(&self, cx: &Context<Self>) -> Div {
-        let update = self.preferences.update_url();
+    fn brand(&self, top_width: Option<Pixels>, cx: &Context<Self>) -> Div {
+        let update = !self.preferences.update_url().is_empty();
+        let narrow = top_width.is_some_and(|width| width < px(480.));
+        let brief = top_width.is_some_and(|width| width < px(380.));
         row()
             .gap_1()
-            .flex_wrap()
+            .when(!narrow, |bar| bar.flex_wrap())
             .child(
                 row()
                     .id("brand")
                     .gap_1()
-                    .px_2()
+                    .px(px(if narrow { 4. } else { 8. }))
                     .py(px(2.))
                     .text_size(px(15.))
                     .role(Role::Button)
@@ -391,18 +393,32 @@ impl Shell {
                         }
                     }))
                     .child("Arcana")
-                    .child(div().font_weight(FontWeight::BOLD).child("World"))
+                    .when_else(
+                        brief,
+                        |el| el.font_weight(FontWeight::BOLD),
+                        |el| el.child(div().font_weight(FontWeight::BOLD).child("World")),
+                    )
                     .cursor_pointer()
                     .on_click(cx.listener(|s, _, window, cx| {
                         window.blur(cx);
                         s.navigate(Page::Studio, cx);
                     })),
             )
-            .when(!update.is_empty(), |bar| {
+            .when(update, |bar| {
+                let label = crate::tr("新版本", "Update");
                 bar.child(
                     Button::new("new-release")
                         .ghost()
-                        .label(crate::tr("新版本", "Update"))
+                        .when_else(
+                            narrow,
+                            |b| {
+                                b.label("↑")
+                                    .w(px(28.))
+                                    .accessibility_label(label)
+                                    .tooltip(label)
+                            },
+                            |b| b.label(label),
+                        )
                         .text_color(cx.theme().warning)
                         .text_size(px(12.))
                         .px_1()
@@ -482,22 +498,27 @@ impl Shell {
             }))
     }
 
-    fn theme_switch(&self, cx: &Context<Self>) -> Div {
+    fn theme_switch(&self, narrow: bool, cx: &Context<Self>) -> Div {
         row()
             .gap(px(2.))
             .p(px(3.))
             .rounded(px(7.))
             .bg(surface2(cx))
-            .w(px(198.))
+            .w(px(if narrow { 164. } else { 198. }))
+            .flex_none()
             .children(THEMES.iter().enumerate().map(|(index, &(theme, label))| {
                 let current = self.chrome.theme == index;
                 Button::new(("theme", index))
                     .ghost()
                     .selected(current)
                     .aria_selected(current)
-                    .label(label)
+                    .accessibility_label(label)
                     .h(px(28.))
-                    .flex_1()
+                    .when_else(
+                        narrow,
+                        |b| b.flex_auto().child(div().text_size(px(12.5)).child(label)),
+                        |b| b.flex_1().label(label),
+                    )
                     .px_1()
                     .text_size(px(13.))
                     .font_weight(FontWeight::SEMIBOLD)
@@ -524,21 +545,22 @@ impl Shell {
             }))
     }
 
-    fn sidebar(&self, compact: bool, cx: &Context<Self>) -> Div {
+    fn sidebar(&self, top_width: Option<Pixels>, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
-        if compact {
+        if let Some(width) = top_width {
+            let narrow = width < px(480.);
             return row()
                 .flex_none()
-                .px_3()
+                .px(px(if narrow { 6. } else { 12. }))
+                .gap(px(if narrow { 4. } else { 10. }))
                 .h(px(52.))
                 .w_full()
                 .bg(theme.sidebar)
                 .border_b_1()
                 .border_color(theme.border)
-                .child(self.brand(cx))
-                .child(div().flex_1())
+                .child(self.brand(top_width, cx).flex_1())
                 .child(self.account_link(true, cx))
-                .child(self.theme_switch(cx));
+                .child(self.theme_switch(narrow, cx));
         }
         column()
             .flex_none()
@@ -550,14 +572,14 @@ impl Shell {
             .border_r_1()
             .border_color(theme.border)
             .bg(theme.sidebar)
-            .child(self.brand(cx))
+            .child(self.brand(None, cx))
             .child(self.navigation(None, cx))
             .child(div().flex_1())
             .child(
                 column()
                     .gap(px(10.))
                     .child(self.account_link(false, cx))
-                    .child(self.theme_switch(cx)),
+                    .child(self.theme_switch(false, cx)),
             )
     }
 
@@ -849,7 +871,7 @@ impl Render for Shell {
             // 极矮的紧凑窗口保留底部导航和直播控制，给固定视口的列表留出空间。
             .when(
                 !compact || !fixed || size.height >= crate::chat::MINIMAL_HEIGHT,
-                |el| el.child(self.sidebar(compact, cx)),
+                |el| el.child(self.sidebar(compact.then_some(size.width), cx)),
             )
             .child(workspace)
             .when(compact, |el| {
