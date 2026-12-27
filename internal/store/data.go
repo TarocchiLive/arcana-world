@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"strings"
 
 	"arcana-world/internal/config"
@@ -67,6 +68,10 @@ func (s *Store) clearData() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.closed = true
+	// 在删除第一份凭据前发现已有的路径冲突。实际删除时仍须复查。
+	if err := checkPaths.run(s.dir); err != nil {
+		return fmt.Errorf(i18n.T(i18n.StoreClearNotStarted), err)
+	}
 	var failures []error
 	deleteAccount := func(uid string) {
 		if err := s.backend.Delete("account:" + uid); err != nil && !errors.Is(err, keyring.ErrNotFound) {
@@ -106,9 +111,9 @@ func (s *Store) clearData() error {
 	}
 	if err := errors.Join(failures...); err != nil {
 		logger.Error("clear data aborted", "stage", "credentials", "failures", len(failures), "backend", storageName(s.backend.Storage()))
-		return err
+		return fmt.Errorf(i18n.T(i18n.StoreClearDataFailed), err)
 	}
-	if err := s.clearFiles(); err != nil {
+	if err := removePaths.run(s.dir); err != nil {
 		logger.Error("clear data failed", "stage", "files", "dir", s.dir, "err", err)
 		return fmt.Errorf(i18n.T(i18n.StoreClearDataFailed), err)
 	}
@@ -117,8 +122,16 @@ func (s *Store) clearData() error {
 	return nil
 }
 
-func (s *Store) clearFiles() error {
-	info, err := os.Lstat(s.dir)
+type cleanupPass uint8
+
+const (
+	checkPaths cleanupPass = iota
+	removePaths
+)
+
+// 两次遍历共用清单，预检只检查固定路径，不枚举临时文件。
+func (pass cleanupPass) run(base string) error {
+	info, err := os.Lstat(base)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -128,7 +141,7 @@ func (s *Store) clearFiles() error {
 	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return errors.New(i18n.T(i18n.StoreConfigDirectoryRequired))
 	}
-	root, err := os.OpenRoot(s.dir)
+	root, err := os.OpenRoot(base)
 	if err != nil {
 		return err
 	}
@@ -150,7 +163,7 @@ func (s *Store) clearFiles() error {
 		{"danmaku", []string{"history.db"}, ""},
 		// journal.lock 不含用户数据，必须保留同一锁文件，避免等待者锁住旧文件。
 		{"logs", []string{"arcana-world.log"}, ".journal-"},
-		{"credentials", []string{"secrets.json"}, ".secrets-"},
+		{"credentials", []string{credentialFile}, ".secrets-"},
 		{"templates", []string{"overlay.zh-CN.yaml", "overlay.en.yaml", "tts.zh-CN.yaml", "tts.en.yaml"}, ""},
 	} {
 		info, err := root.Lstat(child.name)
@@ -161,42 +174,43 @@ func (s *Store) clearFiles() error {
 			return err
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
-			if err := root.Remove(child.name); err != nil {
-				return err
+			if pass == removePaths {
+				if err := root.Remove(child.name); err != nil {
+					return err
+				}
 			}
 			continue
 		}
 		if !info.IsDir() {
-			// 应用绝不会在应为目录的路径上创建普通文件。
-			return errors.New(i18n.T(i18n.StoreConfigDirectoryRequired))
+			return fmt.Errorf(i18n.T(i18n.StoreClearDirectoryRequired), child.name)
 		}
 		dir, err := root.OpenRoot(child.name)
 		if err != nil {
 			return err
 		}
-		err = removeOwnedFiles(dir, child.files, child.prefix)
+		err = pass.files(dir, child.name, child.files, child.prefix)
 		closeErr := dir.Close()
 		if err := errors.Join(err, closeErr); err != nil {
 			return err
 		}
 	}
-	if err := removeOwnedFile(root, deviceFile); err != nil {
+	if err := pass.file(root, "", deviceFile); err != nil {
 		return err
 	}
 	// 在其他删除操作全部成功前保留 config.json，以保留重试所需的索引。
-	if err := removeOwnedFiles(root, nil, ".config-"); err != nil {
+	if err := pass.files(root, "", nil, ".config-"); err != nil {
 		return err
 	}
-	return removeOwnedFile(root, "config.json")
+	return pass.file(root, "", "config.json")
 }
 
-func removeOwnedFiles(root *os.Root, files []string, prefix string) error {
+func (pass cleanupPass) files(root *os.Root, subdir string, files []string, prefix string) error {
 	for _, name := range files {
-		if err := removeOwnedFile(root, name); err != nil {
+		if err := pass.file(root, subdir, name); err != nil {
 			return err
 		}
 	}
-	if prefix == "" {
+	if pass == checkPaths || prefix == "" {
 		return nil
 	}
 	dir, err := root.Open(".")
@@ -209,7 +223,7 @@ func removeOwnedFiles(root *os.Root, files []string, prefix string) error {
 	}
 	for _, entry := range entries {
 		if strings.HasPrefix(entry.Name(), prefix) && !entry.IsDir() {
-			if err := removeOwnedFile(root, entry.Name()); err != nil {
+			if err := pass.file(root, subdir, entry.Name()); err != nil {
 				return err
 			}
 		}
@@ -217,7 +231,7 @@ func removeOwnedFiles(root *os.Root, files []string, prefix string) error {
 	return nil
 }
 
-func removeOwnedFile(root *os.Root, name string) error {
+func (pass cleanupPass) file(root *os.Root, subdir, name string) error {
 	info, err := root.Lstat(name)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -228,7 +242,10 @@ func removeOwnedFile(root *os.Root, name string) error {
 	}
 	if info.IsDir() {
 		logger.Error("owned file is a directory", "dir", root.Name(), "file", name)
-		return errors.New(i18n.T(i18n.StoreConfigRegularFileRequired))
+		return fmt.Errorf(i18n.T(i18n.StoreClearFileRequired), path.Join(subdir, name))
+	}
+	if pass == checkPaths {
+		return nil
 	}
 	if err := root.Remove(name); err != nil {
 		logger.Error("owned file remove failed", "dir", root.Name(), "file", name, "err", err)

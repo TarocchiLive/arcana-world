@@ -89,6 +89,50 @@ func TestResetSettingsPreservesConnectionsAccountsAndHistory(t *testing.T) {
 	}
 }
 
+// 即使清单末尾的模板路径有冲突，也不能先删除账号凭据和历史。
+func TestClearDataConflictPreservesAccountAndHistory(t *testing.T) {
+	dir := t.TempDir()
+	disk, err := journal.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer disk.Close()
+	opts := Options{CredentialBackend: "file"}
+	s, err := Open(dir, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := domain.Account{UID: "42", Cookies: map[string]string{"SESSDATA": "secret"}}
+	if err := s.Save(a); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"danmaku", "templates/tts.en.yaml"} {
+		if err := os.MkdirAll(filepath.Join(dir, name), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	history := filepath.Join(dir, "danmaku/history.db")
+	if err := os.WriteFile(history, []byte("history"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FinishShutdown(disk, nil, true); err == nil {
+		t.Fatal("cleanup ignored a directory in place of a template")
+	}
+	reopened, err := Open(dir, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved, err := reopened.Load(a.UID); err != nil || saved.Cookies["SESSDATA"] != "secret" {
+		t.Fatalf("preflight failure lost sign-in data: %v", err)
+	}
+	if data, err := os.ReadFile(history); err != nil || string(data) != "history" {
+		t.Fatalf("preflight failure lost history: %v", err)
+	}
+	if _, err := os.Stat(disk.Path()); err != nil {
+		t.Fatal(err)
+	}
+}
+
 type clearingBackend struct {
 	memoryBackend
 	dir string

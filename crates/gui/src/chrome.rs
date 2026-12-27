@@ -666,7 +666,10 @@ impl Shell {
         let content = if let Some(error) = &self.erase_error {
             card(cx)
                 .max_h(relative(1.))
-                .child(page_header(crate::tr("数据清除未完成", "Data removal incomplete"), ""))
+                .child(page_header(
+                    crate::tr("数据清除未完成", "Data removal incomplete"),
+                    "",
+                ))
                 .child(
                     div()
                         .id("erase-error")
@@ -674,10 +677,13 @@ impl Shell {
                         .min_h_0()
                         .overflow_y_scrollbar()
                         .child(selectable(error.clone()).whitespace_normal())
-                        .child(muted(crate::tr(
-                            "部分数据可能已删除。处理上述问题后，请重新打开应用再试。",
-                            "Some data may have been erased. Resolve the issue, then reopen the app and try again.",
-                        )).mt_3()),
+                        .child(
+                            muted(crate::tr(
+                                "处理上述问题后，请重新打开应用再试。",
+                                "Resolve the issue, then reopen the app and try again.",
+                            ))
+                            .mt_3(),
+                        ),
                 )
                 .child(
                     row().justify_end().flex_none().child(
