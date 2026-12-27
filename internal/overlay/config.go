@@ -20,15 +20,15 @@ type Backend string
 
 const (
 	BackendNative Backend = "native"
-	BackendQt     Backend = "qt"
+	BackendGPUI   Backend = "gpui"
 )
 
 func (backend Backend) Normalize() (Backend, error) {
 	switch backend {
 	case "", BackendNative:
 		return BackendNative, nil
-	case BackendQt:
-		return BackendQt, nil
+	case BackendGPUI:
+		return BackendGPUI, nil
 	default:
 		return "", errors.New("overlay: invalid backend")
 	}
@@ -103,9 +103,11 @@ type Font struct {
 // Config 是可比较的完整展示快照，不含共享可变内存。
 // 显式显示器选择断开时保持隐藏，重连后恢复；空选择不创建窗口。
 type Config struct {
-	Backend Backend      `json:"backend"`
-	Qt      QtAppearance `json:"qt"`
-	Text    string       `json:"text"`
+	Backend Backend           `json:"backend"`
+	Elegant ElegantAppearance `json:"elegant"`
+	Text    string            `json:"text"`
+	// 发言者附加信息使用 JSON 字符串保存，保持值快照可比较。
+	ChatMessages chatMessages `json:"chat_messages,omitempty"`
 	// TextRoles 为每个逻辑行指定一个角色：n/c/a/g/s；空值表示普通文本。
 	TextRoles       string   `json:"text_roles,omitempty"`
 	Colors          Colors   `json:"colors"`
@@ -127,20 +129,30 @@ type Config struct {
 }
 
 func DefaultConfig() Config {
-	return Config{Backend: BackendNative, Qt: DefaultQtAppearance(), Text: "Arcana World", Colors: DefaultColors(), Position: Position{Anchor: Left, X: 0, Y: 0}, Width: 420, Height: 180, Padding: Insets{Top: 12, Right: 16, Bottom: 12, Left: 16}, Font: Font{Size: 16, Weight: 500}, Outline: true, TextAlpha: 1, BackgroundAlpha: .35}
+	return Config{Backend: BackendNative, Elegant: DefaultElegantAppearance(), Text: "Arcana World", Colors: DefaultColors(), Position: Position{Anchor: Left, X: 0, Y: 0}, Width: 420, Height: 180, Padding: Insets{Top: 12, Right: 16, Bottom: 12, Left: 16}, Font: Font{Size: 16, Weight: 500}, Outline: true, TextAlpha: 1, BackgroundAlpha: .35}
 }
 
-// UnmarshalJSON 仅补充缺省后端字段，并保留协议的未知字段检查。
+// UnmarshalJSON 保留调用方给定的文本默认值，但行角色和资料只适用于当前快照。
 func (cfg *Config) UnmarshalJSON(data []byte) error {
 	type configJSON Config
 	decoded := configJSON(*cfg)
+	decoded.TextRoles = ""
 	decoded.Backend = BackendNative
-	decoded.Qt = DefaultQtAppearance()
+	decoded.Elegant = DefaultElegantAppearance()
+	frame := struct {
+		*configJSON
+		Messages []ChatMessage `json:"chat_messages"`
+	}{configJSON: &decoded}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&decoded); err != nil {
+	if err := decoder.Decode(&frame); err != nil {
 		return err
 	}
+	if err := validateChatMessages(decoded.Text, frame.Messages); err != nil {
+		return err
+	}
+	// 只转发校验过的字段值；Go 接受的 null 等原始表示不一定可被渲染器读取。
+	decoded.ChatMessages = encodeChatMessages(frame.Messages)
 	*cfg = Config(decoded)
 	return nil
 }
@@ -180,10 +192,10 @@ func (cfg Config) Normalize() (Config, error) {
 	if cfg.Backend, err = cfg.Backend.Normalize(); err != nil {
 		return Config{}, err
 	}
-	if cfg.Qt == (QtAppearance{}) && cfg.Backend == BackendNative {
-		cfg.Qt = DefaultQtAppearance()
+	if cfg.Elegant == (ElegantAppearance{}) && cfg.Backend == BackendNative {
+		cfg.Elegant = DefaultElegantAppearance()
 	}
-	if cfg.Qt, err = cfg.Qt.Normalize(); err != nil {
+	if cfg.Elegant, err = cfg.Elegant.Normalize(); err != nil {
 		return Config{}, err
 	}
 	if cfg.Colors, err = cfg.Colors.Normalize(); err != nil {

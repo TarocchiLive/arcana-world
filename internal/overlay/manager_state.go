@@ -44,7 +44,7 @@ func (m *Manager) SetText(text string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	cfg := m.cfg
-	cfg.Text = text
+	cfg.Text, cfg.TextRoles, cfg.ChatMessages = text, "", ""
 	return m.setLocked(cfg)
 }
 func (m *Manager) SetPosition(position Position) error {

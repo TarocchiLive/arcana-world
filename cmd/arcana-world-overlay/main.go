@@ -39,7 +39,7 @@ func main() {
 	}
 }
 func run() error {
-	flags := flag.NewFlagSet("arcana-world-overlay", flag.ContinueOnError)
+	flags := flag.NewFlagSet("arcana-world-overlay-"+string(backendID), flag.ContinueOnError)
 	cfg := overlay.DefaultConfig()
 	cfg.Backend = backendID
 	flags.StringVar(&cfg.Text, "text", cfg.Text, "text to display")
@@ -57,7 +57,7 @@ func run() error {
 	flags.Float64Var(&cfg.TextAlpha, "text-alpha", cfg.TextAlpha, "text opacity (0..1)")
 	flags.Float64Var(&cfg.BackgroundAlpha, "background-alpha", cfg.BackgroundAlpha, "background opacity (0..1)")
 	display := flags.Uint("display", 0, "macOS display ID or one-based Windows monitor index; 0 selects the default")
-	flags.StringVar(&cfg.Output, "output", "", "Wayland output name or Windows display device name; alternative to -display")
+	flags.StringVar(&cfg.Output, "output", "", "Linux output name or Windows display device name; alternative to -display")
 	flags.StringVar(&cfg.Displays, "displays", "", "JSON array of stable display IDs; [] hides all; cannot combine with -display/-output")
 	listDisplays := flags.Bool("list-displays", false, "print connected display IDs and names as JSON")
 	displayConfigStdin := flags.Bool("display-config-stdin", false, "read display selection config from stdin; requires -list-displays")
@@ -66,12 +66,12 @@ func run() error {
 	demo := flags.Bool("demo", false, "continuously cycle sample chat messages")
 	reducedMotion := flags.Bool("reduced-motion", false, "disable Elegant overlay motion")
 	unlocked := flags.Bool("unlocked", false, "allow dragging the Elegant overlay")
-	flags.BoolVar(&cfg.Qt.ShowInTaskbar, "show-in-taskbar", false, "show Elegant overlay in macOS Dock or Windows taskbar; inactive on Linux; does not guarantee capture")
+	flags.BoolVar(&cfg.Elegant.ShowInTaskbar, "show-in-taskbar", false, "show Elegant overlay in macOS Dock or Windows taskbar; inactive on Linux; does not guarantee capture")
 	registerBackendFlags(flags, &cfg)
 	duration := flags.Duration("duration", 0, "close automatically after this duration; 0 waits for Ctrl+C")
 	socket := flags.String("socket", "", "managed host Unix socket; cannot be combined with standalone options")
 	flags.Usage = func() {
-		fmt.Fprintln(flags.Output(), "Usage: arcana-world-overlay [options]")
+		fmt.Fprintf(flags.Output(), "Usage: %s [options]\n", flags.Name())
 		fmt.Fprintln(flags.Output(), backendHelp)
 		flags.PrintDefaults()
 	}
@@ -107,7 +107,7 @@ func run() error {
 			explicitTaskbar = true
 		}
 	})
-	if explicitTaskbar && backendID != overlay.BackendQt {
+	if explicitTaskbar && backendID != overlay.BackendGPUI {
 		return errors.New("-show-in-taskbar requires the Elegant overlay helper")
 	}
 	if explicitDisplays && legacyDisplay {
@@ -185,9 +185,10 @@ func run() error {
 	if err := configureBackend(*reducedMotion, *unlocked); err != nil {
 		return err
 	}
+	var demoLines []string
 	if *demo {
-		cfg.Text = demoLines[0]
-		cfg.TextRoles = "n"
+		demoLines = loadDemoLines()
+		setDemoChat(&cfg, demoLines, 0, 1)
 	}
 	if *duration > 0 {
 		var stop context.CancelFunc
@@ -200,7 +201,7 @@ func run() error {
 		updates = make(chan overlay.Config)
 	}
 	if *demo {
-		go streamDemo(ctx, cfg, updates)
+		go streamDemo(ctx, cfg, demoLines, updates)
 	}
 	if *clock {
 		go func() {

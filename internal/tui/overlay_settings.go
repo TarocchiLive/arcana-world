@@ -13,14 +13,14 @@ import (
 )
 
 type overlaySettingField struct {
-	key     string
-	label   i18n.Key
-	read    func(overlay.Settings) string
-	assign  func(*overlay.Settings, string) error
-	color   func(*overlay.Colors) *string
-	qtColor func(*overlay.QtAppearance) *string
-	step    float64
-	group   int
+	key          string
+	label        i18n.Key
+	read         func(overlay.Settings) string
+	assign       func(*overlay.Settings, string) error
+	color        func(*overlay.Colors) *string
+	elegantColor func(*overlay.ElegantAppearance) *string
+	step         float64
+	group        int
 }
 
 const (
@@ -28,9 +28,9 @@ const (
 	overlaySettingsLayout
 	overlaySettingsText
 	overlaySettingsColors
-	overlaySettingsQtText
-	overlaySettingsQtPanel
-	overlaySettingsQtMotion
+	overlaySettingsElegantText
+	overlaySettingsElegantPanel
+	overlaySettingsElegantMotion
 )
 
 var overlayGroups = [...]struct {
@@ -41,9 +41,9 @@ var overlayGroups = [...]struct {
 	{"layout", i18n.TUIOverlayLayoutGroup},
 	{"text", i18n.TUIOverlayTextGroup},
 	{"colors", i18n.TUIOverlayColorsGroup},
-	{"qt-text", i18n.TUIOverlayQtText},
-	{"qt-panel", i18n.TUIOverlayQtPanel},
-	{"qt-motion", i18n.TUIOverlayQtMotion},
+	{"elegant-text", i18n.TUIOverlayElegantText},
+	{"elegant-panel", i18n.TUIOverlayElegantPanel},
+	{"elegant-motion", i18n.TUIOverlayElegantMotion},
 }
 
 // 普通字段自行解析和读写；assign 为空的交互由 chooseOverlay 处理。
@@ -171,7 +171,7 @@ func (m *Model) updateOverlayAppearancePreview() {
 		return
 	}
 	value := m.input.Value()
-	if field.color == nil && field.qtColor == nil {
+	if field.color == nil && field.elegantColor == nil {
 		value = strings.TrimSpace(value)
 	}
 	settings := m.config.Overlay
@@ -193,7 +193,7 @@ func (m *Model) previewOverlayAppearance(cfg overlay.Config) overlay.Config {
 	if m.overlayAppearancePreview != nil {
 		// 外观草稿不能覆盖实时内容或示例的颜色角色。
 		preview := *m.overlayAppearancePreview
-		preview.Text, preview.TextRoles = cfg.Text, cfg.TextRoles
+		preview.CopyChatContent(cfg)
 		cfg = preview
 	}
 	return cfg
@@ -208,7 +208,7 @@ func (m *Model) clearOverlayAppearancePreview() {
 
 func (m *Model) overlayColorSample() string {
 	field := m.editingOverlayField()
-	if field == nil || (field.color == nil && field.qtColor == nil) {
+	if field == nil || (field.color == nil && field.elegantColor == nil) {
 		return ""
 	}
 	cfg := m.config.Overlay.Config("")
@@ -216,8 +216,8 @@ func (m *Model) overlayColorSample() string {
 		cfg = *m.overlayAppearancePreview
 	}
 	var color string
-	if field.qtColor != nil {
-		color = *field.qtColor(&cfg.Qt)
+	if field.elegantColor != nil {
+		color = *field.elegantColor(&cfg.Elegant)
 	} else {
 		colors, _ := cfg.Colors.Normalize()
 		color = *field.color(&colors)
@@ -293,7 +293,7 @@ func (m *Model) showOverlaySettings() tea.Cmd {
 	if m.overlaySettings != nil {
 		group = m.overlaySettings.group
 	}
-	if group >= overlaySettingsQtText && m.config.Overlay.Backend != overlay.BackendQt {
+	if group >= overlaySettingsElegantText && m.config.Overlay.Backend != overlay.BackendGPUI {
 		group = overlaySettingsRoot
 		if m.overlaySettings != nil {
 			m.overlaySettings.group = group
@@ -305,15 +305,15 @@ func (m *Model) showOverlaySettings() tea.Cmd {
 		}
 	}
 	if group == overlaySettingsRoot {
-		if m.config.Overlay.Backend == overlay.BackendQt {
-			label := toggleLabel(overlayTaskbarLabel(), m.config.Overlay.Qt.ShowInTaskbar)
+		if m.config.Overlay.Backend == overlay.BackendGPUI {
+			label := toggleLabel(overlayTaskbarLabel(), m.config.Overlay.Elegant.ShowInTaskbar)
 			if !overlayTaskbarSupported() {
 				label += " · " + i18n.T(i18n.TUIOverlayTaskbarInactive)
 			}
 			m.choices = append(m.choices, choice{label, "show-in-taskbar"})
 		}
 		for _, section := range overlayGroups[1:] {
-			if strings.HasPrefix(section.key, "qt-") && m.config.Overlay.Backend != overlay.BackendQt {
+			if strings.HasPrefix(section.key, "elegant-") && m.config.Overlay.Backend != overlay.BackendGPUI {
 				continue
 			}
 			m.choices = append(m.choices, choice{i18n.T(section.title), section.key})
@@ -339,15 +339,19 @@ func (m *Model) performOverlay(action string) tea.Cmd {
 			return nil
 		}
 		m.overlay.preview = !m.overlay.preview
-		m.overlay.previewText = ""
+		m.overlay.previewRun++
+		m.overlay.previewChat = overlay.ChatPreview{}
 		m.publishOverlay()
+		if m.overlay.preview {
+			return m.overlay.previewTick()
+		}
 		return nil
 	case "overlay-toggle":
 		s.Enabled = !m.overlayEnabled
 		return m.saveOverlay(s, overlayToggleOperation())
 	case "overlay-backend":
 		m.overlaySettings = nil
-		m.choices = []choice{{overlayBackendLabel(overlay.BackendNative), string(overlay.BackendNative)}, {overlayBackendLabel(overlay.BackendQt), string(overlay.BackendQt)}}
+		m.choices = []choice{{overlayBackendLabel(overlay.BackendNative), string(overlay.BackendNative)}, {overlayBackendLabel(overlay.BackendGPUI), string(overlay.BackendGPUI)}}
 		return m.pick("overlay-backend", i18n.T(i18n.TUIOverlayBackend))
 	case "overlay-displays":
 		return m.pickOverlayDisplays()
@@ -359,7 +363,7 @@ func (m *Model) performOverlay(action string) tea.Cmd {
 		defaults.Enabled, defaults.Content = s.Enabled, s.Content
 		defaults.Backend = s.Backend
 		if s.Backend == overlay.BackendNative {
-			defaults.Qt = s.Qt
+			defaults.Elegant = s.Elegant
 		}
 		return m.saveOverlay(defaults, overlayRestoreOperation())
 	}
@@ -371,8 +375,8 @@ func (m *Model) chooseOverlay(value string) tea.Cmd {
 	case "overlay-backend":
 		s.Backend = overlay.Backend(value)
 		return m.saveOverlay(s, overlayConfigOperation())
-	case "overlay-qt-align":
-		s.Qt.Alignment = value
+	case "overlay-elegant-align":
+		s.Elegant.Alignment = value
 		return m.saveOverlay(s, overlayConfigOperation())
 	case "overlay-content":
 		s.Content = value
@@ -398,22 +402,22 @@ func (m *Model) chooseOverlay(value string) tea.Cmd {
 				m.warnStatus(i18n.T(i18n.TUIOverlayTaskbarUnavailable))
 				return m.showOverlaySettings()
 			}
-			s.Qt.ShowInTaskbar = !s.Qt.ShowInTaskbar
+			s.Elegant.ShowInTaskbar = !s.Elegant.ShowInTaskbar
 			return m.saveOverlay(s, overlayConfigOperation())
-		case "qt-align":
+		case "elegant-align":
 			m.choices = nil
 			for _, alignment := range []string{"left", "center", "right"} {
-				m.choices = append(m.choices, choice{overlayQtAlignmentLabel(alignment), alignment})
+				m.choices = append(m.choices, choice{overlayElegantAlignmentLabel(alignment), alignment})
 			}
-			return m.pick("overlay-qt-align", i18n.T(i18n.TUIOverlayQtAlignment))
-		case "qt-gradient":
-			s.Qt.Gradient = !s.Qt.Gradient
+			return m.pick("overlay-elegant-align", i18n.T(i18n.TUIOverlayElegantAlignment))
+		case "elegant-gradient":
+			s.Elegant.Gradient = !s.Elegant.Gradient
 			return m.saveOverlay(s, overlayConfigOperation())
-		case "qt-animation":
-			s.Qt.AnimationEnabled = !s.Qt.AnimationEnabled
+		case "elegant-animation":
+			s.Elegant.AnimationEnabled = !s.Elegant.AnimationEnabled
 			return m.saveOverlay(s, overlayConfigOperation())
-		case "qt-idle-hide":
-			s.Qt.IdleHideEnabled = !s.Qt.IdleHideEnabled
+		case "elegant-idle-hide":
+			s.Elegant.IdleHideEnabled = !s.Elegant.IdleHideEnabled
 			return m.saveOverlay(s, overlayConfigOperation())
 		case "content":
 			m.choices = nil
@@ -455,7 +459,7 @@ func (m *Model) submitOverlay(kind, value string) tea.Cmd {
 		}
 		if err := field.assign(&s, value); err != nil {
 			m.warnStatus(i18n.T(i18n.TUIOverlayInvalidNumber))
-			if field.color != nil || field.qtColor != nil {
+			if field.color != nil || field.elegantColor != nil {
 				m.warnStatus(i18n.T(i18n.TUIOverlayInvalidColor))
 			}
 			return nil

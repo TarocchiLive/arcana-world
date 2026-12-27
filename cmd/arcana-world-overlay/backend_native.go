@@ -1,4 +1,4 @@
-//go:build !qt
+//go:build !gpui
 
 package main
 

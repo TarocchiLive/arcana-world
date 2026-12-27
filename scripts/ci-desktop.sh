@@ -2,30 +2,30 @@
 # CI 和发行共用同一套工具链与归档清单；先单独构建 bin/minimal，再由 setup-desktop 准备辅助程序依赖。
 set -euo pipefail
 export GOOS="${GOOS:-$(go env GOOS)}" GOARCH="${GOARCH:-$(go env GOARCH)}"
-target=desktop
+# 归档只接受本轮生成的 libexec，不能混入旧发行文件或用户数据。
+if [[ -e bin/libexec || -L bin/libexec ]]; then
+  echo 'Packaging requires a fresh bin/libexec directory.' >&2
+  exit 2
+fi
 suffix=
 tar_tool=tar
 toolchain="$(awk -F '"' '/^channel =/ {print $2}' rust-toolchain.toml)"
 case "$GOOS" in
-  linux)
-    sudo apt-get install -y libxcb1-dev libxkbcommon-x11-dev libvulkan1
-    ;;
   darwin) tar_tool=gtar ;;
   windows)
     suffix=.exe
     arch=x86_64
     if [[ "$GOARCH" == arm64 ]]; then
       arch=aarch64
-      target=desktop-native
     fi
     toolchain+="-$arch-pc-windows-gnullvm"
-    # 只让 GUI 使用固定的 llvm-mingw，Qt 继续使用构建 SDK 的 UCRT64 GCC。
+    # 主程序和两个 cgo 辅助程序共用固定版本的 llvm-mingw。
     export GUI_CC="$TTS_CC" GUI_CXX="$TTS_CXX"
     ;;
 esac
 rustup toolchain install "$toolchain" --profile minimal --no-self-update --force-non-host
 export RUSTUP_TOOLCHAIN="$toolchain"
-OUT_DIR=bin bash scripts/build.sh "$target"
+OUT_DIR=bin bash scripts/build.sh desktop
 if [[ "$GOOS/$GOARCH" == linux/amd64 ]]; then
   bash scripts/build.sh check-gui
 fi
@@ -34,7 +34,7 @@ fi
 for directory in bin/minimal bin; do
   executable="./$directory/arcana-world$suffix"
   if [[ "$GOOS" == windows ]]; then
-    # 不允许构建机上的 MinGW、Qt 或 MSVC 工具目录掩盖缺失的 DLL。
+    # 不允许构建机上的 MinGW 或 MSVC 工具目录掩盖缺失的 DLL。
     version="$(PATH="$(cygpath -S)" "$executable" --version)"
   else
     version="$("$executable" --version)"
@@ -49,9 +49,11 @@ done
 "./bin/libexec/arcana-world-overlay-native$suffix" -help
 "./bin/libexec/arcana-world-tts$suffix" -help
 if [[ "$GOOS" == darwin ]]; then
-  "./bin/libexec/Arcana World Elegant Overlay.app/Contents/MacOS/arcana-world-overlay-qt" -help
-elif [[ "$target" == desktop ]]; then
-  "./bin/libexec/arcana-world-overlay-qt$suffix" -help
+  "./bin/libexec/Arcana World Elegant Overlay.app/Contents/MacOS/arcana-world-overlay-gpui" -help
+elif [[ "$GOOS" == windows ]]; then
+  PATH="$(cygpath -S)" ./bin/libexec/arcana-world-overlay-gpui.exe -help
+else
+  ./bin/libexec/arcana-world-overlay-gpui -help
 fi
 
 mkdir -p dist

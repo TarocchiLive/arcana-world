@@ -11,19 +11,19 @@ import (
 )
 
 func encodeOverlay(s overlay.Settings) *wire.Overlay {
-	q, c := s.Qt, s.Colors
+	a, c := s.Elegant, s.Colors
 	return &wire.Overlay{
-		Enabled: s.Enabled, Elegant: s.Backend == overlay.BackendQt, Content: s.Content,
+		Enabled: s.Enabled, Elegant: s.Backend == overlay.BackendGPUI, Content: s.Content,
 		Anchor: int32(s.Position.Anchor.Index()), Width: s.Width, Height: s.Height, X: s.Position.X, Y: s.Position.Y,
 		Padding: []float64{s.Padding.Top, s.Padding.Right, s.Padding.Bottom, s.Padding.Left},
 		Font:    s.Font.Family, Size: s.Font.Size, Weight: int32(s.Font.Weight), Italic: s.Font.Italic, Outline: s.Outline,
-		Colors:    []string{c.Text, c.Background, c.Captain, c.Admiral, c.Governor, c.SuperChat, q.AccentStart, q.AccentEnd},
-		TextAlpha: s.TextAlpha, BackgroundAlpha: s.BackgroundAlpha, Align: q.Alignment,
-		HistoryScale: q.HistoryScale, LatestScale: q.LatestScale, LineGap: q.LineSpacing, MessageGap: q.MessageSpacing,
-		MaxMessages: int32(q.MaxMessages), MaxLines: int32(q.MaxLines), HistoryAlpha: q.HistoryAlpha,
-		Gradient: q.Gradient, Radius: q.CornerRadius, Border: q.BorderAlpha, Shadow: q.ShadowStrength,
-		Animate: q.AnimationEnabled, Duration: int32(q.AnimationDurationMS), Distance: q.AnimationDistance,
-		IdleHide: q.IdleHideEnabled, Timeout: int32(q.IdleHideSeconds), Taskbar: q.ShowInTaskbar,
+		Colors:    []string{c.Text, c.Background, c.Captain, c.Admiral, c.Governor, c.SuperChat, a.AccentStart, a.AccentEnd},
+		TextAlpha: s.TextAlpha, BackgroundAlpha: s.BackgroundAlpha, Align: a.Alignment,
+		HistoryScale: a.HistoryScale, LatestScale: a.LatestScale, LineGap: a.LineSpacing, MessageGap: a.MessageSpacing,
+		MaxMessages: int32(a.MaxMessages), MaxLines: int32(a.MaxLines), HistoryAlpha: a.HistoryAlpha,
+		Gradient: a.Gradient, Radius: a.CornerRadius, Border: a.BorderAlpha, Shadow: a.ShadowStrength,
+		Animate: a.AnimationEnabled, Duration: int32(a.AnimationDurationMS), Distance: a.AnimationDistance,
+		IdleHide: a.IdleHideEnabled, Timeout: int32(a.IdleHideSeconds), Taskbar: a.ShowInTaskbar,
 		Displays: s.Displays, ExplicitDisplays: s.Displays != nil,
 	}
 }
@@ -31,7 +31,7 @@ func encodeOverlay(s overlay.Settings) *wire.Overlay {
 func setDisplaySelection(s *overlay.Settings, draft *wire.Overlay) {
 	s.Backend = overlay.BackendNative
 	if draft.Elegant {
-		s.Backend = overlay.BackendQt
+		s.Backend = overlay.BackendGPUI
 	}
 	// 旧版单屏模式与明确不显示在任何屏幕上是两个状态。
 	s.Displays = nil
@@ -59,7 +59,7 @@ func decodeOverlay(d *wire.Overlay, s overlay.Settings) (overlay.Settings, error
 		Text: d.Colors[0], Background: d.Colors[1], Captain: d.Colors[2],
 		Admiral: d.Colors[3], Governor: d.Colors[4], SuperChat: d.Colors[5],
 	}
-	s.Qt = overlay.QtAppearance{
+	s.Elegant = overlay.ElegantAppearance{
 		ShowInTaskbar: d.Taskbar, Alignment: d.Align, HistoryScale: d.HistoryScale, LatestScale: d.LatestScale,
 		LineSpacing: d.LineGap, MessageSpacing: d.MessageGap, HistoryAlpha: d.HistoryAlpha,
 		MaxMessages: int(d.MaxMessages), MaxLines: int(d.MaxLines), Gradient: d.Gradient,

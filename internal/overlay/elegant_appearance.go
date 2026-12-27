@@ -8,8 +8,8 @@ import (
 	"strings"
 )
 
-// QtAppearance 保存 Qt 专用外观；值类型使完整配置保持可比较。
-type QtAppearance struct {
+// ElegantAppearance 保存精美浮层外观；值类型使完整配置保持可比较。
+type ElegantAppearance struct {
 	ShowInTaskbar       bool    `json:"show_in_taskbar"`
 	Alignment           string  `json:"alignment"`
 	HistoryScale        float64 `json:"history_scale"`
@@ -33,8 +33,8 @@ type QtAppearance struct {
 	IdleHideSeconds int  `json:"idle_hide_seconds"`
 }
 
-func DefaultQtAppearance() QtAppearance {
-	return QtAppearance{
+func DefaultElegantAppearance() ElegantAppearance {
+	return ElegantAppearance{
 		Alignment: "left", HistoryScale: 1, LatestScale: 1,
 		LineSpacing: 3, MessageSpacing: 8, HistoryAlpha: .95, MaxMessages: 6, MaxLines: 4,
 		Gradient: false, AccentStart: "#FF4FA3", AccentEnd: "#FF8FCB",
@@ -46,23 +46,23 @@ func DefaultQtAppearance() QtAppearance {
 
 // UnmarshalJSON 仅为缺省字段补默认值；显式零值和 false 保持不变。
 // 自定义解码仍拒绝未知字段，避免绕过协议的严格字段检查。
-func (appearance *QtAppearance) UnmarshalJSON(data []byte) error {
-	type appearanceJSON QtAppearance
-	decoded := appearanceJSON(DefaultQtAppearance())
+func (appearance *ElegantAppearance) UnmarshalJSON(data []byte) error {
+	type appearanceJSON ElegantAppearance
+	decoded := appearanceJSON(DefaultElegantAppearance())
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&decoded); err != nil {
 		return err
 	}
-	*appearance = QtAppearance(decoded)
+	*appearance = ElegantAppearance(decoded)
 	return nil
 }
 
-func (appearance QtAppearance) Normalize() (QtAppearance, error) {
+func (appearance ElegantAppearance) Normalize() (ElegantAppearance, error) {
 	switch appearance.Alignment {
 	case "left", "center", "right":
 	default:
-		return QtAppearance{}, fmt.Errorf("overlay: Elegant overlay alignment must be left, center or right")
+		return ElegantAppearance{}, fmt.Errorf("overlay: Elegant overlay alignment must be left, center or right")
 	}
 	for _, field := range [...]struct {
 		name            string
@@ -79,20 +79,20 @@ func (appearance QtAppearance) Normalize() (QtAppearance, error) {
 		{"animation_distance", appearance.AnimationDistance, 0, 128},
 	} {
 		if math.IsNaN(field.value) || math.IsInf(field.value, 0) || field.value < field.min || field.value > field.max {
-			return QtAppearance{}, fmt.Errorf("overlay: Elegant overlay %s must be finite and in %g..%g", field.name, field.min, field.max)
+			return ElegantAppearance{}, fmt.Errorf("overlay: Elegant overlay %s must be finite and in %g..%g", field.name, field.min, field.max)
 		}
 	}
 	if appearance.MaxMessages < 1 || appearance.MaxMessages > MaxChatMessages {
-		return QtAppearance{}, fmt.Errorf("overlay: Elegant overlay max_messages must be in 1..%d", MaxChatMessages)
+		return ElegantAppearance{}, fmt.Errorf("overlay: Elegant overlay max_messages must be in 1..%d", MaxChatMessages)
 	}
 	if appearance.MaxLines < 1 || appearance.MaxLines > 12 {
-		return QtAppearance{}, fmt.Errorf("overlay: Elegant overlay max_lines must be in 1..12")
+		return ElegantAppearance{}, fmt.Errorf("overlay: Elegant overlay max_lines must be in 1..12")
 	}
 	if appearance.AnimationDurationMS < 0 || appearance.AnimationDurationMS > 2000 {
-		return QtAppearance{}, fmt.Errorf("overlay: Elegant overlay animation_duration_ms must be in 0..2000")
+		return ElegantAppearance{}, fmt.Errorf("overlay: Elegant overlay animation_duration_ms must be in 0..2000")
 	}
 	if appearance.IdleHideSeconds < 1 || appearance.IdleHideSeconds > 600 {
-		return QtAppearance{}, fmt.Errorf("overlay: Elegant overlay idle_hide_seconds must be in 1..600")
+		return ElegantAppearance{}, fmt.Errorf("overlay: Elegant overlay idle_hide_seconds must be in 1..600")
 	}
 	for _, color := range [...]struct {
 		name  string
@@ -101,7 +101,7 @@ func (appearance QtAppearance) Normalize() (QtAppearance, error) {
 		{"accent_start", &appearance.AccentStart}, {"accent_end", &appearance.AccentEnd},
 	} {
 		if _, err := ParseColor(*color.value); err != nil {
-			return QtAppearance{}, fmt.Errorf("overlay: Elegant overlay %s: %w", color.name, err)
+			return ElegantAppearance{}, fmt.Errorf("overlay: Elegant overlay %s: %w", color.name, err)
 		}
 		*color.value = strings.ToUpper(*color.value)
 	}

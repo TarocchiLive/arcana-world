@@ -9,7 +9,7 @@
     <key>CFBundleDisplayName</key>
     <string>Arcana World · 精美浮层</string>
     <key>CFBundleExecutable</key>
-    <string>arcana-world-overlay-qt</string>
+    <string>arcana-world-overlay-gpui</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>LSUIElement</key>

@@ -279,6 +279,13 @@ func SaveDefaultUI(dir, ui string) (err error) {
 		return errors.New(i18n.T(i18n.StoreConfigJsonInvalid))
 	}
 	delete(fields, "web_bind_address")
+	if raw := fields["overlay"]; raw != nil {
+		fields["overlay"], err = c.Overlay.MigrateJSON(raw)
+		if err != nil {
+			logger.Error("default ui save failed", "op", "migrate_overlay", "err", err)
+			return errors.New(i18n.T(i18n.StoreConfigEncodeFailed))
+		}
+	}
 	fields["default_ui"], err = json.Marshal(ui)
 	if err != nil {
 		logger.Error("default ui save failed", "op", "encode_ui", "err", err)

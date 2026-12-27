@@ -15,7 +15,7 @@ const maxHostErrorBytes = 8 << 10
 
 // Serve 在当前线程运行原生入口；控制连接断开时取消原生生命周期。
 func Serve(ctx context.Context, socketPath string, backend Backend, run func(context.Context, Config, <-chan Config, func()) error) error {
-	if backend != BackendNative && backend != BackendQt {
+	if backend != BackendNative && backend != BackendGPUI {
 		return errors.New("overlay: invalid host backend")
 	}
 	token := os.Getenv(tokenEnvironment)

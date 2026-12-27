@@ -5,7 +5,10 @@ from pathlib import Path
 import shutil
 import tempfile
 
-MANIFESTS = (".arcana-qt-files.json", ".arcana-native-files.json", ".arcana-srt-files.json",
+# 旧版精美浮层的清单只用于迁移，避免清理时误删其他组件仍需的运行库。
+LEGACY_OVERLAY = ".arcana-qt-files.json"
+GPUI_OVERLAY = ".arcana-gpui-files.json"
+MANIFESTS = (LEGACY_OVERLAY, GPUI_OVERLAY, ".arcana-native-files.json", ".arcana-srt-files.json",
              ".arcana-tts-files.json", ".arcana-gui-files.json")
 
 
@@ -64,7 +67,7 @@ def remove(destination, manifest):
     (destination / manifest).unlink(missing_ok=True)
 
 
-def publish(source, destination, manifest, allow_unmanaged=False, build_outputs=()):
+def publish(source, destination, manifest, build_outputs=()):
     """共享文件由所有使用组件认领，最后一个所有者移除时才删除。"""
     previous = owned_paths(destination, manifest)
     shared = other_paths(destination, manifest)
@@ -77,7 +80,7 @@ def publish(source, destination, manifest, allow_unmanaged=False, build_outputs=
         target = destination / relative
         if target.is_dir() and not target.is_symlink():
             raise SystemExit(f"Runtime file collides with directory: {target}")
-        if (not allow_unmanaged and relative in paths and relative not in previous | shared
+        if (relative in paths and relative not in previous and relative not in shared
                 and relative not in build_outputs and (target.exists() or target.is_symlink())):
             raise SystemExit(f"Existing unmanaged runtime file: {target}; use a clean/new output directory")
         path = source / relative

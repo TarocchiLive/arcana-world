@@ -1,6 +1,7 @@
 package overlay
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net"
@@ -85,26 +86,32 @@ func TestSettingsBackendDefaultsAndIsolation(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"enabled":true,"text_alpha":0,"outline":false}`), &saved); err != nil {
 		t.Fatal(err)
 	}
-	if saved.Backend != BackendNative || saved.Qt != DefaultQtAppearance() || saved.Qt.ShowInTaskbar || saved.TextAlpha != 0 || saved.Outline {
+	if saved.Backend != BackendNative || saved.Elegant != DefaultElegantAppearance() || saved.Elegant.ShowInTaskbar || saved.TextAlpha != 0 || saved.Outline {
 		t.Fatalf("legacy settings lost defaults or explicit values: %+v", saved)
 	}
 	if err := json.Unmarshal([]byte(`{"backend":"qt","qt":{"show_in_taskbar":true,"gradient":false,"animation_enabled":false,"animation_duration_ms":0,"history_alpha":0,"line_spacing":0,"border_alpha":0,"shadow_strength":0}}`), &saved); err != nil {
 		t.Fatal(err)
 	}
-	appearance := saved.Qt
+	if saved.Backend != BackendGPUI {
+		t.Fatalf("legacy overlay selected %q", saved.Backend)
+	}
+	appearance := saved.Elegant
 	if !appearance.ShowInTaskbar || appearance.Gradient || appearance.AnimationEnabled || appearance.AnimationDurationMS != 0 || appearance.HistoryAlpha != 0 || appearance.LineSpacing != 0 || appearance.BorderAlpha != 0 || appearance.ShadowStrength != 0 {
 		t.Fatalf("explicit appearance values replaced with defaults: %+v", appearance)
 	}
-	for _, backend := range []Backend{BackendNative, BackendQt} {
+	for _, backend := range []Backend{BackendNative, BackendGPUI} {
 		saved.Backend = backend
 		encoded, err := json.Marshal(saved)
 		if err != nil {
 			t.Fatal(err)
 		}
+		if bytes.Contains(encoded, []byte(`"qt"`)) || !bytes.Contains(encoded, []byte(`"elegant":`)) {
+			t.Fatal("saved settings retained the old schema")
+		}
 		if err := json.Unmarshal(encoded, &saved); err != nil {
 			t.Fatal(err)
 		}
-		if saved.Backend != backend || saved.Qt != appearance {
+		if saved.Backend != backend || saved.Elegant != appearance {
 			t.Fatal("switching backend lost its persisted appearance")
 		}
 		cfg := saved.Config("")
@@ -116,20 +123,22 @@ func TestSettingsBackendDefaultsAndIsolation(t *testing.T) {
 		if err := json.Unmarshal(encoded, &decoded); err != nil {
 			t.Fatal(err)
 		}
-		if decoded.Qt != appearance {
+		if decoded.Elegant != appearance {
 			t.Fatal("config round trip lost its persisted appearance")
 		}
 	}
 	for _, custom := range []bool{false, true} {
 		previous := DefaultSettings()
-		previous.Qt.HistoryScale, previous.Qt.LatestScale = .9, 1.05
-		previous.Qt.HistoryAlpha, previous.Qt.Gradient = .55, true
-		previous.Qt.ShowInTaskbar = true
-		previous.Qt.AnimationDurationMS = 640
+		previous.Elegant.HistoryScale, previous.Elegant.LatestScale = .9, 1.05
+		previous.Elegant.HistoryAlpha, previous.Elegant.Gradient = .55, true
+		previous.Elegant.ShowInTaskbar = true
+		previous.Elegant.AnimationDurationMS = 640
 		if custom {
-			previous.Qt.HistoryAlpha = .8
+			previous.Elegant.HistoryAlpha = .8
 		}
-		encoded, err := json.Marshal(previous)
+		encoded, err := json.Marshal(struct {
+			Appearance ElegantAppearance `json:"qt"`
+		}{previous.Elegant})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -138,12 +147,15 @@ func TestSettingsBackendDefaultsAndIsolation(t *testing.T) {
 		}
 		expected := previous
 		if !custom {
-			expected.Qt.HistoryScale, expected.Qt.LatestScale = 1, 1
-			expected.Qt.HistoryAlpha, expected.Qt.Gradient = .95, false
+			expected.Elegant.HistoryScale, expected.Elegant.LatestScale = 1, 1
+			expected.Elegant.HistoryAlpha, expected.Elegant.Gradient = .95, false
 		}
 		if !reflect.DeepEqual(saved, expected) {
 			t.Fatalf("appearance migration changed unrelated or custom settings: got %+v, want %+v", saved, expected)
 		}
+	}
+	if err := json.Unmarshal([]byte(`{"qt":{"show_in_taskbar":true},"elegant":{"show_in_taskbar":false}}`), &saved); err != nil || saved.Elegant.ShowInTaskbar {
+		t.Fatalf("legacy appearance overwrote the current preference: %v", err)
 	}
 	if err := json.Unmarshal([]byte(`{"backend":"unknown"}`), &saved); err == nil {
 		t.Fatal("accepted unknown backend")

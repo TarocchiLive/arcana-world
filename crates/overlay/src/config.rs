@@ -1,0 +1,236 @@
+use crate::platform::Screen;
+use gpui_kit::gpui::{
+    Bounds, Font, FontFallbacks, FontStyle, FontWeight, Pixels, SharedString, point, px, size,
+};
+use serde::{Deserialize, Deserializer};
+use std::sync::LazyLock;
+
+// 配置由 Go 归一化，Rust 只处理平台相关的显示器、字形和逻辑点转换。
+#[derive(Deserialize, PartialEq)]
+pub struct Config {
+    pub text: String,
+    #[serde(default)]
+    pub text_roles: String,
+    #[serde(default)]
+    pub chat_messages: Vec<Message>,
+    pub position: Position,
+    pub width: f32,
+    pub height: f32,
+    pub display_id: u32,
+    pub output: String,
+    #[serde(deserialize_with = "display_list")]
+    pub displays: Option<Vec<String>>,
+    pub unlocked: bool,
+    pub reduced_motion: bool,
+    #[serde(flatten)]
+    pub style: Style,
+}
+
+fn display_list<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Vec<String>>, D::Error> {
+    let ids = String::deserialize(d)?;
+    if ids.is_empty() {
+        return Ok(None);
+    }
+    serde_json::from_str(&ids)
+        .map(Some)
+        .map_err(serde::de::Error::custom)
+}
+
+#[derive(Deserialize, Default, PartialEq)]
+#[serde(default)]
+pub struct Message {
+    pub line: usize,
+    pub room_id: i64,
+    pub sequence: u64,
+    pub emotes: Vec<Emote>,
+    #[serde(flatten)]
+    pub author: Author,
+}
+
+impl Message {
+    // 历史按房间分配序号，跨房间混排时序号本身不能标识事件。示例没有身份。
+    pub fn identity(&self) -> Option<(i64, u64)> {
+        (self.sequence != 0).then_some((self.room_id, self.sequence))
+    }
+}
+
+// 相对模板渲染后整行的 UTF-8 字节区间，原文始终保留在 text 中。
+#[derive(Deserialize, PartialEq)]
+pub struct Emote {
+    pub start: usize,
+    pub end: usize,
+    pub url: String,
+}
+
+#[derive(Deserialize, Default, PartialEq)]
+#[serde(default)]
+pub struct Author {
+    pub username: String,
+    pub name_start: usize,
+    pub name_end: usize,
+    pub avatar_url: String,
+    pub medal_name: String,
+    pub medal_level: u64,
+}
+
+#[derive(Deserialize, PartialEq)]
+pub struct Position {
+    anchor: String,
+    x: f32,
+    y: f32,
+}
+
+#[derive(Deserialize, PartialEq)]
+pub struct Style {
+    pub colors: Colors,
+    pub font: Typeface,
+    pub padding: Insets,
+    pub text_alpha: f32,
+    pub background_alpha: f32,
+    pub outline: bool,
+    pub elegant: Appearance,
+}
+
+#[derive(Deserialize, PartialEq)]
+pub struct Insets {
+    pub top: f32,
+    pub right: f32,
+    pub bottom: f32,
+    pub left: f32,
+}
+
+#[derive(Deserialize, PartialEq)]
+pub struct Typeface {
+    pub size: f32,
+    family: SharedString,
+    weight: f32,
+    italic: bool,
+}
+
+impl Typeface {
+    pub fn font(&self) -> Font {
+        static FALLBACKS: LazyLock<FontFallbacks> = LazyLock::new(|| {
+            FontFallbacks::from_fonts(
+                [
+                    "PingFang SC",
+                    "Microsoft YaHei",
+                    "Noto Sans CJK SC",
+                    "Noto Sans CJK JP",
+                    "Noto Sans CJK KR",
+                    "Source Han Sans SC",
+                ]
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
+            )
+        });
+        let mut font = Font::default();
+        if !self.family.is_empty() {
+            font.family = self.family.clone();
+        }
+        font.weight = FontWeight(self.weight);
+        if self.italic {
+            font.style = FontStyle::Italic;
+        }
+        font.fallbacks = Some(FALLBACKS.clone());
+        font
+    }
+}
+
+#[derive(PartialEq, Clone, Copy)]
+pub struct Color(pub u32);
+
+impl<'de> Deserialize<'de> for Color {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let value = String::deserialize(d)?;
+        u32::from_str_radix(value.trim_start_matches('#'), 16)
+            .map(Self)
+            .map_err(serde::de::Error::custom)
+    }
+}
+
+#[derive(Deserialize, PartialEq)]
+pub struct Colors {
+    pub background: Color,
+    pub text: Color,
+    captain: Color,
+    admiral: Color,
+    governor: Color,
+    super_chat: Color,
+}
+
+impl Colors {
+    pub fn foreground(&self, role: u8) -> Color {
+        match role {
+            b'c' => self.captain,
+            b'a' => self.admiral,
+            b'g' => self.governor,
+            b's' => self.super_chat,
+            _ => self.text,
+        }
+    }
+}
+
+#[derive(Deserialize, PartialEq)]
+pub struct Appearance {
+    pub show_in_taskbar: bool,
+    pub alignment: String,
+    pub history_scale: f32,
+    pub latest_scale: f32,
+    pub line_spacing: f32,
+    pub message_spacing: f32,
+    pub history_alpha: f32,
+    pub max_messages: usize,
+    pub max_lines: usize,
+    pub gradient: bool,
+    pub accent_start: Color,
+    pub accent_end: Color,
+    pub corner_radius: f32,
+    pub border_alpha: f32,
+    pub shadow_strength: f32,
+    pub animation_enabled: bool,
+    pub animation_duration_ms: u64,
+    pub animation_distance: f32,
+    pub idle_hide_enabled: bool,
+    pub idle_hide_seconds: u64,
+}
+
+impl Config {
+    pub fn frame(&self, screen: &Screen) -> Bounds<Pixels> {
+        let anchor = &self.position.anchor;
+        let axis = |available: Pixels, offset: f32, start: &str, end: &str| {
+            let available = f32::from(available);
+            let value = if anchor.contains(start) {
+                offset
+            } else if anchor.contains(end) {
+                available - offset
+            } else {
+                available / 2. + offset
+            };
+            px(value.round().clamp(0., available))
+        };
+        let bounds = screen.bounds;
+        let width = px(self.width.round().max(1.)).min(bounds.size.width);
+        let height = px(self.height.round().max(1.)).min(bounds.size.height);
+        let offset = point(
+            axis(bounds.size.width - width, self.position.x, "left", "right"),
+            axis(
+                bounds.size.height - height,
+                self.position.y,
+                "top",
+                "bottom",
+            ),
+        );
+        Bounds::new(bounds.origin + offset, size(width, height))
+    }
+
+    pub fn same_geometry(&self, other: &Self) -> bool {
+        self.width == other.width && self.height == other.height && self.position == other.position
+    }
+
+    pub fn same_messages(&self, other: &Self) -> bool {
+        self.text == other.text
+            && self.text_roles == other.text_roles
+            && self.chat_messages == other.chat_messages
+    }
+}

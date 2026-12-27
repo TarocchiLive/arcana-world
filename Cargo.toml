@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/engine", "crates/ffi", "crates/gui"]
+members = ["crates/engine", "crates/ffi", "crates/gui", "crates/overlay"]
 
 [workspace.package]
 version = "0.1.0"
@@ -13,7 +13,7 @@ publish = false
 arcana-engine = { path = "crates/engine" }
 arcana-gui = { path = "crates/gui" }
 async-channel = "2.5"
-gpui-kit = { version = "1.1.0", default-features = false, features = ["component", "assets"] }
+gpui-kit = { version = "1.1.0", default-features = false }
 
 [profile.dev]
 debug = 0

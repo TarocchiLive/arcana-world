@@ -365,7 +365,36 @@ version = "0.1.0"
 dependencies = [
  "arcana-engine",
  "gpui-kit",
+ "jiff 1.1.1",
  "rust-embed",
+]
+
+[[package]]
+name = "arcana-overlay"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-channel",
+ "futures-lite",
+ "gpui-kit",
+ "image",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "raw-window-handle",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tiny-skia",
+ "tokio",
+ "unicode-linebreak",
+ "unicode-segmentation",
+ "uuid",
+ "wayland-client",
+ "wayland-protocols",
+ "windows-sys 0.61.2",
+ "x11rb",
+ "zbus 5.19.0",
 ]
 
 [[package]]

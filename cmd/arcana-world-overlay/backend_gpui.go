@@ -1,4 +1,4 @@
-//go:build qt
+//go:build gpui
 
 package main
 
@@ -6,18 +6,18 @@ import (
 	"flag"
 
 	"arcana-world/internal/overlay"
-	"arcana-world/internal/overlay/qt"
+	"arcana-world/internal/overlay/gpui"
 )
 
-var runBackend = qt.Run
-var listBackendDisplays = qt.ListDisplays
+var runBackend = (gpui.Options{}).Run
+var listBackendDisplays = gpui.ListDisplays
 
-const backendID = overlay.BackendQt
+const backendID = overlay.BackendGPUI
 
 const backendHelp = "Elegant overlay: macOS, Windows and Linux. Wayland requires layer-shell or the Arcana Elegant GNOME Shell extension; no automatic XWayland fallback."
 
 func registerBackendFlags(flags *flag.FlagSet, cfg *overlay.Config) {
-	q := &cfg.Qt
+	q := &cfg.Elegant
 	flags.StringVar(&q.Alignment, "align", q.Alignment, "Elegant overlay text alignment: left, center, right")
 	flags.Float64Var(&q.HistoryScale, "history-scale", q.HistoryScale, "Elegant overlay history font scale (0.5..1.5)")
 	flags.Float64Var(&q.LatestScale, "latest-scale", q.LatestScale, "Elegant overlay latest message font scale (0.5..2)")
@@ -40,6 +40,6 @@ func registerBackendFlags(flags *flag.FlagSet, cfg *overlay.Config) {
 }
 
 func configureBackend(reducedMotion, unlocked bool) error {
-	qt.Configure(reducedMotion, unlocked)
+	runBackend = (gpui.Options{ReducedMotion: reducedMotion, Unlocked: unlocked}).Run
 	return nil
 }

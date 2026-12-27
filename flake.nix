@@ -27,7 +27,7 @@
         ];
         # WGPU 和窗口后端按需加载这些库，链接器无法自动保留其搜索路径。
         runtimePath = pkgs.lib.makeLibraryPath (pkgs.lib.optionals linux [
-          pkgs.vulkan-loader pkgs.libGL pkgs.wayland pkgs.libxcursor
+          pkgs.vulkan-loader pkgs.libGL pkgs.wayland pkgs.libxcursor pkgs.libxkbcommon
         ]);
       };
     in
@@ -89,15 +89,17 @@
           arcana-world-gui = pkgs.stdenv.mkDerivation {
             pname = "arcana-world-gui";
             inherit (arcana-world) version;
+            # 两个程序共用 Cargo 构建目录，但独立输出，精美浮层不会进入仅原生版的运行时闭包。
+            outputs = [ "out" "overlay" ];
             src = pkgs.lib.fileset.toSource {
               root = ./.;
               fileset = pkgs.lib.fileset.unions [
                 # 两端生成的协议代码随源码构建，不需要 protoc。
-                goSources ./internal/native ./scripts/build.sh
+                goSources ./internal/native ./scripts/build.sh ./scripts/deploy-gpui.py ./scripts/runtime_files.py
                 ./Cargo.toml ./Cargo.lock ./rust-toolchain.toml ./crates
               ];
             };
-            nativeBuildInputs = gui.nativeBuildInputs ++ [ pkgs.rustPlatform.cargoSetupHook ]
+            nativeBuildInputs = gui.nativeBuildInputs ++ [ pkgs.rustPlatform.cargoSetupHook pkgs.python3 ]
               ++ pkgs.lib.optionals pkgs.stdenv.isLinux [ pkgs.patchelf ];
             inherit (gui) buildInputs;
             cargoDeps = pkgs.rustPlatform.importCargoLock { lockFile = ./Cargo.lock; };
@@ -116,6 +118,8 @@
               runHook preBuild
               export HOME="$TMPDIR" CARGO_BUILD_JOBS="$NIX_BUILD_CORES"
               VERSION="$version" bash scripts/build.sh gui
+              # Nix 通过 store 引用提供运行库，不复制便携包的动态库和系统数据。
+              GPUI_SYSTEM_RUNTIME=1 bash scripts/build.sh overlay-gpui
               runHook postBuild
             '';
             doCheck = true;
@@ -123,19 +127,30 @@
               runHook preCheck
               bash scripts/build.sh check-gui
               bin/arcana-world --help 2>&1 | grep -E -- '^[[:space:]]+--?gui([[:space:]]|$)'
+              bin/libexec/"${pkgs.lib.optionalString pkgs.stdenv.isDarwin "Arcana World Elegant Overlay.app/Contents/MacOS/"}arcana-world-overlay-gpui" -help
               runHook postCheck
             '';
             installPhase = ''
               runHook preInstall
               install -Dm755 bin/arcana-world "$out/bin/arcana-world"
               install -Dm644 LICENSE "$out/share/licenses/arcana-world/LICENSE"
+              mkdir -p "$overlay/libexec"
+              cp -R bin/libexec/* "$overlay/libexec/"
+              install -Dm644 LICENSE "$overlay/share/licenses/arcana-world-overlay/LICENSE"
               runHook postInstall
             '';
-            postFixup = pkgs.lib.optionalString pkgs.stdenv.isLinux ''
+            postFixup = if pkgs.stdenv.isLinux then ''
               patchelf --add-rpath '${gui.runtimePath}' "$out/bin/arcana-world"
+              patchelf --add-rpath '${gui.runtimePath}' "$overlay/libexec/arcana-world-overlay-gpui"
+            '' else ''
+              codesign --force --sign - "$overlay/libexec/Arcana World Elegant Overlay.app"
             '';
-            meta = arcana-world.meta // { description = "Arcana World with terminal and native graphical interfaces"; };
+            meta = arcana-world.meta // {
+              description = "Arcana World with terminal and native graphical interfaces";
+              outputsToInstall = [ "out" ];
+            };
           };
+          arcana-world-overlay-gpui = arcana-world-gui.overlay;
           arcana-world-overlay-native = pkgs.buildGoModule {
             pname = "arcana-world-overlay-native";
             inherit (arcana-world) version src;
@@ -165,62 +180,6 @@
               platforms = systems;
             };
           };
-          awqt = pkgs.stdenv.mkDerivation {
-            pname = "arcana-world-overlay-renderer";
-            inherit (arcana-world) version src;
-            sourceRoot = "source/internal/overlay/qt/cpp";
-            nativeBuildInputs = [ pkgs.cmake pkgs.pkg-config ];
-            buildInputs = [ pkgs.qt6.qtbase ] ++ pkgs.lib.optionals pkgs.stdenv.isLinux [
-              pkgs.qt6.qtwayland pkgs.kdePackages.layer-shell-qt pkgs.wayland
-            ];
-            dontWrapQtApps = true;
-          };
-          arcana-world-overlay-qt =
-            assert pkgs.lib.assertMsg
-              (!pkgs.stdenv.isDarwin || pkgs.lib.versionAtLeast pkgs.qt6.qtbase.version "6.11")
-              "Elegant overlay on macOS requires Qt >= 6.11; use arcana-world-desktop-native with older nixpkgs.";
-            pkgs.buildGoModule {
-              pname = "arcana-world-overlay-qt";
-              inherit (arcana-world) version src;
-              inherit vendorHash;
-              proxyVendor = true;
-              subPackages = [ "cmd/arcana-world-overlay" ];
-              env.CGO_ENABLED = "1";
-              tags = [ "qt" ];
-              nativeBuildInputs = [ pkgs.qt6.wrapQtAppsHook ];
-              # Go 依赖下载阶段不继承 Qt 库，包装 hook 仅用于最终程序。
-              overrideModAttrs = _: previous: {
-                nativeBuildInputs = builtins.filter
-                  (input: input != pkgs.qt6.wrapQtAppsHook)
-                  previous.nativeBuildInputs;
-              };
-              buildInputs = [ awqt pkgs.qt6.qtbase ] ++ pkgs.lib.optionals pkgs.stdenv.isLinux [
-                pkgs.qt6.qtwayland pkgs.kdePackages.layer-shell-qt
-              ];
-              preBuild = ''
-                export CGO_LDFLAGS="-L${awqt} -Wl,-rpath,${awqt}"
-              '';
-              postInstall = ''
-                mkdir -p "$out/libexec"
-                mv "$out/bin/arcana-world-overlay" "$out/libexec/arcana-world-overlay-qt"
-                rmdir "$out/bin"
-                ${pkgs.lib.optionalString pkgs.stdenv.isDarwin ''
-                  app="$out/libexec/Arcana World Elegant Overlay.app"
-                  mkdir -p "$app/Contents/MacOS"
-                  mv "$out/libexec/arcana-world-overlay-qt" "$app/Contents/MacOS/arcana-world-overlay-qt"
-                  cp internal/overlay/qt/Info.plist "$app/Contents/Info.plist"
-                  wrapQtApp "$app/Contents/MacOS/arcana-world-overlay-qt"
-                  substituteInPlace "$app/Contents/Info.plist" \
-                    --replace-fail '<string>arcana-world-overlay-qt</string>' '<string>.arcana-world-overlay-qt-wrapped</string>'
-                  ln -s "Arcana World Elegant Overlay.app/Contents/MacOS/arcana-world-overlay-qt" "$out/libexec/arcana-world-overlay-qt"
-                ''}
-                ${pkgs.lib.optionalString (!pkgs.stdenv.isDarwin) ''
-                  wrapQtApp "$out/libexec/arcana-world-overlay-qt"
-                ''}
-              '';
-              dontWrapQtApps = true;
-              meta = arcana-world.meta // { description = "Elegant desktop overlay helper"; };
-            };
           arcana-world-tts = let
             sources = builtins.fromJSON (builtins.readFile ./scripts/tts-native/sources.json);
             goos = if pkgs.stdenv.isDarwin then "darwin" else "linux";
@@ -334,7 +293,7 @@
           } ''
             mkdir -p "$out/bin/libexec"
             cp -R ${arcana-world-desktop-native}/bin/. "$out/bin/"
-            cp -R ${arcana-world-overlay-qt}/libexec/. "$out/bin/libexec/"
+            cp -R ${arcana-world-overlay-gpui}/libexec/. "$out/bin/libexec/"
             mkdir -p "$out/share"
             cp -R ${arcana-world-desktop-native}/share/. "$out/share/"
           '';
@@ -357,28 +316,18 @@
             hardeningDisable = [ "format" ];
             NATIVE_DEPS = "source";
           } // pkgs.lib.optionalAttrs pkgs.stdenv.isLinux {
-            # 便携部署显式收集 dlopen 依赖，不能依赖 Qt 顺带安装开发链接。
+            # 便携部署显式收集 dlopen 依赖。
             TTS_VULKAN_LIBRARY = "${pkgs.lib.getLib pkgs.vulkan-loader}/lib/libvulkan.so.1";
           };
         in
         rec {
           default = pkgs.mkShell (ttsShellEnv // {
             inputsFrom = [
-              arcana-world-gui
+              arcana-world-overlay-gpui
               arcana-world-overlay-native
               arcana-world-tts
             ];
-            packages = [ pkgs.go pkgs.cmake pkgs.python3 pkgs.pkg-config pkgs.qt6.qtbase ]
-              ++ pkgs.lib.optionals pkgs.stdenv.isLinux [
-                pkgs.patchelf pkgs.qt6.qtwayland pkgs.kdePackages.layer-shell-qt
-                pkgs.xkeyboard_config pkgs.fontconfig
-              ];
-            QTPATHS = "${pkgs.qt6.qtbase}/bin/qtpaths";
-            QT_PLUGIN_PATH = pkgs.lib.makeSearchPath pkgs.qt6.qtbase.qtPluginPrefix (
-              [ pkgs.qt6.qtbase ] ++ pkgs.lib.optionals pkgs.stdenv.isLinux [
-                pkgs.qt6.qtwayland pkgs.kdePackages.layer-shell-qt
-              ]
-            );
+            packages = [ pkgs.go pkgs.cmake pkgs.python3 pkgs.pkg-config ];
             CGO_ENABLED = "1";
             GOFLAGS = "-mod=readonly";
           });
@@ -387,6 +336,14 @@
             CGO_ENABLED = "1";
             GOFLAGS = "-mod=readonly";
           });
+          arcana-world-overlay-gpui = pkgs.mkShell {
+            inputsFrom = [ arcana-world-gui ];
+            packages = [ pkgs.python3 ] ++ pkgs.lib.optionals pkgs.stdenv.isLinux [
+              pkgs.patchelf pkgs.xkeyboard_config
+            ];
+            CGO_ENABLED = "1";
+            GOFLAGS = "-mod=readonly";
+          };
           arcana-world = pkgs.mkShell {
             packages = [ pkgs.go ];
             CGO_ENABLED = "0";
@@ -438,11 +395,8 @@
       });
 
       checks = forAllSystems (system: {
-        inherit (self.packages.${system}) arcana-world arcana-world-gui arcana-world-overlay-native arcana-world-tts arcana-world-desktop-native;
-      } // nixpkgs.lib.optionalAttrs
-        (!(nixpkgs.lib.hasSuffix "-darwin" system)
-          || nixpkgs.lib.versionAtLeast (import nixpkgs { inherit system; }).qt6.qtbase.version "6.11") {
-          inherit (self.packages.${system}) arcana-world-overlay-qt arcana-world-desktop;
-        });
+        inherit (self.packages.${system}) arcana-world arcana-world-gui arcana-world-overlay-native
+          arcana-world-overlay-gpui arcana-world-tts arcana-world-desktop-native arcana-world-desktop;
+      });
     };
 }

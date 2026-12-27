@@ -376,6 +376,10 @@ func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 	if _, ok := msg.(chatTick); ok {
 		return m, m.updatePolling()
 	}
+	if tick, ok := msg.(overlayPreviewTick); ok {
+		m.frame.reuse = m.frame.base != ""
+		return m, m.handleOverlayPreviewTick(tick)
+	}
 	// 输入和业务结果可能改变布局；只有无变化的轮询与装饰更新复用画面。
 	m.frame = renderFrame{}
 	if _, mouse := msg.(tea.MouseMsg); !mouse {

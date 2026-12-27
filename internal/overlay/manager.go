@@ -63,7 +63,7 @@ type Manager struct {
 }
 
 // BundledExecutablePath 按真实安装目录定位辅助程序，但不检查辅助程序是否存在。
-// macOS Qt 必须从私有应用包内启动；其他后端保留 libexec 平铺布局。
+// macOS 精美浮层必须从私有应用包内启动；其他后端保留 libexec 平铺布局。
 func BundledExecutablePath(executable string, backend Backend) (string, error) {
 	backend, err := backend.Normalize()
 	if err != nil {
@@ -96,8 +96,14 @@ func bundledExecutable(executable string, backend Backend) (string, error) {
 	return path, nil
 }
 
-func canonicalExecutable(name string) (string, error) {
+// ExplicitExecutablePath 按启动时的搜索规则解析命令行指定的辅助程序。
+func ExplicitExecutablePath(name string) (string, error) {
 	path, err := exec.LookPath(name)
+	if err != nil {
+		return "", err
+	}
+	// 先固定路径，否则 EvalSymlinks 可能把 ./helper 变回需要再次搜索 PATH 的裸文件名。
+	path, err = filepath.Abs(path)
 	if err != nil {
 		return "", err
 	}
@@ -152,7 +158,7 @@ func Start(ctx context.Context, options Options) (managerResult *Manager, result
 		}
 	} else {
 		requested := options.Executable
-		options.Executable, err = canonicalExecutable(options.Executable)
+		options.Executable, err = ExplicitExecutablePath(options.Executable)
 		if err != nil {
 			logger.Error("overlay helper resolve failed", "backend", cfg.Backend, "executable", requested, "err", err)
 			return nil, fmt.Errorf("overlay: resolving helper executable: %w", err)

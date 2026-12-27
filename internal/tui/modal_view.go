@@ -153,7 +153,7 @@ func (m *Model) modalContent() string {
 		if m.editKind == tagsKind {
 			rows = append(rows, lipgloss.NewStyle().PaddingTop(1).Render(m.theme.hintText(roomTagsRules(), width)))
 		}
-		if m.editKind == "overlay-fields" && m.overlaySettings != nil && m.overlaySettings.group == overlaySettingsRoot && m.config.Overlay.Backend == overlay.BackendQt && !overlayTaskbarSupported() {
+		if m.editKind == "overlay-fields" && m.overlaySettings != nil && m.overlaySettings.group == overlaySettingsRoot && m.config.Overlay.Backend == overlay.BackendGPUI && !overlayTaskbarSupported() {
 			rows = append(rows, lipgloss.NewStyle().PaddingTop(1).Render(m.theme.hintText(i18n.T(i18n.TUIOverlayTaskbarUnavailable), width)))
 		}
 		if ansi.StringWidth(selectionText(m.prompt)) > width || strings.Contains(m.prompt, "\n") {

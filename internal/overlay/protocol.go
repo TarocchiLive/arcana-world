@@ -12,11 +12,12 @@ import (
 
 // 每帧为四字节大端长度加 UTF-8 JSON；不依赖控制台编码，
 // 文本中的换行不会被误当作消息边界。接收前先限制长度，再解析内容。
-const protocolVersion = 4
+// 第六版在精美浮层行资料中加入表情区间、房间号和事件序号，旧版严格解码器无法读取。
+const protocolVersion = 6
 const maxFrameBytes = 6*(MaxTextBytes+64*1024) + 16*1024
 const tokenEnvironment = "ARCANA_OVERLAY_TOKEN"
 const writeTimeout = 2 * time.Second
-const hostCapabilities = "config-v4,displays-v1"
+const hostCapabilities = "config-v6,displays-v1"
 
 type wireFrame struct {
 	Version      int     `json:"version"`

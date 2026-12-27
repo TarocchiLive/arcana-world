@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strings"
 	"time"
 
 	"arcana-world/internal/config"
@@ -23,11 +22,12 @@ type LiveOutput struct {
 	Report  func(err error, previewEnded bool)
 	Preview bool
 
-	stop      context.CancelFunc
-	done      chan struct{}
-	panel     *overlay.Manager
-	voice     *liveVoice
-	templates *presentation.TemplateSet
+	stop        context.CancelFunc
+	done        chan struct{}
+	panel       *overlay.Manager
+	voice       *liveVoice
+	templates   *presentation.TemplateSet
+	previewChat overlay.ChatPreview
 }
 
 // 播报游标由轮询协程独占。重新配置浮层不重播历史，替换播报器则重新建立基线。
@@ -97,6 +97,7 @@ func (f *LiveOutput) Close() error {
 	f.pause()
 	err := f.StopVoice()
 	f.Preview = false
+	f.previewChat = overlay.ChatPreview{}
 	f.templates = nil
 	if f.panel != nil {
 		err = errors.Join(err, f.panel.Close())
@@ -176,21 +177,16 @@ func (f *LiveOutput) configurePanel(ctx context.Context, settings overlay.Settin
 	}
 	if !settings.Enabled {
 		f.Preview = false
+		f.previewChat = overlay.ChatPreview{}
 		return overlay.Config{}, previous
 	}
 	base := settings.Config("")
 	if f.Preview {
-		base.Text = i18n.T(i18n.TUIOverlayPreviewText)
-		base.TextRoles = "ncagsnncnn"
-	} else if settings.Content != "danmaku" {
-		base.Text, base.TextRoles = "Arcana World", "n"
-		if room != nil {
-			state := i18n.T(i18n.TUILiveOffline)
-			if room.Live {
-				state = i18n.T(i18n.TUILiveOnline)
-			}
-			base.Text += "\n" + presentation.PlainText(room.Title, 200) + "\n" + state
-			base.TextRoles = "nnn"
+		base.SetPreviewChat(&f.previewChat, time.Now())
+	} else {
+		f.previewChat = overlay.ChatPreview{}
+		if settings.Content != "danmaku" {
+			base.Text, base.TextRoles = presentation.OverlayStatus(room)
 		}
 	}
 	var err error
@@ -203,25 +199,19 @@ func (f *LiveOutput) configurePanel(ctx context.Context, settings overlay.Settin
 	}
 	if err != nil {
 		f.Preview = false
+		f.previewChat = overlay.ChatPreview{}
 	}
 	return base, errors.Join(previous, err)
 }
 
 func (chat *panelChat) render(templates *presentation.TemplateSet, entries []danmaku.Event, report func(error)) overlay.Config {
 	cfg := chat.base
-	text, roles, err := templates.OverlayLines(entries, chat.disabled, chat.blocked, chat.limit)
+	withSpeakers := cfg.Backend == overlay.BackendGPUI
+	text, roles, messages, err := templates.OverlayLines(entries, chat.disabled, chat.blocked, chat.limit, withSpeakers)
 	if err != nil {
-		// 运行失败会停用整份自定义模板，整屏改用内置模板重新排版。
-		report(err)
-		text, roles, err = templates.OverlayLines(entries, chat.disabled, chat.blocked, chat.limit)
 		report(err)
 	}
-	if cfg.Text == "" {
-		cfg.Text, cfg.TextRoles = text, roles
-	} else if text != "" {
-		cfg.Text += "\n\n" + text
-		cfg.TextRoles += "n" + roles
-	}
+	cfg.AppendChat(text, roles, messages)
 	return cfg
 }
 
@@ -308,11 +298,12 @@ func (f *LiveOutput) watch(ctx context.Context, l *danmaku.Listener, h *danmaku.
 		stopped = voice.manager.Done()
 	}
 	var rotate, tick <-chan time.Time
-	var animation, poll *time.Ticker
+	var previewTimer *time.Timer
+	var poll *time.Ticker
 	if preview {
-		animation = time.NewTicker(1500 * time.Millisecond)
-		defer animation.Stop()
-		rotate = animation.C
+		previewTimer = time.NewTimer(time.Until(f.previewChat.Next()))
+		defer previewTimer.Stop()
+		rotate = previewTimer.C
 	}
 	if voice != nil || chat != nil {
 		poll = time.NewTicker(500 * time.Millisecond)
@@ -344,8 +335,8 @@ func (f *LiveOutput) watch(ctx context.Context, l *danmaku.Listener, h *danmaku.
 				tick = nil
 			}
 		case <-exited:
-			if animation != nil {
-				animation.Stop()
+			if previewTimer != nil {
+				previewTimer.Stop()
 			}
 			err := f.panel.Err()
 			if err == nil {
@@ -358,11 +349,9 @@ func (f *LiveOutput) watch(ctx context.Context, l *danmaku.Listener, h *danmaku.
 			preview = false
 		case <-rotate:
 			cfg := f.panel.Snapshot()
-			if first, rest, ok := strings.Cut(cfg.Text, "\n"); ok {
-				cfg.Text = rest + "\n" + first
-				cfg.TextRoles = cfg.TextRoles[1:] + cfg.TextRoles[:1]
-				report(f.panel.SetConfig(cfg))
-			}
+			cfg.SetPreviewChat(&f.previewChat, time.Now())
+			report(f.panel.SetConfig(cfg))
+			previewTimer.Reset(time.Until(f.previewChat.Next()))
 		case <-tick:
 			if voice != nil {
 				// Manager 保留最后一次失败；不要在之后的浮层或历史错误间反复提示。
@@ -375,7 +364,13 @@ func (f *LiveOutput) watch(ctx context.Context, l *danmaku.Listener, h *danmaku.
 			}
 			snap := l.Snapshot()
 			if snap.Generation != generation {
-				return
+				if !preview {
+					return
+				}
+				// 停止读取旧弹幕代次，独立的示例轮播不随其结束。
+				poll.Stop()
+				tick = nil
+				continue
 			}
 			if snap.RoomID == 0 || snap.RoomID == prev.RoomID && snap.Revision == prev.Revision {
 				continue

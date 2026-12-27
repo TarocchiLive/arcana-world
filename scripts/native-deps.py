@@ -14,27 +14,19 @@ SCRIPTS = Path(__file__).resolve().parent
 MANIFEST = SCRIPTS / "native-deps.json"
 # 这些文件决定依赖包内容；任一变化即视为旧包过期。
 INPUTS = {
-    "qt": {
-        "linux": ["setup-linux-qt.sh", "qt-build-paths.py"],
-        "darwin": ["setup-macos-qt.sh", "qt-build-paths.py"],
-        "windows": ["setup-windows-qt.sh", "qt-build-paths.py"],
-    },
     "tts": {goos: ["build-tts-native.py", "tts-native/sources.json", "tts-native/arcana-webgpu.h"]
             for goos in ("linux", "darwin", "windows")},
 }
-# Qt 安装前缀中的本机构建标记，不随依赖包分发。
-LOCAL_MARKERS = {".complete", ".arcana-owned"}
 # 退出码 3 通知调用脚本改为从源码构建，与其他失败区分。
 EXIT_BUILD_FROM_SOURCE = 3
 USAGE = f"""Usage: native-deps.py COMMAND ...
 
-resolve COMPONENT GOOS GOARCH          Print the pack SHA256; exit {EXIT_BUILD_FROM_SOURCE} to build from source.
 fetch COMPONENT GOOS GOARCH DEST       Download, verify, and extract into DEST; exit {EXIT_BUILD_FROM_SOURCE} to build from source.
 status                                 List manifest packs and whether local build inputs still match.
 pack COMPONENT GOOS GOARCH SOURCE OUT  Archive SOURCE as OUT/COMPONENT-GOOS-GOARCH.tar.xz.
 manifest URL DIR                       Write DIR/native-deps.json for the packs in DIR published under URL.
 
-COMPONENT is qt or tts. NATIVE_DEPS selects auto (default), prebuilt, or source:
+COMPONENT is tts. NATIVE_DEPS selects auto (default), prebuilt, or source:
 auto builds from source when the pack is missing or older than the local build scripts,
 prebuilt makes that an error, and source never downloads packs.
 Downloads are cached in $XDG_CACHE_HOME/arcana-native-deps (default: ~/.cache)."""
@@ -109,7 +101,7 @@ def download(url, spec):
             raise SystemExit(f"SHA256 mismatch: {url}")
         os.replace(part, path)
     except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
-        # 自动模式不静默改为源码构建：Qt 源码构建耗时很长，应由用户决定。
+        # 下载失败时由用户决定是否从源码构建。
         raise SystemExit(f"Download failed: {url}: {error}\n"
                          "Retry later, or set NATIVE_DEPS=source to build locally.") from None
     finally:
@@ -153,14 +145,13 @@ def pack(component, goos, goarch, source, out):
     target = out / f"{component}-{goos}-{goarch}.tar.xz"
     with tarfile.open(target, "w:xz") as archive:
         for path in sorted(source.iterdir()):
-            if path.name not in LOCAL_MARKERS:
-                archive.add(path, arcname=path.name)
+            archive.add(path, arcname=path.name)
     print(target)
 
 
 def manifest(url, directory):
     packs = {}
-    for path in sorted(directory.glob("*.tar.xz")):
+    for path in sorted(directory.glob("tts-*.tar.xz")):
         name = path.name.removesuffix(".tar.xz")
         component, goos, _ = name.split("-")
         packs[name] = {"inputs": inputs(component, goos), "sha256": sha256(path), "size": path.stat().st_size}
@@ -174,16 +165,11 @@ def manifest(url, directory):
 def main():
     command, *args = sys.argv[1:] or ["--help"]
     platform = args[:3]
-    if command in ("resolve", "fetch", "pack") and len(args) >= 3:
+    if command in ("fetch", "pack") and len(args) >= 3:
         component, goos, _ = platform
         if goos not in INPUTS.get(component, {}):
             raise SystemExit(f"Unsupported native dependency: {component} for {goos}")
-    if command == "resolve" and len(args) == 3:
-        resolved = resolve(*platform)
-        if resolved is None:
-            raise SystemExit(EXIT_BUILD_FROM_SOURCE)
-        print(resolved[2]["sha256"])
-    elif command == "fetch" and len(args) == 4:
+    if command == "fetch" and len(args) == 4:
         fetch(*platform, Path(args[3]))
     elif command == "status" and not args:
         status()

@@ -513,7 +513,7 @@ func (m *Model) submitForm() tea.Cmd {
 		return m.quitCommand()
 	}
 	if strings.HasPrefix(kind, "overlay-") {
-		if field := m.editingOverlayField(); field != nil && (field.color != nil || field.qtColor != nil) {
+		if field := m.editingOverlayField(); field != nil && (field.color != nil || field.elegantColor != nil) {
 			value = m.input.Value()
 		}
 		return m.submitOverlay(kind, value)

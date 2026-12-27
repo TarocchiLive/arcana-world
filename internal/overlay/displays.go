@@ -54,7 +54,7 @@ func ListDisplays(ctx context.Context, options Options) (result []Display, resul
 		}
 	} else {
 		requested := options.Executable
-		path, err := canonicalExecutable(options.Executable)
+		path, err := ExplicitExecutablePath(options.Executable)
 		if err != nil {
 			logger.Error("overlay helper resolve failed", "op", "list_displays", "backend", options.Config.Backend, "executable", requested, "err", err)
 			return nil, fmt.Errorf("overlay: resolving helper executable: %w", err)

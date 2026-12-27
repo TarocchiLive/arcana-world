@@ -2,9 +2,9 @@ package tui
 
 import (
 	"slices"
-	"strings"
 
 	"arcana-world/internal/danmaku"
+	"arcana-world/internal/overlay"
 	"arcana-world/internal/presentation"
 )
 
@@ -14,13 +14,12 @@ type overlayChatState struct {
 	disabled      []string
 	text          string
 	roles         string
+	messages      []overlay.ChatMessage
+	speakers      bool
 	cached        bool
 	cachedSummary overlaySummary
 	cachedMode    string
-	cachedChat    string
-	cachedRoles   string
-	content       string
-	contentRoles  string
+	content       overlay.Config
 }
 
 func (m *Model) syncOverlayChatSource() {
@@ -35,46 +34,39 @@ func (m *Model) syncOverlayChatSource() {
 	if len(c.entries) == 0 && len(entries) == 0 {
 		return
 	}
-	if len(entries) > 0 && len(c.entries) == len(entries) && &c.entries[0] == &entries[0] && slices.Equal(c.disabled, m.config.OverlayDisabledEvents) {
+	withSpeakers := m.overlay != nil && m.overlay.options.Config.Backend == overlay.BackendGPUI
+	if len(entries) > 0 && len(c.entries) == len(entries) && &c.entries[0] == &entries[0] && c.speakers == withSpeakers && slices.Equal(c.disabled, m.config.OverlayDisabledEvents) {
 		return
 	}
 	c.entries = entries
 	c.disabled = slices.Clone(m.config.OverlayDisabledEvents)
-	c.text, c.roles = "", ""
+	c.text, c.roles, c.messages = "", "", nil
+	c.cached, c.speakers = false, withSpeakers
 	if len(entries) == 0 {
 		return
 	}
 	var err error
-	c.text, c.roles, err = m.outputTemplates.OverlayLines(entries, c.disabled, nil, len(entries))
+	c.text, c.roles, c.messages, err = m.outputTemplates.OverlayLines(entries, c.disabled, nil, len(entries), withSpeakers)
 	if err != nil {
 		m.warnOutputTemplates(err)
-		// 模板已整体回退，重新生成本批内容。
-		c.entries = nil
-		m.syncOverlayChatSource()
 	}
 }
 
-func (m *Model) overlayContentText() string {
+func (m *Model) overlayContent() overlay.Config {
 	m.syncOverlayChatSource()
 	c := &m.overlayChat
 	summary := m.overlaySummary()
 	mode := m.config.Overlay.Content
-	if c.cached && c.cachedSummary == summary && c.cachedMode == mode && c.cachedChat == c.text && c.cachedRoles == c.roles {
+	if c.cached && c.cachedSummary == summary && c.cachedMode == mode {
 		return c.content
 	}
-	c.cached, c.cachedSummary, c.cachedMode, c.cachedChat = true, summary, mode, c.text
-	c.cachedRoles = c.roles
-	if mode == "danmaku" {
-		c.content = c.text
-		c.contentRoles = c.roles
-		return c.content
+	c.cached, c.cachedSummary, c.cachedMode = true, summary, mode
+	c.content = overlay.Config{}
+	if mode != "danmaku" {
+		c.content.Text, c.content.TextRoles = presentation.OverlayStatus(m.room)
 	}
-	summary.title = presentation.PlainText(summary.title, 200)
-	c.content = overlayText(summary)
-	c.contentRoles = strings.Repeat("n", strings.Count(c.content, "\n")+1)
-	if mode == "combined" && c.text != "" {
-		c.content += "\n\n" + c.text
-		c.contentRoles += "n" + c.roles
+	if mode != "status" {
+		c.content.AppendChat(c.text, c.roles, c.messages)
 	}
 	return c.content
 }

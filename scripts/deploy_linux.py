@@ -1,4 +1,5 @@
 """部署 Linux 主程序和浮层共用的动态库、数据和许可。"""
+import ctypes
 import os
 from pathlib import Path
 import re
@@ -95,13 +96,54 @@ def licenses(root, sources):
         "Libraries remain dynamically replaceable in libexec.\n", encoding="utf-8")
 
 
-def collect(root, binaries, licensed_prefix=None):
+def runtime_library(soname, symbol, path=None):
+    """用动态加载器的实际路径收集 dlopen 依赖；不打包主机显卡驱动。"""
+    class DlInfo(ctypes.Structure):
+        _fields_ = [("filename", ctypes.c_char_p), ("base", ctypes.c_void_p),
+                    ("symbol", ctypes.c_char_p), ("address", ctypes.c_void_p)]
+
+    try:
+        loader = ctypes.CDLL(path or soname)
+        dladdr = ctypes.CDLL(None).dladdr
+        dladdr.argtypes = [ctypes.c_void_p, ctypes.POINTER(DlInfo)]
+        dladdr.restype = ctypes.c_int
+        info = DlInfo()
+        if not dladdr(ctypes.cast(getattr(loader, symbol), ctypes.c_void_p), ctypes.byref(info)):
+            raise SystemExit(f"Cannot resolve {soname} path")
+    except (OSError, AttributeError) as error:
+        raise SystemExit(f"Linux packaging requires {soname}: {error}") from error
+    source = Path(os.fsdecode(info.filename)).resolve()
+    if output("patchelf", "--print-soname", str(source)) != soname:
+        raise SystemExit(f"Expected SONAME {soname} for {source}")
+    return source
+
+
+def collect(root, binary, *, gpui=False):
     for tool in ("ldd", "patchelf", "pkg-config"):
         if shutil.which(tool) is None:
             raise SystemExit(f"Linux portable runtime deployment requires {tool}")
     sources = set()
-    queue = [(binary, binary) for binary in binaries]
-    copied = {binary.name for binary in binaries if binary.parent == root}
+    queue = [(binary, binary)]
+    copied = set()
+
+    def enqueue(source, library):
+        # 同一 SONAME 复用首次解析的副本，与动态加载器的单一库选择保持一致。
+        if library in copied:
+            return
+        dest = root / library
+        shutil.copy2(source, dest)
+        dest.chmod(dest.stat().st_mode | 0o200)
+        copied.add(library)
+        sources.add(source)
+        queue.append((source, dest))
+
+    if gpui:
+        # WGPU 和两个窗口后端按需加载，单独构建浮层也不能依赖语音组件带来的副本。
+        for name, symbol in (("libvulkan.so.1", "vkGetInstanceProcAddr"),
+                             ("libwayland-client.so.0", "wl_display_connect"),
+                             ("libwayland-cursor.so.0", "wl_cursor_theme_load"),
+                             ("libXcursor.so.1", "XcursorLibraryLoadCursor")):
+            enqueue(runtime_library(name, symbol), name)
     seen = set()
     while queue:
         original, binary = queue.pop()
@@ -122,17 +164,7 @@ def collect(root, binaries, licensed_prefix=None):
             library = Path(name).name
             if SYSTEM.match(library):
                 continue
-            source = Path(filename)
-            dest = root / library
-            if library not in copied:
-                shutil.copy2(source, dest)
-                dest.chmod(dest.stat().st_mode | 0o200)
-                copied.add(library)
-                if licensed_prefix is None or not source.resolve().is_relative_to(licensed_prefix.resolve()):
-                    sources.add(source)
-                queue.append((source, dest))
-            # 同一 SONAME 复用首次解析的副本，与动态加载器的单一库选择保持一致。
-        binary.chmod(binary.stat().st_mode | 0o200)
+            enqueue(Path(filename), library)
     # 收集完成后才改写路径，避免 ldd 被半成品运行库影响。
     for binary in seen:
         relative = os.path.relpath(root, binary.parent)
@@ -183,10 +215,10 @@ if __name__ == "__main__":
     if not root.is_dir() or root.is_relative_to(destination) or destination.is_relative_to(root):
         raise SystemExit("Linux staging and destination must be existing, separate directories")
     if sys.argv[3:]:
-        collect(root, [root.parent / "arcana-world"])
+        collect(root, root.parent / "arcana-world", gpui=True)
         publish(root, destination, ".arcana-gui-files.json")
     else:
-        collect(root, [root / "arcana-world-overlay-native"])
+        collect(root, root / "arcana-world-overlay-native")
         # 原生 helper 原本由 go build 直接覆盖；升级旧输出时接管这个明确的构建产物。
         publish(root, destination, ".arcana-native-files.json",
                 build_outputs=(Path("arcana-world-overlay-native"),))

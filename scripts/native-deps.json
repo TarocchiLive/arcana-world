@@ -1,26 +1,6 @@
 {
   "url": "https://github.com/TarocchiLive/arcana-world/releases/download/native-deps-20261203.2/",
   "packs": {
-    "qt-darwin-arm64": {
-      "inputs": "0d3fdf999d8327fc77790f8844fca2018cf80c826423a04596d422122bb33c6f",
-      "sha256": "c1a45d50f4d7e8cccc77531dbdfbff0cddd0c61ee8dff6bad1ff6509e9b4570b",
-      "size": 8155568
-    },
-    "qt-linux-amd64": {
-      "inputs": "869e73ef7b55841e748f300f039f0c2922554f1837c466e2d98a82bf758558e8",
-      "sha256": "eed7d732f854c365661df5082e44a7007926b3c358fc054abb12d19b38d31934",
-      "size": 8534372
-    },
-    "qt-linux-arm64": {
-      "inputs": "869e73ef7b55841e748f300f039f0c2922554f1837c466e2d98a82bf758558e8",
-      "sha256": "9f9adde9af37e2d83608e163f3dbc24738552b57813d0043ff577518fee7392b",
-      "size": 8091156
-    },
-    "qt-windows-amd64": {
-      "inputs": "636c1490436b0abe7aa1792816def3f4c8c6cb357df9f9eb4f516b812dc0904b",
-      "sha256": "bbace01c36b98c0fc8fca3b783d561377dd45bab2e92fa352c1d664afd9d2535",
-      "size": 10271256
-    },
     "tts-darwin-arm64": {
       "inputs": "2974aefa5d3ef27e5e94a1dab68bfacdfdf6ed728b44a3ad366f4592e98ac6e9",
       "sha256": "5b75757595f3ac1ab5f725adfdd0e645a980eee48cffcc01331154fa3b07579c",

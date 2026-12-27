@@ -144,7 +144,7 @@ func TestManagerCancellationBeforeNativeReady(t *testing.T) {
 
 func TestManagerRejectsWrongBackendBeforeRendering(t *testing.T) {
 	options := helperOptions(t, "stop")
-	options.Config.Backend = BackendQt
+	options.Config.Backend = BackendGPUI
 	marker := filepath.Join(t.TempDir(), "host-entered")
 	t.Setenv("ARCANA_OVERLAY_TEST_MARKER", marker)
 	manager, err := Start(context.Background(), options)
@@ -169,7 +169,7 @@ func TestManagerBackendIsImmutable(t *testing.T) {
 	}
 	defer manager.Close()
 	next := manager.Snapshot()
-	next.Backend = BackendQt
+	next.Backend = BackendGPUI
 	if err := manager.SetConfig(next); err == nil {
 		t.Fatal("accepted a backend change on a running host")
 	}

@@ -20,7 +20,7 @@ for line in sys.stdin.buffer:
 # 多个 crate 会为同一系统接口附带同名 DLL 导入成员。只强制装入代码，
 # 使 inventory 的构造器不被丢弃，再从原归档按需解析导入符号。
 archive = Path(sys.argv[1])
-code = archive.with_name("libarcana_code.a")
+code = archive.with_suffix(".code.a")
 members = subprocess.check_output(["llvm-ar", "t", archive], text=True).splitlines()
 imports = sorted({name for name in members if name.lower().endswith(".dll")})
 if imports:

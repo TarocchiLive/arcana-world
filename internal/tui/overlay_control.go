@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"arcana-world/internal/i18n"
@@ -13,21 +12,20 @@ import (
 )
 
 type overlayRuntime struct {
-	ctx          context.Context
-	cancel       context.CancelFunc
-	options      overlay.Options
-	manager      *overlay.Manager
-	state        string
-	lastError    error
-	last         overlay.Config
-	published    bool
-	preview      bool
-	previewText  string
-	previewRoles string
-	previewNext  time.Time
-	started      chan struct{}
-	startDone    chan struct{}
-	created      *overlay.Manager
+	ctx         context.Context
+	cancel      context.CancelFunc
+	options     overlay.Options
+	manager     *overlay.Manager
+	state       string
+	lastError   error
+	last        overlay.Config
+	published   bool
+	preview     bool
+	previewRun  uint64
+	previewChat overlay.ChatPreview
+	started     chan struct{}
+	startDone   chan struct{}
+	created     *overlay.Manager
 }
 type overlaySummary struct {
 	title      string
@@ -42,6 +40,10 @@ type overlayStartedMsg struct {
 type overlayStoppedMsg struct {
 	owner *overlayRuntime
 	err   error
+}
+type overlayPreviewTick struct {
+	owner *overlayRuntime
+	run   uint64
 }
 
 // ConfigureOverlay 在 Init 前配置原生子进程；开关仅影响本次会话。
@@ -64,16 +66,6 @@ func (m *Model) overlaySummary() overlaySummary {
 	}
 	return overlaySummary{title: m.room.Title, room: true, live: m.room.Live}
 }
-func overlayText(summary overlaySummary) string {
-	if !summary.room {
-		return "Arcana World"
-	}
-	state := "未开播"
-	if summary.live {
-		state = "直播中"
-	}
-	return "Arcana World\n" + clean(summary.title) + "\n" + state
-}
 func (m *Model) startOverlay() tea.Cmd {
 	if !m.overlayEnabled || m.overlay == nil || (m.overlay.state != "off" && m.overlay.state != "failed") {
 		return nil
@@ -82,8 +74,7 @@ func (m *Model) startOverlay() tea.Cmd {
 	owner := &overlayRuntime{ctx: ctx, cancel: cancel, options: m.overlay.options, state: "starting", started: make(chan struct{}), startDone: make(chan struct{})}
 	m.overlay = owner
 	options := owner.options
-	options.Config.Text = m.overlayContentText()
-	options.Config.TextRoles = m.overlayChat.contentRoles
+	options.Config.CopyChatContent(m.overlayContent())
 	options.Config = m.previewOverlayAppearance(options.Config)
 	logger.Debug("overlay start requested", "op", "overlay start")
 	return func() tea.Msg {
@@ -179,21 +170,20 @@ func (m *Model) handleOverlayStopped(msg overlayStoppedMsg) tea.Cmd {
 }
 func (m *Model) publishOverlay() {
 	owner := m.overlay
-	if owner != nil && (m.page != overlayPage || !m.overlayEnabled) {
+	if owner != nil && owner.preview && (m.page != overlayPage || !m.overlayEnabled) {
 		owner.preview = false
+		owner.previewChat = overlay.ChatPreview{}
 	}
 	if owner == nil || owner.manager == nil || owner.state != "running" {
 		return
 	}
-	cfg := owner.options.Config
+	cfg := m.previewOverlayAppearance(owner.options.Config)
 	if owner.preview {
 		// 示例只覆盖展示快照，不进入弹幕源、历史或语音播报路径。
-		cfg.Text, cfg.TextRoles = owner.previewContent(time.Now())
+		cfg.SetPreviewChat(&owner.previewChat, time.Now())
 	} else {
-		cfg.Text = m.overlayContentText()
-		cfg.TextRoles = m.overlayChat.contentRoles
+		cfg.CopyChatContent(m.overlayContent())
 	}
-	cfg = m.previewOverlayAppearance(cfg)
 	if owner.published && owner.last == cfg {
 		return
 	}
@@ -205,23 +195,23 @@ func (m *Model) publishOverlay() {
 	}
 }
 
-func (owner *overlayRuntime) previewContent(now time.Time) (string, string) {
-	const interval = 1500 * time.Millisecond
-	if owner.previewText == "" {
-		owner.previewText = i18n.T(i18n.TUIOverlayPreviewText)
-		owner.previewRoles = "ncagsnncnn"
-		owner.previewNext = now.Add(interval)
-	} else if !now.Before(owner.previewNext) {
-		// 复用业务轮询，每次把最旧示例移到末尾，触发与新弹幕相同的滚动动效。
-		first, rest, ok := strings.Cut(owner.previewText, "\n")
-		if ok {
-			owner.previewText = rest + "\n" + first
-			owner.previewRoles = owner.previewRoles[1:] + owner.previewRoles[:1]
-		}
-		owner.previewNext = now.Add(interval)
-	}
-	return owner.previewText, owner.previewRoles
+func (owner *overlayRuntime) previewTick() tea.Cmd {
+	msg := overlayPreviewTick{owner: owner, run: owner.previewRun}
+	return tea.Tick(time.Until(owner.previewChat.Next()), func(time.Time) tea.Msg { return msg })
 }
+
+func (m *Model) handleOverlayPreviewTick(msg overlayPreviewTick) tea.Cmd {
+	owner := m.overlay
+	if owner == nil || owner != msg.owner || !owner.preview || owner.previewRun != msg.run {
+		return nil
+	}
+	m.publishOverlay()
+	if !owner.preview {
+		return nil
+	}
+	return owner.previewTick()
+}
+
 func (m *Model) closeOverlay() error {
 	owner := m.overlay
 	if owner == nil || owner.cancel == nil {

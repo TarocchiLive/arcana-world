@@ -94,7 +94,8 @@ func OverlayRole(e danmaku.Event) byte {
 
 type eventData struct {
 	*danmaku.Event
-	english bool
+	english       bool
+	overlayOutput *boundedOutput
 }
 
 func (d eventData) Time() time.Time { return d.Event.Time.Local() }
@@ -133,7 +134,12 @@ func (d eventData) Text() string {
 	if d.Deleted {
 		return localized(d.english, "内容已删除", "Content deleted")
 	}
-	return fallback(clean(d.Event.Text, 1600), localized(d.english, "未提供内容", "No content provided"))
+	text := clean(d.Event.Text, 1600)
+	if text == "" && d.overlayOutput != nil {
+		// 空正文的本地化占位文字不能被当作平台表情。
+		d.overlayOutput.emptyBody = true
+	}
+	return fallback(text, localized(d.english, "未提供内容", "No content provided"))
 }
 func (d eventData) Gift() string {
 	name := localized(d.english, "礼物", "gift")
