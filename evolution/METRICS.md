@@ -51,3 +51,5 @@ R08：`make check-gui`、`make gui`、GUI 范围的 Rust fmt/clippy 和帮助页
 R09：`go test -race -count=1 ./internal/{tui,app,danmaku,tts,overlay}`、`make check-gui`、`make gui` 通过。合成输入为 65 条中 2 条可播，修复前三条消费路径均只收到第 65 条，修复后均收到第 1、65 条。63/64/65/129/158 条及阻塞队列共 18 组通过；实测阻塞时 130 条有 5 条排队、125 条记为队满跳过。撤回、空洞、迟到结果、续读失败恢复、清队列、静止修订追赶通过。PTY 核对队列计数和缺少组件错误；离线记录合成与播放输入，未调用云服务。独立评审通过。
 
 R10：`go test -race -count=1 ./internal/{store,app,tui,bili,obs,i18n}`、`make proto`、`make check-gui`、`make gui`、`make check-rust`、排障单页渲染通过。两尺寸终端 14 组异常未改写配置及已有凭据，另测退出失败明确报告、10 组账号恢复与切换；Xvfb 桌面/竖屏验证缺失、损坏、重试按钮及验证成功但房间失败，已验证身份可发弹幕。两份独立评审通过。
+
+R11：`go test -race -count=1 ./internal/{store,app,tui,i18n}`、`make check-gui`、`make gui`、数据指南渲染通过。首次读账号失败时，auto 明文记录由 0 到 1，重复访问仍只有 1；两次成功写入时显式 file/memory 保留启动及两次保存提醒。PTY 验证广播、OBS、语音异常与未访问后端不创建文件，Xvfb 中英文操作记录保留原错误。复审通过。

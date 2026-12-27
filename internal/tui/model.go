@@ -73,6 +73,7 @@ type choice struct{ label, value string }
 type Model struct {
 	ctx                      context.Context
 	store                    *store.Store
+	storageReminder          i18n.Key
 	appDir                   string
 	client                   *bili.Client
 	config                   config.Config
@@ -202,6 +203,13 @@ func New(ctx context.Context, s *store.Store, disk *journal.Log) (*Model, error)
 	m.darkBackground = true
 	m.session = app.New(s, m.obsClient, c)
 	m.openChat()
+	// 显式后端沿用启动及保存后的提醒；自动后端在首次选定时另行告知。
+	switch s.CredentialStorage() {
+	case store.StorageFile:
+		m.storageReminder = i18n.StoreFileStorageFallback
+	case store.StorageMemory:
+		m.storageReminder = i18n.StoreMemoryStorage
+	}
 	m.logCredentialStorage()
 	m.syncOutputTemplates()
 	m.syncWorkspace()
@@ -229,24 +237,42 @@ func (m *Model) Init() tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
+func (m *Model) reportAutomaticStorage() {
+	if !m.store.TakeFileStorageNotice() {
+		return
+	}
+	message := i18n.T(i18n.StoreFileStorageFallback)
+	m.appendLog(message)
+	m.frame = renderFrame{}
+	// 保留操作结果在前；持久通知和正在选择的文字不被后台提示替换。
+	if m.notificationVisible() {
+		if m.notification.persistent || m.selectingNotice() {
+			return
+		}
+		message = m.notification.text + "\n" + message
+	}
+	m.warnStatus(message)
+}
+
 func (m *Model) logCredentialStorage() {
-	switch m.store.CredentialStorage() {
-	case store.StorageFile:
-		m.warn(i18n.T(i18n.StoreFileStorageFallback))
-	case store.StorageMemory:
-		m.warn(i18n.T(i18n.StoreMemoryStorage))
+	if m.storageReminder != "" {
+		m.warn(i18n.T(m.storageReminder))
 	}
 }
 
 // log 与 warn 仅面向界面（状态行与操作记录面板）；调试日志由 logger 单独记录。
 func (m *Model) log(s string) { m.logStatus(s, false) }
 
-func (m *Model) logStatus(s string, warning bool) {
-	s = m.safe(s)
+func (m *Model) appendLog(s string) {
 	m.logs = append(m.logs, time.Now().Format("15:04:05")+"  "+s)
 	if len(m.logs) > logEntryLimit {
 		m.logs = append([]string(nil), m.logs[len(m.logs)-logEntryLimit:]...)
 	}
+}
+
+func (m *Model) logStatus(s string, warning bool) {
+	s = m.safe(s)
+	m.appendLog(s)
 	m.status, m.statusWarning = s, warning
 	m.resetNotification()
 }
@@ -291,6 +317,7 @@ func (m *Model) safe(s string) string {
 
 // 业务轮询始终运行；仅可见状态变化时才使整页缓存失效。
 func (m *Model) updatePolling() tea.Cmd {
+	m.reportAutomaticStorage()
 	cmds := []tea.Cmd{m.updateChat(), m.updateTTS(), m.updateAudience()}
 	m.publishOverlay()
 	if m.frame.base != "" && m.frame.poll == m.pollViewState() {
@@ -485,6 +512,7 @@ func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 	case obsEventMsg:
 		return m, m.handleOBSEvent(msg)
 	case obsResultMsg:
+		defer m.reportAutomaticStorage()
 		return m, m.handleOBSResult(msg)
 	case tea.WindowSizeMsg:
 		if m.page == chatPage && m.mode == "" && m.chat != nil && m.view.AtBottom() {
@@ -494,6 +522,7 @@ func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 		m.syncWorkspace()
 		m.inlineImage.invalidatePlacement()
 	case taskMessage:
+		defer m.reportAutomaticStorage()
 		if msg.taskID() != m.operation {
 			return m, nil
 		}

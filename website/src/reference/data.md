@@ -32,7 +32,7 @@ B 站登录信息、OBS 密码和 API Key 不写入 `config.json`，默认保存
 ::: details 更改保存方式
 启动时通过 `--credential-backend` 指定：
 
-- `auto`（默认）：即上述行为。
+- `auto`（默认）：已有 `credentials/secrets.json` 时沿用文件，否则优先使用系统密码库。自动选中文件时，终端「日志」或原生窗口「操作记录」会提示明文保存。
 - `system`：仅使用系统密码库，不可用时报错。
 - `file`：保存到 `credentials/secrets.json`，明文。
 - `memory`：仅保存在内存中，退出后丢失，下次启动需重新登录。

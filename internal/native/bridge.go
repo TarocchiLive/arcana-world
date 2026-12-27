@@ -164,6 +164,11 @@ func (b *backend) serve(ctx context.Context, host *C.ArcanaHost) error {
 			defer close(completed)
 			defer finish()
 			reply := b.handle(op, r)
+			// 存储方式单独记录，避免覆盖命令的成功结果或失败原因。
+			if b.store.TakeFileStorageNotice() && !emit(&wire.Reply{Notice: i18n.T(i18n.StoreFileStorageFallback)}) {
+				C.arcana_close(host)
+				return
+			}
 			if !emit(reply) {
 				C.arcana_close(host)
 				return
