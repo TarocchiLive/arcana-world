@@ -299,14 +299,23 @@ impl Viewers {
                 )
             }));
         }
-        let max_height = (window.viewport_size().height * 0.58).min(px(560.));
+        let size = window.viewport_size();
+        // 名单在弹窗内独立滚动，为标题、刷新和关闭操作留出高度。
+        let max_height = (size.height * 0.58)
+            .min(px(560.))
+            .min((size.height - px(208.)).max(px(64.)));
         if members {
             let Some(list) = &self.list else {
                 unreachable!()
             };
+            let stacked = size.width < px(800.) || size.height < crate::chat::SHORT_HEIGHT;
             let rows = column()
                 .gap_0()
-                .max_h(max_height - px(40.))
+                .max_h(if stacked {
+                    max_height
+                } else {
+                    max_height - px(40.)
+                })
                 .children(list.entries.iter().enumerate().map(|(index, viewer)| {
                     let name = if viewer.name.is_empty() {
                         crate::tr("神秘用户", "Mystery user")
@@ -318,6 +327,9 @@ impl Viewers {
                     } else {
                         viewer.uid.to_string()
                     };
+                    if stacked {
+                        return member_summary(viewer, name, &uid, cx).id(("viewer-row", index));
+                    }
                     member_row(
                         [
                             &viewer.rank.to_string(),
@@ -340,18 +352,20 @@ impl Viewers {
                     .border_color(cx.theme().border)
                     .rounded(px(8.))
                     .overflow_hidden()
-                    .child(member_row(
-                        [
-                            crate::tr("排名", "Rank"),
-                            crate::tr("观众", "Audience"),
-                            crate::tr("大航海", "Fleet"),
-                            crate::tr("贡献", "Contribution"),
-                            "UID",
-                            crate::tr("粉丝牌", "Medal"),
-                        ],
-                        true,
-                        cx,
-                    ))
+                    .when(!stacked, |el| {
+                        el.child(member_row(
+                            [
+                                crate::tr("排名", "Rank"),
+                                crate::tr("观众", "Audience"),
+                                crate::tr("大航海", "Fleet"),
+                                crate::tr("贡献", "Contribution"),
+                                "UID",
+                                crate::tr("粉丝牌", "Medal"),
+                            ],
+                            true,
+                            cx,
+                        ))
+                    })
                     .child(rows),
             );
         } else {
@@ -388,6 +402,35 @@ impl Viewers {
         }
         body
     }
+}
+
+fn member_summary(viewer: &Viewer, name: &str, uid: &str, cx: &App) -> Div {
+    let mut detail = String::new();
+    for (label, value) in [
+        (crate::tr("大航海", "Fleet"), &viewer.role),
+        (crate::tr("贡献", "Contribution"), &viewer.score),
+        (crate::tr("粉丝牌", "Medal"), &viewer.medal),
+    ] {
+        if value.is_empty() {
+            continue;
+        }
+        if !detail.is_empty() {
+            detail.push_str(" · ");
+        }
+        detail.push_str(label);
+        detail.push_str(": ");
+        detail.push_str(value);
+    }
+    column()
+        .flex_none()
+        .w_full()
+        .gap_0()
+        .px_2()
+        .py_1()
+        .border_b_1()
+        .border_color(cx.theme().border)
+        .child(selectable(format!("#{}  {name} · UID {uid}", viewer.rank)))
+        .when(!detail.is_empty(), |el| el.child(muted(detail)))
 }
 
 fn member_row(cells: [&str; 6], header: bool, cx: &App) -> Div {
@@ -452,6 +495,10 @@ impl Render for Viewers {
         };
         column()
             .w_full()
+            .when(
+                window.viewport_size().height < crate::chat::SHORT_HEIGHT,
+                |el| el.gap_2(),
+            )
             .child(heading(self.title()))
             .child(body)
             .when(

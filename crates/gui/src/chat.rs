@@ -9,12 +9,16 @@ use gpui_kit::{
         ActiveTheme, Disableable, WindowExt,
         button::{Button, ButtonVariants},
         input::{InputEvent, Textarea, TextareaState},
+        menu::{DropdownMenu, PopupMenuItem},
         scroll::ScrollableElement,
     },
     prelude::*,
     *,
 };
 use viewers::ViewerDialog;
+
+pub(super) const SHORT_HEIGHT: Pixels = px(480.);
+pub(super) const MINIMAL_HEIGHT: Pixels = px(360.);
 
 pub(super) struct Chat {
     pub(super) connected: bool,
@@ -29,13 +33,35 @@ pub(super) struct Chat {
 }
 
 impl Chat {
+    fn composer_rows(height: Pixels) -> usize {
+        if height < MINIMAL_HEIGHT {
+            1
+        } else if height < SHORT_HEIGHT {
+            2
+        } else {
+            5
+        }
+    }
+
     pub(super) fn new(window: &mut Window, cx: &mut Context<Shell>) -> Self {
+        let mut rows = Self::composer_rows(window.viewport_size().height);
         let draft = cx.new(|cx| {
             TextareaState::new(window, cx)
-                .auto_grow(1, 5)
+                .auto_grow(1, rows)
                 .submit_on_enter(true)
                 .placeholder(crate::tr("请先载入直播间", "Load your room first"))
         });
+        // 矮窗口限制输入框展开高度，换行后仍为消息列表保留空间。
+        cx.observe_window_bounds(window, move |shell, window, cx| {
+            let next = Self::composer_rows(window.viewport_size().height);
+            if next != rows {
+                rows = next;
+                shell.chat.draft.update(cx, |draft, cx| {
+                    draft.set_auto_grow(1, rows, cx);
+                });
+            }
+        })
+        .detach();
         // 输入法组词期间只有状态通知，没有 Change；回执不能覆盖尚未上屏的输入。
         let mut marked_len = None;
         cx.observe(&draft, move |shell, draft, cx| {
@@ -224,7 +250,7 @@ impl Shell {
         }
     }
 
-    fn chat_composer(&self, window: &Window, cx: &Context<Self>) -> Div {
+    fn chat_composer(&self, short: bool, window: &Window, cx: &Context<Self>) -> Div {
         let focused = self.chat.draft.focus_handle(cx).is_focused(window);
         // set_value 不触发 Change，计数与按钮直接读取当前正文。
         let input = self.chat.draft.read(cx);
@@ -232,13 +258,13 @@ impl Shell {
         let theme = cx.theme();
         div()
             .flex_none()
-            .p_3()
+            .p(px(if short { 5. } else { 12. }))
             .border_t_1()
             .border_color(theme.border)
             .child(
                 row()
                     .gap_2()
-                    .p(px(6.))
+                    .p(px(if short { 3. } else { 6. }))
                     .pl_1()
                     .rounded(px(10.))
                     .border_1()
@@ -272,7 +298,7 @@ impl Shell {
             )
     }
 
-    fn chat_header(&self, cx: &Context<Self>) -> Div {
+    fn chat_header(&self, short: bool, cx: &Context<Self>) -> Div {
         let room: SharedString = match &self.room {
             Some(room) => {
                 let title = if room.title.is_empty() {
@@ -291,8 +317,8 @@ impl Shell {
         let paused = self.chat.feed.paused();
         row()
             .flex_none()
-            .p_3()
-            .pl(px(18.))
+            .p(px(if short { 4. } else { 12. }))
+            .pl(px(if short { 10. } else { 18. }))
             .border_b_1()
             .border_color(cx.theme().border)
             .child(
@@ -300,13 +326,39 @@ impl Shell {
                     .flex_1()
                     .min_w_0()
                     .gap_0()
-                    .child(heading(if paused {
-                        crate::tr("弹幕显示已暂停", "Chat updates paused")
-                    } else {
-                        crate::tr("实时弹幕", "Live chat")
-                    }))
+                    .when(!short, |el| {
+                        el.child(heading(if paused {
+                            crate::tr("弹幕显示已暂停", "Chat updates paused")
+                        } else {
+                            crate::tr("实时弹幕", "Live chat")
+                        }))
+                    })
                     .child(muted(room).truncate()),
             )
+            .when(short, |el| {
+                let shell = cx.weak_entity();
+                el.child(
+                    button("chat-tools", crate::tr("观众管理", "Viewers"))
+                        .compact()
+                        .disabled(self.chat_tools_disabled())
+                        .dropdown_menu(move |menu, _, cx| {
+                            let Some(shell) = shell.upgrade() else {
+                                return menu;
+                            };
+                            let tools = shell.read(cx).chat_tools();
+                            tools.into_iter().fold(menu, |menu, (group, label)| {
+                                let shell = shell.clone();
+                                menu.item(PopupMenuItem::new(label).on_click(
+                                    move |_, window, cx| {
+                                        shell.update(cx, |shell, cx| {
+                                            shell.open_viewers(group, window, cx);
+                                        });
+                                    },
+                                ))
+                            })
+                        }),
+                )
+            })
             .child(
                 button(
                     "chat-pause",
@@ -329,16 +381,17 @@ impl Shell {
             )
     }
 
-    fn chat_side(&self, width: Pixels, cx: &Context<Self>) -> AnyElement {
-        let compact = width <= px(900.);
-        let disabled =
-            self.room.is_none() || self.identity.active_uid.is_empty() || self.show_busy();
+    fn chat_tools_disabled(&self) -> bool {
+        self.room.is_none() || self.identity.active_uid.is_empty() || self.show_busy()
+    }
+
+    fn chat_tools(&self) -> [(ViewerGroup, SharedString); 5] {
         let audience = if self.chat.audience.is_empty() {
             crate::tr("观众 —", "Viewers —").into()
         } else {
             self.chat.audience.clone()
         };
-        let tools = [
+        [
             (ViewerGroup::Audience, audience),
             (ViewerGroup::Fleet, crate::tr("大航海", "Fleet").into()),
             (ViewerGroup::Admins, crate::tr("房管", "Moderators").into()),
@@ -347,7 +400,13 @@ impl Shell {
                 ViewerGroup::Mutes,
                 crate::tr("禁言名单", "Muted users").into(),
             ),
-        ];
+        ]
+    }
+
+    fn chat_side(&self, width: Pixels, cx: &Context<Self>) -> AnyElement {
+        let compact = width <= px(900.);
+        let disabled = self.chat_tools_disabled();
+        let tools = self.chat_tools();
         let buttons = column()
             .gap_1()
             .flex_none()
@@ -400,7 +459,12 @@ impl Shell {
         }
     }
 
-    pub(super) fn chat(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn chat(
+        &self,
+        short: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let width = window.viewport_size().width;
         let panel = column()
             .flex_1()
@@ -414,19 +478,23 @@ impl Shell {
                     .border_color(cx.theme().border)
             })
             .bg(cx.theme().background)
-            .child(self.chat_header(cx))
+            .child(self.chat_header(short, cx))
             .child(self.chat_messages(cx))
-            .child(self.chat_composer(window, cx));
-        let side = self.chat_side(width, cx);
-        let layout = if width <= px(900.) {
-            column().gap_0().child(side).child(panel)
+            .child(self.chat_composer(short, window, cx));
+        let layout = if short {
+            panel
+        } else if width <= px(900.) {
+            column()
+                .gap_0()
+                .child(self.chat_side(width, cx))
+                .child(panel)
         } else {
             div()
                 .flex()
                 .flex_row()
                 .gap(px(18.))
                 .child(panel)
-                .child(side)
+                .child(self.chat_side(width, cx))
         };
         layout
             .size_full()

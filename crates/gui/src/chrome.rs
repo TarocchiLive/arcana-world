@@ -504,7 +504,13 @@ impl Shell {
             )
     }
 
-    fn session_bar(&self, compact: bool, narrow: bool, cx: &Context<Self>) -> Div {
+    fn session_bar(
+        &self,
+        compact: bool,
+        narrow: bool,
+        short_chat: bool,
+        cx: &Context<Self>,
+    ) -> Div {
         let live = self.room.as_ref().is_some_and(|r| r.live);
         let connected = self.obs.connected;
         let busy = self.show_busy();
@@ -567,6 +573,7 @@ impl Shell {
             .px(px(if compact { 12. } else { 22. }))
             .gap(px(10.))
             .when(compact, |bar| bar.flex_wrap().py_2().gap_y_1())
+            .when(short_chat, |bar| bar.min_h_0().py_1())
             .bg(cx.theme().background)
             .border_b_1()
             .border_color(cx.theme().border)
@@ -643,7 +650,7 @@ impl Shell {
                             })),
                     ),
             )
-            .when(compact, |bar| {
+            .when(compact && (!short_chat || busy), |bar| {
                 bar.child(
                     row()
                         .w_full()
@@ -665,12 +672,14 @@ impl Shell {
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let compact = window.viewport_size().width <= px(900.);
+        let size = window.viewport_size();
+        let compact = size.width <= px(900.);
         let chat = self.page == Page::Chat;
+        let short_chat = chat && size.height < crate::chat::SHORT_HEIGHT;
         let fixed = matches!(self.page, Page::Chat | Page::Activity);
         let page = match self.page {
             Page::Studio => self.studio(window, cx),
-            Page::Chat => self.chat(window, cx),
+            Page::Chat => self.chat(short_chat, window, cx),
             Page::Overlay | Page::Voice => self.outputs(window, cx),
             Page::Activity => self.activity_view(cx).into_any_element(),
             Page::Accounts => self.accounts(window, cx),
@@ -695,7 +704,7 @@ impl Render for Shell {
             .min_h_0()
             .w_full()
             .h_full()
-            .child(self.session_bar(compact, window.viewport_size().width <= px(620.), cx))
+            .child(self.session_bar(compact, size.width <= px(620.), short_chat, cx))
             .child(
                 div()
                     .id("page-scroll")
@@ -725,7 +734,11 @@ impl Render for Shell {
             .text_size(px(14.5))
             .line_height(px(21.75))
             .when_else(compact, |el| el.flex_col(), |el| el.flex_row())
-            .child(self.sidebar(compact, cx))
+            // 极矮的紧凑窗口保留底部导航和直播控制，省出一行给聊天。
+            .when(
+                !compact || !chat || size.height >= crate::chat::MINIMAL_HEIGHT,
+                |el| el.child(self.sidebar(compact, cx)),
+            )
             .child(workspace)
             .when(compact, |el| el.child(self.navigation(true, cx)))
             .when(!self.chrome.notices.is_empty(), |el| {

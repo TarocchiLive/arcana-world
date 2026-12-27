@@ -45,3 +45,5 @@ R05：`go test -race -count=1 ./internal/{tui,i18n}` 和升级指南单页渲染
 R06：相关包 `go test -race -count=1 ./internal/{app,tui,overlay,presentation,danmaku,store}` 通过（presentation 无独立测试），`make check-gui`、`make gui` 和屏蔽词指南单页渲染通过。两种后端协议 × 三种模式 × 11 次状态检查，66/66；两种尺寸 PTY 改词 12/12。合并消息与资料行号、预览子进程异常恢复通过。Xvfb 实拍精美浮层命中隐藏、删除恢复；未实拍 Wayland 原生浮层。独立复审通过。
 
 R07：`cargo fmt --check -p arcana-gui`、`cargo clippy --locked -p arcana-gui --all-targets -- -D warnings`、`make check-gui`、`make gui`、`go test -race -count=1 ./internal/bili`、弹幕文档渲染通过。Xvfb 原生界面 + 进程内协议本地回执 16 组通过：成功、失败重试、取消、改稿、跨页、换账号换房、重复提交、40/41 字符及空白；另注入 GPUI 组合输入，预编辑禁发，提交中文后可发。独立复审通过。
+
+R08：`make check-gui`、`make gui`、GUI 范围的 Rust fmt/clippy 和帮助页渲染通过。Xvfb 实测 800×560 高缩放从看不到输入到能滚动 8 条样例、暂停恢复、打开名单、发送多行文字并切页。1280×720 中文、1320×850、900×1220 竖屏、2400×1520 横屏、动态调整大小、拒绝重试、未登录禁发和开播分区校验均通过。独立复审通过。

@@ -294,7 +294,7 @@ Delay settings first load the platform's current value, then accept a nonnegativ
 
 点击说话人名字可查看用户资料。右键消息或点击消息右侧的「操作」，可复制正文、复制 UID、查看用户资料、打开主页、禁言、拉黑或设为房管。键盘可在消息上按 Shift+F10 打开菜单，Esc 关闭。神秘用户与没有有效身份的系统消息不提供用户管理操作。
 
-点击观众人数可打开观众列表。「观众」和「大航海」各显示前 20 名，支持刷新。「房管」「黑名单」「禁言名单」可查看已有名单、搜索用户名或 UID，并添加或解除相应状态。名单、用户资料和管理表单在浮窗中打开。禁言支持正整数小时或永久；管理写入均需确认。拉黑会解除与该用户的关系，并限制发言、投喂等互动。
+点击观众人数可打开观众列表。窗口较矮时，点「观众管理」选择名单。「观众」和「大航海」各显示前 20 名，支持刷新。「房管」「黑名单」「禁言名单」可查看已有名单、搜索用户名或 UID，并添加或解除相应状态。名单、用户资料和管理表单在浮窗中打开。禁言支持正整数小时或永久；管理写入均需确认。拉黑会解除与该用户的关系，并限制发言、投喂等互动。
 
 提交前点「取消」或按 Esc，会返回用户资料、名单或时长选择。表单点「返回」不保留未提交的搜索或时长输入；在非确认浮窗点「关闭」或按 Esc 退出管理。
 
@@ -304,7 +304,7 @@ Pause updates to hold the displayed messages while receiving continues in the ba
 
 Click a sender's name to view their profile. Right-click a message or choose Actions beside it to copy its text or UID, view the sender, open their homepage, mute, block, or appoint them as a moderator. With a message focused, Shift+F10 opens the menu and Esc closes it. Mystery users and system messages without a valid identity have no user-management actions.
 
-Click the audience count to open the viewer list. Audience and Fleet each show the top 20 members and support refresh. Moderators, Blacklist, and Muted users let you view existing lists, search by name or UID, and add or remove entries. Lists, profiles, and management forms open in dialogs. Mutes accept positive whole hours or a permanent duration. Changes require confirmation. Blocking removes the relationship with that user and restricts messaging, gifts, and other interactions.
+Click the audience count to open the viewer list. In a short window, choose a list from Viewers. Audience and Fleet each show the top 20 members and support refresh. Moderators, Blacklist, and Muted users let you view existing lists, search by name or UID, and add or remove entries. Lists, profiles, and management forms open in dialogs. Mutes accept positive whole hours or a permanent duration. Changes require confirmation. Blocking removes the relationship with that user and restricts messaging, gifts, and other interactions.
 
 Confirmation dialogs show only Cancel and the named action. Before submitting, Cancel or Esc returns to the user profile, list, or duration selection. Back discards unsubmitted search and duration input. Outside confirmation, Close or Esc exits management and returns focus to the action entry point.
 
