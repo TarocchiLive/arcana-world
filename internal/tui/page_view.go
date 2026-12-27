@@ -116,9 +116,10 @@ func (m *Model) pageContent(width int) string {
 		if m.page != helpPage {
 			rows = append(rows, m.theme.sectionTitle(i18n.T(i18n.LumenActions), width))
 		}
-		cursor := min(m.cursors[m.page], len(items)-1)
+		// 删除账号会缩短菜单，键盘操作与可见选中项使用同一索引。
+		m.cursors[m.page] = min(m.cursors[m.page], len(items)-1)
 		for i, item := range items {
-			rows = append(rows, m.theme.listRow(clean(item.label), width, i == cursor))
+			rows = append(rows, m.theme.listRow(clean(item.label), width, i == m.cursors[m.page]))
 		}
 		b.WriteString(lipgloss.NewStyle().PaddingTop(1).Render(lipgloss.JoinVertical(lipgloss.Left, rows...)) + "\n")
 	}

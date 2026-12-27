@@ -378,14 +378,14 @@ func (m *Model) View() tea.View {
 		}
 	}
 	cursor := m.contentCursor()
-	if cursor != nil && !m.mouseScrolling {
+	if cursor != nil && !m.manualScroll {
 		if cursor.Y < m.view.YOffset() {
 			m.view.SetYOffset(cursor.Y)
 		} else if cursor.Y >= m.view.YOffset()+m.view.Height() {
 			m.view.SetYOffset(cursor.Y - m.view.Height() + 1)
 		}
 	}
-	if !m.mouseScrolling && (m.mode == "pick" || m.floatingModal() || (m.mode == "" && len(m.menu()) > 0 && m.page != chatPage)) {
+	if !m.manualScroll && (m.mode == "pick" || m.floatingModal() || (m.mode == "" && len(m.menu()) > 0 && m.page != chatPage)) {
 		for row, line := range strings.Split(content, "\n") {
 			if !strings.HasPrefix(ansi.Strip(line), " › ") {
 				continue

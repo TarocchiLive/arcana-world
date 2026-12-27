@@ -83,7 +83,7 @@ type Model struct {
 	zoom                     bool
 	blurred                  bool
 	mouseTargets             []mouseTarget
-	mouseScrolling           bool
+	manualScroll             bool
 	mouseX, mouseY           int
 	mouseKnown               bool
 	pointerShape             string
@@ -315,8 +315,13 @@ func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 		m.frame.reuse = m.frame.base != ""
 		return m, nil
 	}
+	refocusAction := false
 	switch event := msg.(type) {
 	case tea.KeyPressMsg:
+		// 清空上一帧的点击区域前，检查手动滚动是否让选中项离开视口。
+		if m.manualScroll && m.mode == "" && (event.Code == tea.KeyEnter || event.Code == tea.KeySpace) {
+			refocusAction = !m.selectedActionVisible()
+		}
 		if m.textSelection != nil {
 			if m.textSelection.active && event.String() == "y" {
 				m.frame.reuse = m.frame.base != ""
@@ -501,7 +506,7 @@ func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 	case tea.MouseMsg:
 		return m, m.mouse(msg)
 	case tea.KeyPressMsg:
-		m.mouseScrolling = false
+		m.manualScroll = false
 		key := msg.String()
 		if key == "ctrl+c" || (key == "q" && m.mode == "" && !m.chatInputActive()) {
 			return m, m.requestQuit()
@@ -601,10 +606,22 @@ func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 			if m.cursors[m.page]+1 < len(m.menu()) {
 				m.cursors[m.page]++
 			}
-		case "enter":
-			return m, m.activate()
-		case "space":
-			if m.page == overlayPage || m.page == ttsPage {
+		case "pgup", "pgdown":
+			// 翻页由下方视口处理，保持阅读位置直到下一次选择。
+			m.manualScroll = m.page != chatPage
+		case "home":
+			m.manualScroll = true
+			m.view.GotoTop()
+			return m, nil
+		case "end":
+			m.manualScroll = true
+			m.view.GotoBottom()
+			return m, nil
+		case "enter", "space":
+			if key == "enter" || m.page == overlayPage || m.page == ttsPage {
+				if refocusAction {
+					return m, nil
+				}
 				return m, m.activate()
 			}
 		case "r":

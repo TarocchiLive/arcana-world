@@ -270,6 +270,15 @@ func (m *Model) rebuildMouseTargets(l workspaceLayout, content string) {
 	}
 }
 
+func (m *Model) selectedActionVisible() bool {
+	for _, target := range m.mouseTargets {
+		if target.kind == "action" && target.index == m.cursors[m.page] {
+			return true
+		}
+	}
+	return false
+}
+
 func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 	position := event.Mouse()
 	m.mouseX, m.mouseY, m.mouseKnown = position.X, position.Y, true
@@ -293,7 +302,7 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 		m.mouseTargets = nil
 		if !m.busy {
 			if m.mode == "pick" && len(m.choices) > 0 && m.selected+delta >= 0 && m.selected+delta < len(m.choices) {
-				m.mouseScrolling = false
+				m.manualScroll = false
 				return m.modalKey(key)
 			}
 			if m.mode == "selection" && m.selection != nil {
@@ -303,12 +312,12 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 					first, count = -1, len(s.history)
 				}
 				if s.selected+delta >= first && s.selected+delta < count {
-					m.mouseScrolling = false
+					m.manualScroll = false
 					return m.updateSelection(key)
 				}
 			}
 		}
-		m.mouseScrolling = true
+		m.manualScroll = true
 		if m.page == chatPage && m.mode == "" {
 			if handled, cmd := m.chatKey(key.String()); handled {
 				return cmd
@@ -336,7 +345,7 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 			return nil
 		}
 		m.mouseTargets = nil
-		m.mouseScrolling = false
+		m.manualScroll = false
 		switch target.kind {
 		case "speaker":
 			if m.speaker != nil {
