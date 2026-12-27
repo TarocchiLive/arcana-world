@@ -28,6 +28,7 @@ type Event struct {
 	Deleted                               bool
 	Title                                 string       `json:",omitempty"`
 	Fields                                []EventField `json:",omitempty"`
+	Emotes                                []Emote      `json:",omitempty"`
 }
 
 // GuardPeriod 返回时长，而非礼物数量。自带数量的单位
@@ -167,8 +168,10 @@ func project(room int64, raw []byte) projection {
 		p.event.Kind, p.event.Text = "chat", text
 		p.event.UID, p.event.User = stringValue(at(at(info, 2), 0)), stringValue(at(at(info, 2), 1))
 		p.event.MedalLevel, p.event.MedalName = number(at(at(info, 3), 0)), stringValue(at(at(info, 3), 1))
-		applySpeakerInfo(&p.event, object(at(at(info, 0), 15)))
-		extra := object(at(at(info, 0), 15))["extra"]
+		header := at(info, 0)
+		mode := object(at(header, 15))
+		applySpeakerInfo(&p.event, mode)
+		extra := mode["extra"]
 		if s, ok := extra.(string); ok {
 			var e map[string]any
 			dec := json.NewDecoder(strings.NewReader(s))
@@ -177,9 +180,16 @@ func project(room int64, raw []byte) projection {
 				extra = e
 			}
 		}
-		applySpeakerInfo(&p.event, object(extra))
+		extraFields := object(extra)
+		applySpeakerInfo(&p.event, extraFields)
+		applyWebEmotes(&p.event, header, extraFields)
+		encoded := stringValue(root["dm_v2"])
+		if encoded == "" {
+			encoded = stringValue(mode["dm_v2"])
+		}
+		applyDanmakuProto(&p.event, encoded)
 		// rnd 有时只是时间戳：只有明确的服务器消息 ID 才是可靠标识。
-		if id := strong(object(extra)["id_str"]); id != "" {
+		if id := strong(extraFields["id_str"]); id != "" {
 			p.identity = identity("chat", id)
 		}
 	case "SEND_GIFT":
@@ -273,33 +283,54 @@ func guardName(level int64) string {
 // applySpeakerInfo 只读取发送者实际携带的头像、佩戴粉丝牌和匿名标志。
 // 粉丝牌所属直播间不必是当前直播间，舰长等级也不能代替粉丝牌。
 func applySpeakerInfo(event *Event, data map[string]any) {
+	applySpeakerBase(event, data)
+	for _, key := range [...]string{"medal_info", "fans_medal"} {
+		medal := object(data[key])
+		level := number(medal["medal_level"])
+		if level == 0 {
+			level = number(medal["level"])
+		}
+		applyMedal(event, stringValue(medal["medal_name"]), level)
+	}
+	for _, key := range [...]string{"user", "uinfo", "sender_uinfo"} {
+		user := object(data[key])
+		applySpeakerBase(event, object(user["base"]))
+		medal := object(user["medal"])
+		applyMedal(event, stringValue(medal["name"]), number(medal["level"]))
+	}
+}
+
+func applySpeakerBase(event *Event, data map[string]any) {
 	if face := stringValue(data["face"]); face != "" {
 		event.Face = face
 	}
 	if mystery, _ := data["is_mystery"].(bool); mystery || number(data["is_mystery"]) != 0 {
 		event.Mystery = true
 	}
-	for _, key := range [...]string{"medal_info", "fans_medal"} {
-		medal := object(data[key])
-		if name := stringValue(medal["medal_name"]); name != "" {
-			event.MedalName, event.MedalLevel = name, number(medal["medal_level"])
-		}
+}
+
+func applyMedal(event *Event, name string, level int64) {
+	if name == "" {
+		return
 	}
-	for _, key := range [...]string{"user", "uinfo", "sender_uinfo"} {
-		user := object(data[key])
-		if user == nil {
-			continue
-		}
-		base := object(user["base"])
-		if face := stringValue(base["face"]); face != "" {
-			event.Face = face
-		}
-		if mystery, _ := base["is_mystery"].(bool); mystery || number(base["is_mystery"]) != 0 {
-			event.Mystery = true
-		}
-		medal := object(user["medal"])
-		if name := stringValue(medal["name"]); name != "" {
-			event.MedalName, event.MedalLevel = name, number(medal["level"])
-		}
+	if name != event.MedalName || level > 0 {
+		event.MedalName, event.MedalLevel = name, max(0, level)
+	}
+}
+
+func applyOpenSpeaker(event *Event, data map[string]any) {
+	speaker := data
+	if user := object(data["user_info"]); user != nil {
+		speaker = user
+		applySpeakerBase(event, data)
+	}
+	applySpeakerBase(event, speaker)
+	if face := stringValue(speaker["uface"]); face != "" {
+		event.Face = face
+	}
+	// 开放平台即使未佩戴也会发送本房间的勋章信息，不能将其当作佩戴中的粉丝牌。
+	wearing, exists := data["fans_medal_wearing_status"]
+	if worn, _ := wearing.(bool); !exists || worn || number(wearing) == 1 {
+		applyMedal(event, stringValue(data["fans_medal_name"]), number(data["fans_medal_level"]))
 	}
 }

@@ -48,8 +48,8 @@ func projectInteractionEvent(p projection, cmd string, root map[string]any) proj
 		if err != nil {
 			return p
 		}
-		var nestedUID, nestedUser string
-		var hasUID, hasUser bool
+		var nested Event
+		var hasUser bool
 		valid := wireFields(raw, func(num protowire.Number, typ protowire.Type, bytes []byte, value uint64) bool {
 			switch num {
 			case 1:
@@ -57,7 +57,6 @@ func projectInteractionEvent(p projection, cmd string, root map[string]any) proj
 					return false
 				}
 				uid = strconv.FormatUint(value, 10)
-				hasUID = true
 			case 2:
 				if typ != protowire.BytesType || !utf8.Valid(bytes) {
 					return false
@@ -69,13 +68,14 @@ func projectInteractionEvent(p projection, cmd string, root map[string]any) proj
 					return false
 				}
 				msgType = value
-			case 22:
-				if typ != protowire.BytesType {
-					return false
+			case 9:
+				if typ == protowire.BytesType {
+					applyProtoMedal(&p.event, bytes, 3, 2)
 				}
-				var ok bool
-				nestedUID, nestedUser, ok = decodeInteractionUser(bytes)
-				if !ok {
+			case 21:
+				p.event.Mystery = p.event.Mystery || typ == protowire.VarintType && value != 0
+			case 22:
+				if typ != protowire.BytesType || !decodeProtoUser(bytes, &nested) {
 					return false
 				}
 			}
@@ -84,11 +84,14 @@ func projectInteractionEvent(p projection, cmd string, root map[string]any) proj
 		if !valid {
 			return p
 		}
-		if !hasUID {
-			uid = nestedUID
-		}
-		if !hasUser {
-			user = nestedUser
+		if nested.UID == "" || uid == "" || nested.UID == uid {
+			if uid == "" {
+				uid = nested.UID
+			}
+			if !hasUser {
+				user = nested.User
+			}
+			applyProtoSpeaker(&p.event, nested)
 		}
 	default:
 		return p
@@ -113,34 +116,4 @@ func projectInteractionEvent(p projection, cmd string, root map[string]any) proj
 		applySpeakerInfo(&p.event, data)
 	}
 	return p
-}
-
-func decodeInteractionUser(raw []byte) (uid, user string, valid bool) {
-	valid = wireFields(raw, func(num protowire.Number, typ protowire.Type, data []byte, value uint64) bool {
-		switch num {
-		case 1:
-			if typ != protowire.VarintType {
-				return false
-			}
-			uid = strconv.FormatUint(value, 10)
-		case 2:
-			if typ != protowire.BytesType {
-				return false
-			}
-			return wireFields(data, func(num protowire.Number, typ protowire.Type, data []byte, _ uint64) bool {
-				switch num {
-				case 1, 2, 3:
-					if typ != protowire.BytesType || !utf8.Valid(data) {
-						return false
-					}
-					if num == 1 {
-						user = string(data)
-					}
-				}
-				return true
-			})
-		}
-		return true
-	})
-	return
 }

@@ -93,6 +93,7 @@ func projectRoomEvent(p projection, cmd string, root map[string]any) projection 
 			return p
 		}
 		e.Kind, e.User, e.UID = "like", name, stringValue(data["uid"])
+		applySpeakerInfo(&e, data)
 		if cmd == "ROOM_BLOCK_MSG" {
 			e.Kind = "room_block"
 		}

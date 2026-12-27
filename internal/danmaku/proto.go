@@ -42,6 +42,7 @@ func projectGiftV2(base Event, encoded string) []projection {
 		return nil
 	}
 	var uid, user string
+	var sender Event
 	var items [][]byte
 	valid := wireFields(raw, func(num protowire.Number, typ protowire.Type, data []byte, value uint64) bool {
 		switch num {
@@ -55,16 +56,34 @@ func projectGiftV2(base Event, encoded string) []projection {
 				return false
 			}
 			user = string(data)
+		case 3:
+			if typ == protowire.BytesType && utf8.Valid(data) {
+				base.Face = string(data)
+			}
+		case 8:
+			if typ == protowire.BytesType {
+				applyProtoMedal(&base, data, 6, 5)
+			}
 		case 10:
 			if typ != protowire.BytesType {
 				return false
 			}
 			items = append(items, data)
+		case 15:
+			if typ == protowire.BytesType {
+				var nested Event
+				if decodeProtoUser(data, &nested) {
+					sender = nested
+				}
+			}
 		}
 		return true
 	})
 	if !valid || len(items) == 0 {
 		return nil
+	}
+	if sender.UID == "" || uid == "" || sender.UID == uid {
+		applyProtoSpeaker(&base, sender)
 	}
 	result := make([]projection, 0, len(items))
 	for _, item := range items {
@@ -114,4 +133,167 @@ func projectGiftV2(base Event, encoded string) []projection {
 		result = append(result, p)
 	}
 	return result
+}
+
+// 字段编号遵循 Akegarasu/blivedm-go 的 pb/events.proto；互动与礼物的
+// EventUserInfo 和弹幕 dm_v2 的 EventDmUser 是不同的结构。
+func decodeProtoUser(raw []byte, user *Event) bool {
+	return wireFields(raw, func(num protowire.Number, typ protowire.Type, data []byte, value uint64) bool {
+		switch num {
+		case 1:
+			if typ != protowire.VarintType {
+				return false
+			}
+			user.UID = strconv.FormatUint(value, 10)
+		case 2:
+			if typ != protowire.BytesType {
+				return false
+			}
+			return wireFields(data, func(num protowire.Number, typ protowire.Type, data []byte, value uint64) bool {
+				switch num {
+				case 1, 2:
+					if typ != protowire.BytesType || !utf8.Valid(data) {
+						return false
+					}
+					if num == 1 {
+						user.User = string(data)
+					} else {
+						user.Face = string(data)
+					}
+				case 4:
+					user.Mystery = user.Mystery || typ == protowire.VarintType && value != 0
+				}
+				return true
+			})
+		case 3:
+			if typ == protowire.BytesType {
+				applyProtoMedal(user, data, 1, 2)
+			}
+		}
+		return true
+	})
+}
+
+func applyProtoMedal(event *Event, raw []byte, nameField, levelField protowire.Number) {
+	var name string
+	var level int64
+	if wireFields(raw, func(num protowire.Number, typ protowire.Type, data []byte, value uint64) bool {
+		switch num {
+		case nameField:
+			if typ == protowire.BytesType && utf8.Valid(data) {
+				name = string(data)
+			}
+		case levelField:
+			if typ == protowire.VarintType && value <= math.MaxInt64 {
+				level = int64(value)
+			}
+		}
+		return true
+	}) {
+		applyMedal(event, name, level)
+	}
+}
+
+func applyProtoSpeaker(event *Event, speaker Event) {
+	if speaker.Face != "" {
+		event.Face = speaker.Face
+	}
+	applyMedal(event, speaker.MedalName, speaker.MedalLevel)
+	event.Mystery = event.Mystery || speaker.Mystery
+}
+
+func applyDanmakuProto(event *Event, encoded string) {
+	needSpeaker := event.Face == "" || event.MedalName == ""
+	needEmotes := len(event.Emotes) == 0 || event.Emotes[0].Label != "" && len(event.Emotes) < maxProjectedEmotes
+	if encoded == "" || !needSpeaker && !needEmotes {
+		return
+	}
+	var buf [2048]byte
+	raw, err := base64.StdEncoding.AppendDecode(buf[:0], []byte(encoded))
+	if err != nil {
+		return
+	}
+	var speaker Event
+	var dmType uint64
+	var emotes []Emote
+	if !wireFields(raw, func(num protowire.Number, typ protowire.Type, data []byte, value uint64) bool {
+		switch num {
+		case 13:
+			if typ == protowire.VarintType {
+				dmType = value
+			}
+		case 14:
+			if needEmotes && typ == protowire.BytesType && len(emotes) < maxEmoteCatalog {
+				if emote := decodeProtoEmote(data); emote.URL != "" {
+					emotes = append(emotes, emote)
+				}
+			}
+		case 20:
+			if needSpeaker && typ == protowire.BytesType {
+				return wireFields(data, func(num protowire.Number, typ protowire.Type, data []byte, _ uint64) bool {
+					if typ == protowire.BytesType {
+						switch num {
+						case 4:
+							if event.Face == "" && utf8.Valid(data) {
+								speaker.Face = string(data)
+							}
+						case 11:
+							if event.MedalName == "" {
+								applyProtoMedal(&speaker, data, 2, 1)
+							}
+						}
+					}
+					return true
+				})
+			}
+		}
+		return true
+	}) {
+		return
+	}
+	applyProtoSpeaker(event, speaker)
+	if len(emotes) == 0 {
+		return
+	}
+	if dmType == 1 {
+		// 大表情覆盖完整正文；有多个候选时只采用正文明确指向的资源。
+		for _, emote := range emotes {
+			if len(emotes) == 1 || emote.Label == event.Text {
+				event.Emotes = append(event.Emotes[:0], Emote{URL: emote.URL})
+				return
+			}
+		}
+		return
+	}
+	text := emoteText(event)
+	for i := range emotes {
+		emotes[i].Label = webEmoteLabel(text, emotes[i].Label, "")
+	}
+	appendInlineEmotes(event, text, emotes)
+}
+
+// EventDm.emoticons 的 map 项使用 1 表示键、2 表示嵌套资源；其中 url 为 2。
+func decodeProtoEmote(raw []byte) Emote {
+	var label, url string
+	if wireFields(raw, func(num protowire.Number, typ protowire.Type, data []byte, _ uint64) bool {
+		if typ == protowire.BytesType {
+			switch num {
+			case 1:
+				if len(data) <= maxEmoteLabelBytes && utf8.Valid(data) {
+					label = string(data)
+				}
+			case 2:
+				return wireFields(data, func(num protowire.Number, typ protowire.Type, data []byte, _ uint64) bool {
+					if num == 2 && typ == protowire.BytesType && len(data) <= maxEmoteURLBytes && utf8.Valid(data) {
+						url = publicEmoteURL(string(data))
+					}
+					return true
+				})
+			}
+		}
+		return true
+	}) {
+		return Emote{Label: label, URL: url}
+	}
+	return Emote{}
 }
