@@ -111,7 +111,8 @@ impl Activity {
 }
 
 impl Shell {
-    pub(super) fn activity_view(&mut self, cx: &Context<Self>) -> Div {
+    pub(super) fn activity_view(&mut self, width: Pixels, short: bool, cx: &Context<Self>) -> Div {
+        let compact = short || width < px(660.);
         let paused = self.activity.paused.is_some();
         let count = self.activity.visible().len();
         let theme = cx.theme();
@@ -128,7 +129,7 @@ impl Shell {
             .bg(theme.background)
             .border_1()
             .border_color(theme.border)
-            .p(px(14.))
+            .p(px(if short { 6. } else { 14. }))
             .font_family(theme.mono_font_family.clone())
             .text_size(theme.mono_font_size)
             .line_height(px(LINE_HEIGHT));
@@ -173,44 +174,61 @@ impl Shell {
                     .size_full(),
                 );
         }
+        let (pause, brief) = if paused {
+            (tr("恢复更新", "Resume updates"), tr("恢复", "Resume"))
+        } else {
+            (tr("暂停更新", "Pause updates"), tr("暂停", "Pause"))
+        };
+        let copy = tr("复制记录", "Copy records");
+        let description = if compact {
+            ""
+        } else {
+            tr(
+                "保留最近 200 条记录。分享前请检查隐私信息。",
+                "Last 200 operations. Check for private information before sharing.",
+            )
+        };
+        let header = page_header(tr("操作记录", "Activity"), description)
+            .items_center()
+            .flex_wrap()
+            .when(compact, |el| el.gap_2())
+            .child(
+                button("activity-pause", if compact { brief } else { pause })
+                    .accessibility_label(pause)
+                    .when(compact, |b| b.px_2().h(px(32.)))
+                    .on_click(cx.listener(|shell, _, _, cx| {
+                        shell.activity.toggle();
+                        if shell.activity.following() {
+                            shell.chrome.clear_notices();
+                        }
+                        cx.notify();
+                    })),
+            )
+            .when(count > 0, |header| {
+                let shell = cx.entity();
+                header.child(
+                    Clipboard::new("activity-copy")
+                        .label(if compact { tr("复制", "Copy") } else { copy })
+                        .accessibility_label(copy)
+                        .with_size(gpui_kit::component::Size::Medium)
+                        .value_fn(move |_, cx| shell.read(cx).activity.copy_text()),
+                )
+            });
         column()
             .size_full()
             .min_h_0()
-            .gap(px(16.))
-            .child(
-                page_header(
-                    tr("操作记录", "Activity"),
-                    tr(
-                        "保留最近 200 条记录。分享前请检查隐私信息。",
-                        "Last 200 operations. Check for private information before sharing.",
-                    ),
+            .gap(px(if short { 4. } else { 16. }))
+            .child(header)
+            .when(compact, |page| {
+                // 提示独占一行，避免按钮把标题和说明挤成窄列。
+                page.child(
+                    muted(tr(
+                        "最近 200 条 · 分享前请检查隐私信息。",
+                        "Last 200 · Check privacy before sharing.",
+                    ))
+                    .flex_none(),
                 )
-                .items_center()
-                .flex_wrap()
-                .child(
-                    button(
-                        "activity-pause",
-                        if paused {
-                            tr("恢复更新", "Resume updates")
-                        } else {
-                            tr("暂停更新", "Pause updates")
-                        },
-                    )
-                    .on_click(cx.listener(|shell, _, _, cx| {
-                        shell.activity.toggle();
-                        cx.notify();
-                    })),
-                )
-                .when(count > 0, |header| {
-                    let shell = cx.entity();
-                    header.child(
-                        Clipboard::new("activity-copy")
-                            .label(tr("复制记录", "Copy records"))
-                            .with_size(gpui_kit::component::Size::Medium)
-                            .value_fn(move |_, cx| shell.read(cx).activity.copy_text()),
-                    )
-                }),
-            )
+            })
             .child(body)
     }
 }

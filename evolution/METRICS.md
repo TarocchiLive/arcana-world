@@ -61,3 +61,5 @@ R13：`make check-gui`、`make gui`、`cargo fmt -p arcana-gui -- --check`、GUI
 R14：`go test -race -count=1 ./internal/{store,journal,tui,app,i18n}`、`make check-gui`、`make gui`、GUI fmt/Clippy、数据指南渲染通过。中英文 PTY 共 8 组、Xvfb 4 组冲突并重试：同一模板冲突下，历史、日志由丢失变为保留，凭据、索引与占用对象保留；修复后清除成功。临时竞态用例覆盖 9 种固定路径的两种语言、删除途中新增冲突后的部分完成与恢复、锁争用和日志故障。独立评审与复核通过。
 
 R15：`make check-gui`、`make gui`、GUI fmt/Clippy 通过。Linux Xvfb 2× 缩放，400 逻辑像素宽底栏省略项英文 6→0、中文 2→0；双语逐页点击 16 项，选中区域顺序正确，按钮保持单行 44px。320 像素宽验证短名与悬停全名；检查 379/380、579/580、900/901 边界、矮窗口弹幕输入与桌面侧栏。独立评审通过。
+
+R16：`make check-gui`、`make gui`、GUI fmt/Clippy 通过。Xvfb 中英文真实窗口与本地回执：400×280 可见单行记录由 0 到 3，320×280 最新行完整，400×610 标题不再折行。空状态、Home/PageDown/End、多行、OBS 失败、直播分区提示、返回弹幕与桌面布局通过。两种语言在隔离剪贴板逐字比对：暂停快照 35 条，恢复后 36 条并显示最新错误。两份独立评审通过。
