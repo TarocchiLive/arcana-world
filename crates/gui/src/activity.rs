@@ -229,6 +229,7 @@ impl Shell {
                     .flex_none(),
                 )
             })
-            .child(body)
+            // 暂停时的新提示只覆盖记录区，保留恢复和复制入口。
+            .child(self.chrome.with_notices(body, short, cx))
     }
 }

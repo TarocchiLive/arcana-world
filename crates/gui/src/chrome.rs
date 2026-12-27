@@ -25,20 +25,21 @@ pub(super) struct Chrome {
     saving_theme: Option<usize>,
     serial: u64,
     notices: VecDeque<Notice>,
+    notice_scroll: ScrollHandle,
 }
 
 struct Notice {
     id: u64,
     text: SharedString,
     warning: bool,
-    detailed: bool,
+    summary: Option<SharedString>,
     expanded: bool,
     timeout: Option<Task<()>>,
 }
 
 impl Notice {
     fn arm(&mut self, cx: &Context<Shell>) {
-        if self.detailed {
+        if self.summary.is_some() {
             return;
         }
         let duration = Duration::from_millis(if self.warning { 9000 } else { 2500 });
@@ -87,24 +88,47 @@ impl Chrome {
     }
 
     pub(super) fn notify(&mut self, text: SharedString, warning: bool, cx: &Context<Shell>) {
-        if self.notices.iter().any(|n| n.text == text) {
-            return;
+        // 同一结果再次到达时移到最前，保留详情展开和悬停暂停状态。
+        if let Some(mut notice) = self
+            .notices
+            .iter()
+            .position(|n| n.text == text)
+            .and_then(|index| self.notices.remove(index))
+        {
+            notice.warning = warning;
+            if notice.timeout.is_some() {
+                notice.arm(cx);
+            }
+            self.notices.push_back(notice);
+        } else {
+            self.serial += 1;
+            // 折叠时也显示操作结果，避免长消息只剩“展开详情”。
+            let summary = text.chars().nth(160).map(|_| {
+                let first = text
+                    .split_once([':', '：', ';', '；', '\n'])
+                    .map(|(first, _)| first.trim())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(&text);
+                match first.char_indices().nth(80) {
+                    Some((end, _)) => format!("{}…", first[..end].trim_end()).into(),
+                    None => first.to_owned().into(),
+                }
+            });
+            let mut notice = Notice {
+                id: self.serial,
+                text,
+                warning,
+                summary,
+                expanded: false,
+                timeout: None,
+            };
+            notice.arm(cx);
+            if self.notices.len() == 3 {
+                self.notices.pop_front();
+            }
+            self.notices.push_back(notice);
         }
-        self.serial += 1;
-        let detailed = text.chars().nth(160).is_some();
-        let mut notice = Notice {
-            id: self.serial,
-            text,
-            warning,
-            detailed,
-            expanded: false,
-            timeout: None,
-        };
-        notice.arm(cx);
-        if self.notices.len() == 3 {
-            self.notices.pop_front();
-        }
-        self.notices.push_back(notice);
+        self.notice_scroll.set_offset(Point::default());
     }
 
     pub(super) fn clear_notices(&mut self) {
@@ -116,39 +140,56 @@ impl Chrome {
         cx.notify();
     }
 
-    fn notifications(&self, compact: bool, cx: &Context<Shell>) -> Div {
-        let theme = cx.theme();
+    pub(super) fn with_notices(
+        &self,
+        content: impl IntoElement,
+        short: bool,
+        cx: &Context<Shell>,
+    ) -> Div {
         column()
+            .relative()
+            .gap_0()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .child(content)
+            .when(!self.notices.is_empty(), |el| {
+                el.child(self.notifications(short, cx))
+            })
+    }
+
+    fn notifications(&self, short: bool, cx: &Context<Shell>) -> impl IntoElement {
+        let theme = cx.theme();
+        // 通知与正文分别滚动，最新结果优先；滚动范围不越过直播控制和底部导航。
+        column()
+            .id("notices")
+            .occlude()
             .absolute()
-            .top(px(if compact { 124. } else { 72. }))
-            .right(px(18.))
-            .w(px(380.))
-            .gap(px(10.))
-            .children(self.notices.iter().map(|n| {
+            .top_0()
+            .right_0()
+            .w_full()
+            .max_w(px(400.))
+            .max_h(relative(1.))
+            .p(px(if short { 4. } else { 10. }))
+            .gap(px(8.))
+            .overflow_y_scroll()
+            .track_scroll(&self.notice_scroll)
+            .children(self.notices.iter().rev().map(|n| {
                 let id = n.id;
-                let long = n.detailed;
+                let long = n.summary.is_some();
                 let color = if n.warning {
                     theme.danger
                 } else {
                     theme.success
                 };
-                let content = if long && !n.expanded {
-                    let summary = n.text.split([':', '：', '\n']).next().unwrap_or_default();
-                    if summary.chars().count() <= 80 {
-                        summary.to_owned().into()
-                    } else {
-                        crate::tr(
-                            "展开详情查看完整消息。",
-                            "Expand details to read the full message.",
-                        )
-                        .into()
-                    }
+                let content = if n.expanded {
+                    &n.text
                 } else {
-                    n.text.clone()
+                    n.summary.as_ref().unwrap_or(&n.text)
                 };
                 row()
                     .id(("notice", id))
-                    .occlude()
+                    .flex_none()
                     .items_start()
                     .w_full()
                     .rounded(px(10.))
@@ -156,7 +197,7 @@ impl Chrome {
                     .bg(theme.background)
                     .border_1()
                     .border_color(theme.border)
-                    .p_3()
+                    .p(px(if short { 6. } else { 12. }))
                     .on_hover(cx.listener(move |shell, hovered: &bool, _, cx| {
                         if let Some(n) = shell.chrome.notices.iter_mut().find(|n| n.id == id) {
                             if *hovered {
@@ -174,7 +215,7 @@ impl Chrome {
                             .gap_1()
                             .items_start()
                             .text_size(px(13.5))
-                            .when(n.warning, |el| {
+                            .when(n.warning && !short, |el| {
                                 el.child(heading(crate::tr("提示", "Notice")).text_color(color))
                             })
                             .child(
@@ -183,13 +224,13 @@ impl Chrome {
                                     .focusable()
                                     .tab_stop(false)
                                     .w_full()
-                                    .max_h(px(130.))
-                                    .overflow_y_scroll()
-                                    .child(selectable(content).id(if n.expanded {
-                                        "notice-detail"
-                                    } else {
-                                        "notice-summary"
-                                    })),
+                                    .child(selectable(content.clone()).whitespace_normal().id(
+                                        if n.expanded {
+                                            "notice-detail"
+                                        } else {
+                                            "notice-summary"
+                                        },
+                                    )),
                             )
                             .when(long, |el| {
                                 el.child(
@@ -218,6 +259,7 @@ impl Chrome {
                             .on_click(cx.listener(move |s, _, _, cx| s.chrome.dismiss(id, cx))),
                     )
             }))
+            .vertical_scrollbar(&self.notice_scroll)
     }
 }
 
@@ -735,7 +777,7 @@ impl Render for Shell {
         let compact = size.width <= px(900.);
         let chat = self.page == Page::Chat;
         let fixed = matches!(self.page, Page::Chat | Page::Activity);
-        let short = fixed && size.height < crate::chat::SHORT_HEIGHT;
+        let short = size.height < crate::chat::SHORT_HEIGHT;
         let page = match self.page {
             Page::Studio => self.studio(window, cx),
             Page::Chat => self.chat(short, window, cx),
@@ -754,9 +796,26 @@ impl Render for Shell {
                 |el| el.p(px(24.)).pb(px(if chat { 20. } else { 32. })),
             )
             .when(fixed, |el| el.h_full())
-            .when(short && !chat, |el| el.p_2())
+            .when(short && self.page == Page::Activity, |el| el.p_2())
             .when(chat && compact, |el| el.p_0())
             .child(page);
+        let content = div()
+            .id("page-scroll")
+            // 只读文本拖选后也需要焦点，才能由 Root 处理复制；子控件优先获得焦点。
+            .focusable()
+            .tab_stop(false)
+            .flex()
+            .justify_center()
+            .items_start()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .when(!fixed, |el| {
+                el.overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .vertical_scrollbar(&self.scroll)
+            })
+            .child(body);
         let workspace = column()
             .gap_0()
             .flex_1()
@@ -764,26 +823,19 @@ impl Render for Shell {
             .min_h_0()
             .w_full()
             .h_full()
-            .child(self.session_bar(compact, size.width <= px(620.), short, cx))
-            .child(
-                div()
-                    .id("page-scroll")
-                    // 只读文本拖选后也需要焦点，才能由 Root 处理复制；子控件优先获得焦点。
-                    .focusable()
-                    .tab_stop(false)
-                    .flex()
-                    .justify_center()
-                    .items_start()
-                    .flex_1()
-                    .min_h_0()
-                    .w_full()
-                    .when(!fixed, |el| {
-                        el.overflow_y_scroll()
-                            .track_scroll(&self.scroll)
-                            .vertical_scrollbar(&self.scroll)
-                    })
-                    .child(body),
-            );
+            .child(self.session_bar(
+                compact,
+                size.width <= px(620.),
+                short && (fixed || self.status.is_empty()),
+                cx,
+            ))
+            .child(if self.page == Page::Activity {
+                content.into_any_element()
+            } else {
+                self.chrome
+                    .with_notices(content, short, cx)
+                    .into_any_element()
+            });
         div()
             .relative()
             .size_full()
@@ -802,9 +854,6 @@ impl Render for Shell {
             .child(workspace)
             .when(compact, |el| {
                 el.child(self.navigation(Some(size.width), cx))
-            })
-            .when(!self.chrome.notices.is_empty(), |el| {
-                el.child(self.chrome.notifications(compact, cx))
             })
     }
 }
