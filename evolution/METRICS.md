@@ -53,3 +53,5 @@ R09：`go test -race -count=1 ./internal/{tui,app,danmaku,tts,overlay}`、`make 
 R10：`go test -race -count=1 ./internal/{store,app,tui,bili,obs,i18n}`、`make proto`、`make check-gui`、`make gui`、`make check-rust`、排障单页渲染通过。两尺寸终端 14 组异常未改写配置及已有凭据，另测退出失败明确报告、10 组账号恢复与切换；Xvfb 桌面/竖屏验证缺失、损坏、重试按钮及验证成功但房间失败，已验证身份可发弹幕。两份独立评审通过。
 
 R11：`go test -race -count=1 ./internal/{store,app,tui,i18n}`、`make check-gui`、`make gui`、数据指南渲染通过。首次读账号失败时，auto 明文记录由 0 到 1，重复访问仍只有 1；两次成功写入时显式 file/memory 保留启动及两次保存提醒。PTY 验证广播、OBS、语音异常与未访问后端不创建文件，Xvfb 中英文操作记录保留原错误。复审通过。
+
+R12：`go test -race -count=1 ./internal/{journal,store,tui,app}`、`make check-gui`、`make gui` 通过。暂停凭据删除时，默认界面写入从成功后丢失变为拒绝，第二个进程也被拒绝；结束后可写，重复退出保留新配置。临时竞态用例覆盖日志失败、前序关闭失败、凭据和文件失败后重开重试。双尺寸 PTY、Xvfb 验证正常清除、部分失败、保留无关文件和锁，错误确认不清除。独立评审通过。

@@ -152,9 +152,15 @@ func TestExitFailuresStillReleaseResourcesAndRunOtherCleanup(t *testing.T) {
 			if err := m.obsClient.Connect(context.Background(), endpoint, ""); err != nil {
 				t.Fatal(err)
 			}
+			m.clearDataOnExit = tc.rejectOBS
 			err := m.Close()
 			if err == nil {
 				t.Fatal("exit hid cleanup failure")
+			}
+			if m.clearDataOnExit {
+				if _, err := m.store.Load(account.UID); err != nil {
+					t.Fatalf("failed shutdown removed the account: %v", err)
+				}
 			}
 			if strings.Contains(err.Error(), "SESSDATA-secret") || strings.Contains(err.Error(), "csrf-secret") {
 				t.Fatal("exit failure exposed account secrets")

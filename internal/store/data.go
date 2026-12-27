@@ -8,6 +8,7 @@ import (
 
 	"arcana-world/internal/config"
 	"arcana-world/internal/i18n"
+	"arcana-world/internal/journal"
 	"arcana-world/internal/tts"
 
 	"github.com/zalando/go-keyring"
@@ -46,12 +47,23 @@ func (s *Store) ResetSettings() (config.Config, error) {
 	return s.overrides.Apply(c), nil
 }
 
-// ClearData 要求调用方先关闭语音、浮层、监听器及历史记录、OBS 和日志。
-// 一旦尝试清理，此 Store 就会拒绝后续所有写入，
-// 即使清理失败也不例外。ClearData 本身仍可重试。先删除凭据，
-// 再删除文件；任何失败都会保留账号索引以便重试。
-// 仅删除已知的应用文件，绝不删除其所在的数据目录。
-func (s *Store) ClearData() error {
+// FinishShutdown 在所有使用存储的组件退出后关闭日志。请求清除时，
+// 只有前序清理和日志关闭均成功才删除数据，最后再释放目录锁。
+func (s *Store) FinishShutdown(disk *journal.Log, shutdownErr error, clearData bool) error {
+	if !clearData {
+		return errors.Join(shutdownErr, disk.Close())
+	}
+	return disk.CloseWithFinalizer(func(logErr error) error {
+		if err := errors.Join(shutdownErr, logErr); err != nil {
+			return fmt.Errorf(i18n.T(i18n.TUISettingsClearDataShutdownFailed), err)
+		}
+		return s.clearData()
+	})
+}
+
+// 调用方持有目录锁。一旦尝试清理就拒绝旧会话的写入；先删除凭据，
+// 再删除文件，最后才删除重试需要的账号索引。
+func (s *Store) clearData() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.closed = true
@@ -136,7 +148,8 @@ func (s *Store) clearFiles() error {
 		prefix string
 	}{
 		{"danmaku", []string{"history.db"}, ""},
-		{"logs", []string{"arcana-world.log", "journal.lock"}, ".journal-"},
+		// journal.lock 不含用户数据，必须保留同一锁文件，避免等待者锁住旧文件。
+		{"logs", []string{"arcana-world.log"}, ".journal-"},
 		{"credentials", []string{"secrets.json"}, ".secrets-"},
 		{"templates", []string{"overlay.zh-CN.yaml", "overlay.en.yaml", "tts.zh-CN.yaml", "tts.en.yaml"}, ""},
 	} {
