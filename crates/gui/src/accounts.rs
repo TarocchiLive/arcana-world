@@ -99,17 +99,17 @@ impl Shell {
                 )
                 .child(
                     column()
+                        .id((ElementId::from("account-details"), account.uid.clone()))
                         .gap_0()
                         .flex_1()
                         .min_w_0()
                         .child(
-                            div()
+                            selectable(account.name.clone())
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .truncate()
-                                .child(account.name.clone()),
+                                .truncate(),
                         )
                         .child(
-                            muted(format!("UID {}", account.uid))
+                            selectable_detail(format!("UID {}", account.uid))
                                 .text_size(px(12.5))
                                 .truncate(),
                         ),

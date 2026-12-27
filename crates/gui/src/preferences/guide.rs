@@ -173,10 +173,10 @@ impl Shell {
                 .child(heading(topic.title).text_size(px(21.)).line_height(px(30.)))
                 .child(muted(topic.summary).text_size(px(15.)).line_height(px(22.)))
                 .child(
-                    div()
+                    selectable(topic.body)
+                        .id((ElementId::from("guide-body"), topic.id))
                         .text_size(px(14.))
-                        .line_height(px(26.))
-                        .child(topic.body),
+                        .line_height(px(26.)),
                 )
         } else {
             article

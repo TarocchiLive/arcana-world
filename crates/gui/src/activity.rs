@@ -12,6 +12,7 @@ type Records = VecDeque<Record>;
 
 #[derive(Clone)]
 struct Record {
+    id: u64,
     time: SharedString,
     message: SharedString,
     warning: bool,
@@ -25,12 +26,20 @@ impl Record {
             .items_start()
             .gap(px(14.))
             .child(
+                selectable(self.time.clone())
+                    .id(("activity-time", self.id))
                     .flex_none()
+                    .line_height(px(LINE_HEIGHT))
+                    .text_color(theme.muted_foreground),
             )
             .child(
+                selectable(self.message.clone())
+                    .id(("activity-message", self.id))
                     .min_w_0()
                     .flex_1()
+                    .line_height(px(LINE_HEIGHT))
                     .whitespace_normal()
+                    .when(self.warning, |el| el.text_color(theme.warning)),
             )
     }
 }
@@ -43,12 +52,17 @@ pub(super) struct Activity {
 }
 
 impl Activity {
+    pub(super) fn following(&self) -> bool {
+        self.paused.is_none() && self.list.as_ref().is_none_or(ListState::is_following_tail)
+    }
+
     pub(super) fn push(&mut self, message: SharedString, warning: bool) {
         let full = self.records.len() == LIMIT;
         if full {
             self.records.pop_front();
         }
         self.records.push_back(Record {
+            id: self.records.back().map_or(1, |record| record.id + 1),
             time: jiff::ZonedDateTime::now()
                 .strftime("[%H:%M:%S]")
                 .to_string()

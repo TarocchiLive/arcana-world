@@ -5,6 +5,7 @@ use gpui_kit::{
         ActiveTheme, Icon, Selectable, Theme,
         button::{Button, ButtonVariants},
         input::InputState,
+        label::Label,
     },
     prelude::*,
     *,
@@ -162,6 +163,20 @@ pub(super) fn heading(text: impl Into<SharedString>) -> Div {
         .text_size(px(15.))
         .font_weight(FontWeight::SEMIBOLD)
         .child(text.into())
+}
+
+// Label 默认以调用位置标识选区；循环生成的值另设稳定的行或字段 ID。
+#[track_caller]
+pub(super) fn selectable(text: impl Into<SharedString>) -> Label {
+    Label::new(text).selectable(true).line_height(px(21.75))
+}
+
+#[track_caller]
+pub(super) fn selectable_detail(text: impl Into<SharedString>) -> Label {
+    selectable(text)
+        .text_size(px(13.))
+        .line_height(px(19.5))
+        .opacity(0.68)
 }
 
 pub(super) fn muted(text: impl Into<SharedString>) -> Div {

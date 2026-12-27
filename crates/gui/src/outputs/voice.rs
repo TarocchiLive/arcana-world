@@ -179,7 +179,9 @@ fn model_controls(
     progress: &SharedString,
     cx: &mut Context<Shell>,
 ) -> Div {
-    let body = column().gap_2().child(muted(provider.model_status.clone()));
+    let body = column()
+        .gap_2()
+        .child(selectable_detail(provider.model_status.clone()));
     if matches!(
         pending,
         Some(Action::InstallVoiceModel | Action::VerifyVoiceModel)

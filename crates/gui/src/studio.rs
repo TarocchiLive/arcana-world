@@ -229,7 +229,12 @@ impl Shell {
             row()
                 .text_size(px(13.))
                 .child(muted(label).flex_none().w(px(58.5)))
-                .child(div().flex_1().min_w_0().child(value))
+                .child(
+                    selectable(value)
+                        .id((ElementId::from("room-meta"), label))
+                        .flex_1()
+                        .min_w_0(),
+                )
         };
         row()
             .items_start()
@@ -241,11 +246,13 @@ impl Shell {
                     .min_w_0()
                     .gap(px(10.))
                     .child(
-                        heading(if room.title.is_empty() {
+                        selectable(if room.title.is_empty() {
                             crate::tr("未设置标题", "Untitled room").into()
                         } else {
                             room.title.clone()
                         })
+                        .selectable(!room.title.is_empty())
+                        .font_weight(FontWeight::SEMIBOLD)
                         .text_size(px(18.)),
                     )
                     .child(
@@ -470,7 +477,13 @@ impl Shell {
                                     .min_w_0()
                                     .gap_0()
                                     .child(heading(label).text_size(px(13.5)))
-                                    .child(muted(detail).text_size(px(12.5)).truncate()),
+                                    .child(
+                                        selectable_detail(detail)
+                                            .id(("ready-value", i))
+                                            .selectable(done && i < 3)
+                                            .text_size(px(12.5))
+                                            .truncate(),
+                                    ),
                             )
                             .when_some(fix, |el, button| {
                                 el.child(button.h(px(30.)).text_size(px(13.)))

@@ -180,10 +180,16 @@ impl Chrome {
                             .child(
                                 div()
                                     .id(("notice-text", id))
+                                    .focusable()
+                                    .tab_stop(false)
                                     .w_full()
                                     .max_h(px(130.))
                                     .overflow_y_scroll()
-                                    .child(content),
+                                    .child(selectable(content).id(if n.expanded {
+                                        "notice-detail"
+                                    } else {
+                                        "notice-summary"
+                                    })),
                             )
                             .when(long, |el| {
                                 el.child(
@@ -693,6 +699,9 @@ impl Render for Shell {
             .child(
                 div()
                     .id("page-scroll")
+                    // 只读文本拖选后也需要焦点，才能由 Root 处理复制；子控件优先获得焦点。
+                    .focusable()
+                    .tab_stop(false)
                     .flex()
                     .justify_center()
                     .items_start()

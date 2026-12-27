@@ -87,7 +87,7 @@ impl Viewers {
     fn duration(&self, cx: &Context<Self>) -> Div {
         column()
             .gap_2()
-            .child(muted(format!(
+            .child(selectable_detail(format!(
                 "{} · UID {}",
                 self.target.name, self.target.uid
             )))
@@ -111,8 +111,12 @@ impl Viewers {
             .flex_1()
             .min_w_0()
             .gap_1()
-            .child(heading(self.target.name.clone()))
-            .child(muted(format!("UID {}", self.target.uid)));
+            .child(
+                selectable(self.target.name.clone())
+                    .text_size(px(15.))
+                    .font_weight(FontWeight::SEMIBOLD),
+            )
+            .child(selectable_detail(format!("UID {}", self.target.uid)));
         if profile {
             info = info.child(muted(if self.target.medal.is_empty() {
                 crate::tr("粉丝牌：—", "Fan medal: —").to_owned()
@@ -120,7 +124,11 @@ impl Viewers {
                 self.target.medal.clone()
             }));
         } else {
-            info = info.child(muted(tr_format!("直播间：{}", "Room: {}", self.room_id)));
+            info = info.child(selectable_detail(tr_format!(
+                "直播间：{}",
+                "Room: {}",
+                self.room_id
+            )));
         }
         row()
             .gap_4()
@@ -299,7 +307,7 @@ impl Viewers {
             let rows = column()
                 .gap_0()
                 .max_h(max_height - px(40.))
-                .children(list.entries.iter().map(|viewer| {
+                .children(list.entries.iter().enumerate().map(|(index, viewer)| {
                     let name = if viewer.name.is_empty() {
                         crate::tr("神秘用户", "Mystery user")
                     } else {
@@ -322,6 +330,7 @@ impl Viewers {
                         false,
                         cx,
                     )
+                    .id(("viewer-row", index))
                 }))
                 .overflow_y_scrollbar();
             body = body.child(
@@ -414,7 +423,11 @@ fn member_row(cells: [&str; 6], header: bool, cx: &App) -> Div {
                     |el| el.flex_1(),
                 )
                 .when(i == 1, |el| el.font_weight(FontWeight::SEMIBOLD))
-                .child(text.to_owned())
+                .when_else(
+                    !header && matches!(i, 1 | 4),
+                    |el| el.child(selectable(text.to_owned()).id(("viewer-cell", i))),
+                    |el| el.child(text.to_owned()),
+                )
         }))
 }
 
@@ -452,11 +465,7 @@ impl Render for Viewers {
                 el.child(muted(self.result.clone()))
             })
             .when(!self.error.is_empty(), |el| {
-                el.child(
-                    div()
-                        .text_color(cx.theme().danger)
-                        .child(self.error.clone()),
-                )
+                el.child(selectable(self.error.clone()).text_color(cx.theme().danger))
             })
             .child(self.footer(cx))
     }

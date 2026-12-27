@@ -1,5 +1,11 @@
 use super::*;
-use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::{
+    base::{
+        SelectableText, TextSelection, TextSelectionHandle, TextSelectionRegistration,
+        TextSelectionRun,
+    },
+    component::tooltip::Tooltip,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tone {
@@ -59,6 +65,64 @@ pub(super) fn has_speaker(message: &ChatMessage) -> bool {
                 | "room_block"
                 | "detail"
         )
+}
+
+// 可点击昵称需要 InteractiveText 的精确字形位置和提示。将同一份排版交给
+// Label 所用的窗口选区，不另排一层文字，也不拦截列表的右键和滚动事件。
+fn chat_selection(text: SharedString, layout: TextLayout, name_end: usize) -> impl IntoElement {
+    canvas(
+        |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+        move |bounds, hitbox, window, cx| {
+            let mouse = window.mouse_position();
+            if bounds.contains(&mouse)
+                && layout.index_for_position(mouse).is_ok_and(|i| i < name_end)
+            {
+                window.set_cursor_style(CursorStyle::PointingHand, &hitbox);
+            }
+            let state = window.use_state(cx, |window, cx| {
+                let handle = TextSelectionHandle::new(String::new(), cx);
+                let refresh = handle.refresh_window_on_change(window, cx);
+                (handle, refresh)
+            });
+            let handle = state.read(cx).0.clone();
+            let registration = TextSelectionRegistration::new(hitbox, bounds)
+                .with_text_bounds(vec![bounds])
+                .with_rendered_element(&handle, window, cx)
+                .in_paint_order();
+            handle.register(registration, window, cx);
+            let run = TextSelectionRun::new(text, layout.clone(), bounds);
+            let selection = handle.update_runs(&[run], cx);
+            let Some(range) = &selection.ranges()[0] else {
+                return;
+            };
+            let (Some(start), Some(end)) = (
+                layout.position_for_index(range.start),
+                layout.position_for_index(range.end),
+            ) else {
+                return;
+            };
+            let height = layout.line_height();
+            let color = cx.theme().selection;
+            let mut highlight = |from, to| {
+                window.paint_quad(fill(Bounds::from_corners(from, to), color));
+            };
+            let bottom = end + point(px(0.), height);
+            if start.y == end.y {
+                highlight(start, bottom);
+            } else {
+                highlight(start, point(bounds.right(), start.y + height));
+                if start.y + height < end.y {
+                    highlight(
+                        point(bounds.left(), start.y + height),
+                        point(bounds.right(), end.y),
+                    );
+                }
+                highlight(point(bounds.left(), end.y), bottom);
+            }
+        },
+    )
+    .absolute()
+    .inset_0()
 }
 
 // 让昵称、勋章和正文共享一个排版段落，长消息换行后仍与首行左边对齐。
@@ -157,20 +221,24 @@ fn body(
             },
         ));
     }
-    let text = StyledText::new(text).with_highlights(highlights);
     if !clickable || !interactive {
-        return text.into_any_element();
+        return SelectableText::new(("chat-text", message.sequence), text)
+            .in_paint_order()
+            .highlights(highlights)
+            .into_any_element();
     }
+    let content = SharedString::from(text);
+    let text = StyledText::new(content.clone()).with_highlights(highlights);
     let shell = shell.clone();
     let uid = message.uid;
     let message = message.clone();
     // 普通点击可在同一帧内完成按下和释放；用同一份排版判断两端是否都在昵称内。
     let layout = text.layout().clone();
     let over_name = move |point| layout.index_for_position(point).is_ok_and(|i| i < name_end);
-    let pointer = over_name.clone();
     div()
         .id(("chat-speaker", message.sequence))
         .relative()
+        .child(chat_selection(content, text.layout().clone(), name_end))
         .child(
             InteractiveText::new(("chat-text", message.sequence), text).tooltip(
                 move |index, window, cx| {
@@ -181,22 +249,12 @@ fn body(
                 },
             ),
         )
-        .child(
-            canvas(
-                |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
-                move |bounds, hitbox, window, _| {
-                    let mouse = window.mouse_position();
-                    if bounds.contains(&mouse) && pointer(mouse) {
-                        window.set_cursor_style(CursorStyle::PointingHand, &hitbox);
-                    }
-                },
-            )
-            .absolute()
-            .inset_0(),
-        )
         .on_click(move |event, window, cx| {
             if let ClickEvent::Mouse(click) = event
-                && !over_name(click.down.position)
+                && (click.down.click_count != 1
+                    || click.down.modifiers.shift
+                    || !over_name(click.down.position)
+                    || TextSelection::has_selection(window, cx))
             {
                 return;
             }

@@ -538,6 +538,8 @@ impl Shell {
                 message.clone()
             };
         }
+        // 暂停或向上翻阅时新记录不在视口内，仍需及时提示操作结果。
+        if self.page != Page::Activity || !self.activity.following() {
             self.chrome.notify(message.clone(), warning, cx);
         }
         self.activity.push(message, warning);
@@ -554,6 +556,7 @@ impl Shell {
             if matches!(self.page, Page::Overlay | Page::Voice) {
                 self.leave_outputs(cx);
             }
+            if page == Page::Activity && self.activity.following() {
                 self.chrome.clear_notices();
             }
         }

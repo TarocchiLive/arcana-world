@@ -208,6 +208,7 @@ impl Shell {
             .child(
                 row()
                     .flex_wrap()
+                    .child(selectable_detail(tr_format!(
                         "当前版本 {}",
                         "Current version {}",
                         self.version
@@ -235,6 +236,7 @@ impl Shell {
                     }),
             )
             .when(!state.update_result.is_empty(), |el| {
+                el.child(selectable_detail(state.update_result.clone()))
             })
     }
 

@@ -316,11 +316,7 @@ impl Render for Panel {
                     .p(px(20.))
                     .gap(px(14.))
                     .when(!self.error.is_empty(), |el| {
-                        el.child(
-                            div()
-                                .text_color(cx.theme().danger)
-                                .child(self.error.clone()),
-                        )
+                        el.child(selectable(self.error.clone()).text_color(cx.theme().danger))
                     })
                     .when(!self.feedback.is_empty(), |el| {
                         el.child(muted(self.feedback))
