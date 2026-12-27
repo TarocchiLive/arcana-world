@@ -466,7 +466,8 @@ impl Shell {
                 cx.notify();
             }
             if !reply.update_url.is_empty() {
-                self.apply_preferences(Action::CheckUpdate, &mut reply, window, cx);
+                self.apply_update(&mut reply, cx);
+                return;
             }
             if reply.overlay_preview.is_some() {
                 self.apply_outputs(Action::Invalid, &mut reply, window, cx);
@@ -515,7 +516,9 @@ impl Shell {
             self.startup_obs = reply.settings.as_ref().is_some_and(|s| s.auto_connect);
         }
         self.chrome.accept_theme(action, &reply, window, cx);
-        if !reply.error.is_empty() {
+        if action == Action::CheckUpdate {
+            self.apply_update(&mut reply, cx);
+        } else if !reply.error.is_empty() {
             let error = if reply.notice.is_empty() {
                 reply.error.clone()
             } else {
@@ -527,7 +530,7 @@ impl Shell {
                 self.status = std::mem::take(&mut reply.notice).into();
                 self.activity.push(self.status.clone(), false);
             } else {
-                self.feedback(reply.notice.clone().into(), false, cx);
+                self.feedback(reply.notice.clone().into(), false, None, cx);
             }
         } else if action != Action::PollLogin {
             self.status = SharedString::default();
@@ -551,10 +554,16 @@ impl Shell {
     }
 
     fn notice(&mut self, message: impl Into<SharedString>, cx: &mut Context<Self>) {
-        self.feedback(message.into(), true, cx);
+        self.feedback(message.into(), true, None, cx);
     }
 
-    fn feedback(&mut self, message: SharedString, warning: bool, cx: &mut Context<Self>) {
+    fn feedback(
+        &mut self,
+        message: SharedString,
+        warning: bool,
+        source: Option<Action>,
+        cx: &mut Context<Self>,
+    ) {
         if self.pending.is_none() {
             self.status = if warning {
                 SharedString::default()
@@ -564,7 +573,7 @@ impl Shell {
         }
         // 暂停或向上翻阅时新记录不在视口内，仍需及时提示操作结果。
         if self.page != Page::Activity || !self.activity.following() {
-            self.chrome.notify(message.clone(), warning, cx);
+            self.chrome.notify(message.clone(), warning, source, cx);
         }
         self.activity.push(message, warning);
         cx.notify();

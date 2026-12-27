@@ -61,6 +61,38 @@ pub(super) fn confirm(
 }
 
 impl Shell {
+    // 启动检查只有一次。手动回执到达后，即使复查失败也不再采用迟到的启动通知。
+    pub(super) fn apply_update(&mut self, reply: &mut Reply, cx: &mut Context<Self>) {
+        let state = &mut self.preferences;
+        if reply.id == 0 && !state.update_result.is_empty() {
+            return;
+        }
+        if !reply.update_url.is_empty()
+            && !reply
+                .update_url
+                .starts_with("https://github.com/TarocchiLive/arcana-world/releases/tag/")
+        {
+            if reply.id == 0 {
+                return;
+            }
+            reply.error = crate::tr(
+                "版本检查失败：发布信息无效",
+                "Update check failed: invalid release information",
+            )
+            .into();
+        }
+        // 只替换上次检查的浮动提示，操作记录保留每一次结果。失败保留已确认的发布入口。
+        let failed = !reply.error.is_empty();
+        let message: SharedString = if failed {
+            std::mem::take(&mut reply.error).into()
+        } else {
+            state.update_url = std::mem::take(&mut reply.update_url);
+            std::mem::take(&mut reply.notice).into()
+        };
+        state.update_result = message.clone();
+        self.feedback(message, failed, Some(Action::CheckUpdate), cx);
+    }
+
     pub(super) fn apply_preferences(
         &mut self,
         action: Action,
@@ -82,22 +114,6 @@ impl Shell {
                 }
             }
             _ => {}
-        }
-        if action == Action::CheckUpdate || !reply.update_url.is_empty() {
-            state.update_result = if reply.error.is_empty() {
-                reply.notice.clone().into()
-            } else {
-                reply.error.clone().into()
-            };
-            // 顶栏和设置页共用已经核对来源的发布链接。
-            state.update_url = if reply
-                .update_url
-                .starts_with("https://github.com/TarocchiLive/arcana-world/releases/tag/")
-            {
-                std::mem::take(&mut reply.update_url)
-            } else {
-                String::new()
-            };
         }
     }
 

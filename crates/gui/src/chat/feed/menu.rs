@@ -164,7 +164,7 @@ impl Shell {
                     message.uid.to_string()
                 };
                 cx.write_to_clipboard(ClipboardItem::new_string(value));
-                self.feedback(crate::tr("已复制。", "Copied.").into(), false, cx);
+                self.feedback(crate::tr("已复制。", "Copied.").into(), false, None, cx);
             }
             2 => self.view_sender(&message, None, window, cx),
             3 => cx.open_url(&format!("https://space.bilibili.com/{}", message.uid)),

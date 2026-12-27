@@ -30,6 +30,7 @@ pub(super) struct Chrome {
 
 struct Notice {
     id: u64,
+    source: Option<Action>,
     text: SharedString,
     warning: bool,
     summary: Option<SharedString>,
@@ -87,12 +88,23 @@ impl Chrome {
         }
     }
 
-    pub(super) fn notify(&mut self, text: SharedString, warning: bool, cx: &Context<Shell>) {
+    pub(super) fn notify(
+        &mut self,
+        text: SharedString,
+        warning: bool,
+        source: Option<Action>,
+        cx: &Context<Shell>,
+    ) {
+        // 带来源的结果只保留该操作的最新提示，不能按“已取消”等通用文案误删其他提示。
+        if source.is_some() {
+            self.notices
+                .retain(|n| n.source != source || n.text == text);
+        }
         // 同一结果再次到达时移到最前，保留详情展开和悬停暂停状态。
         if let Some(mut notice) = self
             .notices
             .iter()
-            .position(|n| n.text == text)
+            .position(|n| n.source == source && n.text == text)
             .and_then(|index| self.notices.remove(index))
         {
             notice.warning = warning;
@@ -116,6 +128,7 @@ impl Chrome {
             });
             let mut notice = Notice {
                 id: self.serial,
+                source,
                 text,
                 warning,
                 summary,
