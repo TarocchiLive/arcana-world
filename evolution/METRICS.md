@@ -41,3 +41,5 @@ R03：`go test -race -count=1 ./internal/{tui,app,bili,i18n}` 通过。两种尺
 R04：`go test -race -count=1 ./internal/{tui,i18n}` 和终端指南单页渲染通过。120×36、120×20、40×20、40×16 PTY 覆盖翻页、回车、空格、滚轮、可见行点击、缩放、调整尺寸、快速按键、聊天和弹窗。滚离退出开关首次回车零改写，再次回车正常切换；删除账号后翻页激活 6/6 通过。复审通过。
 
 R05：`go test -race -count=1 ./internal/{tui,i18n}` 和升级指南单页渲染通过。最小版两种尺寸分别验证离线手动警告、操作记录和启动静默。离线可控的 12/12 PTY 序列通过：限流、超时、自动与手动合并、连续手动、最新、发现更新后失败再成功。连续请求仅一次查询一次反馈；成功确认无需更新后旧提示清除。独立评审通过。
+
+R06：相关包 `go test -race -count=1 ./internal/{app,tui,overlay,presentation,danmaku,store}` 通过（presentation 无独立测试），`make check-gui`、`make gui` 和屏蔽词指南单页渲染通过。两种后端协议 × 三种模式 × 11 次状态检查，66/66；两种尺寸 PTY 改词 12/12。合并消息与资料行号、预览子进程异常恢复通过。Xvfb 实拍精美浮层命中隐藏、删除恢复；未实拍 Wayland 原生浮层。独立复审通过。

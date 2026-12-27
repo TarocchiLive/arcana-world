@@ -76,6 +76,7 @@ type Model struct {
 	appDir                   string
 	client                   *bili.Client
 	config                   config.Config
+	displayBlocked           presentation.BlockMatcher
 	theme                    tuiTheme
 	themeID                  string
 	darkBackground           bool
@@ -189,6 +190,7 @@ func New(ctx context.Context, s *store.Store, disk *journal.Log) (*Model, error)
 	in.CharLimit = 4096
 	m := &Model{ctx: ctx, store: s, config: cfg, client: c, journal: disk, obsClient: obs.NewClient(), width: 100, height: 32, input: in, status: i18n.T(i18n.TUIStatusReady), view: viewport.New(viewport.WithWidth(96), viewport.WithHeight(24))}
 	m.appDir = appDir
+	m.displayBlocked = cfg.Blocklist.DisplayMatcher()
 	m.chatInput = textarea.New()
 	m.chatInput.SetVirtualCursor(false)
 	m.chatInput.Prompt = "› "

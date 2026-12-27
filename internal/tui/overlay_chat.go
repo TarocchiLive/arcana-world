@@ -45,8 +45,13 @@ func (m *Model) syncOverlayChatSource() {
 	if len(entries) == 0 {
 		return
 	}
+	// 保存屏蔽词后，主列表可能还在等待重读，旧快照需要按新规则再筛一次。
+	var blocked presentation.BlockMatcher
+	if !slices.Equal(m.chat.blocklist.Global, m.config.Blocklist.Global) {
+		blocked = m.displayBlocked
+	}
 	var err error
-	c.text, c.roles, c.messages, err = m.outputTemplates.OverlayLines(entries, c.disabled, nil, len(entries), withSpeakers)
+	c.text, c.roles, c.messages, err = m.outputTemplates.OverlayLines(entries, c.disabled, blocked, len(entries), withSpeakers)
 	if err != nil {
 		m.warnOutputTemplates(err)
 	}
@@ -63,7 +68,7 @@ func (m *Model) overlayContent() overlay.Config {
 	c.cached, c.cachedSummary, c.cachedMode = true, summary, mode
 	c.content = overlay.Config{}
 	if mode != "danmaku" {
-		c.content.Text, c.content.TextRoles = presentation.OverlayStatus(m.room)
+		c.content.Text, c.content.TextRoles = presentation.OverlayStatus(m.room, m.displayBlocked)
 	}
 	if mode != "status" {
 		c.content.AppendChat(c.text, c.roles, c.messages)

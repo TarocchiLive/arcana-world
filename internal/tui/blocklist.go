@@ -170,9 +170,14 @@ func blocklistError(err error) string {
 
 // saveBlocklist 保存已规范化的屏蔽词，成功后刷新仍打开的屏蔽词列表。
 func (m *Model) saveBlocklist(b presentation.Blocklist, notice string) tea.Cmd {
+	displayChanged := !slices.Equal(m.config.Blocklist.Global, b.Global)
 	op := operation[struct{}]{label: i18n.TUIOperationSaveSettings, handle: func(m *Model, _ struct{}, err error, label i18n.Key) tea.Cmd {
 		if cmd, failed := m.resultError(label, err); failed {
 			return cmd
+		}
+		if displayChanged {
+			m.displayBlocked = m.config.Blocklist.DisplayMatcher()
+			m.overlayChat = overlayChatState{}
 		}
 		m.setChatBroadcast()
 		// 仅刷新仍打开的屏蔽词列表，不重新进入已关闭的弹层。

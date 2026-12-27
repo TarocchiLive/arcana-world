@@ -96,7 +96,7 @@ func (m *Model) readChat() tea.Cmd {
 	c.request++
 	request, revision, h := c.request, c.state.Revision, c.history
 	limit, showOther, blocklist := m.config.DanmakuLimit, m.config.DanmakuShowOther, m.config.Blocklist
-	blocked := blocklist.DisplayMatcher()
+	blocked := m.displayBlocked
 	if limit <= 0 {
 		limit = 30
 	}

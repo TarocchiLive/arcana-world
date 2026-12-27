@@ -14,7 +14,7 @@ import (
 )
 
 // OverlayStatus 生成合并模式和纯状态模式共用的单行标题与状态区。
-func OverlayStatus(room *domain.Room) (text, roles string) {
+func OverlayStatus(room *domain.Room, blocked BlockMatcher) (text, roles string) {
 	if room == nil {
 		return "Arcana World", "n"
 	}
@@ -22,7 +22,13 @@ func OverlayStatus(room *domain.Room) (text, roles string) {
 	if room.Live {
 		state = i18n.TUILiveOnline
 	}
-	return "Arcana World\n" + PlainText(room.Title, 200) + "\n" + i18n.T(state), "nnn"
+	title, kept := plainText(room.Title, 200)
+	// 匹配完整标题和清洗后的正文，不把界面补上的省略号当作标题内容。
+	visible := title[:kept]
+	if len(blocked) != 0 && (blocked.contains(room.Title) || visible != room.Title && blocked.contains(visible)) {
+		return "Arcana World\n" + i18n.T(state), "nn"
+	}
+	return "Arcana World\n" + title + "\n" + i18n.T(state), "nnn"
 }
 
 // OverlayLines 将最新优先的历史记录转为从旧到新的浮层文本及角色。

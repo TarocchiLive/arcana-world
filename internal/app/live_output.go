@@ -117,14 +117,19 @@ func (f *LiveOutput) Configure(ctx context.Context, s *store.Store, c config.Con
 	}
 	listening := source.AccountUID != "" && source.AccountUID == c.ActiveUID
 	voiceErr := f.configureVoice(ctx, s, &c, source.Generation, speak && listening)
-	base, panelErr := f.configurePanel(ctx, c.Overlay, room, executable)
+	var blocked presentation.BlockMatcher
+	// 异常退出的预览可能在本次配置中恢复为正常浮层。
+	if c.Overlay.Enabled {
+		blocked = c.Blocklist.DisplayMatcher()
+	}
+	base, panelErr := f.configurePanel(ctx, c.Overlay, room, blocked, executable)
 	result := errors.Join(voiceErr, panelErr)
 	if f.panel == nil && f.voice == nil {
 		return result
 	}
 	var chat *panelChat
 	if listening && f.panel != nil && !f.Preview && c.Overlay.Content != "status" {
-		chat = &panelChat{base: base, limit: c.DanmakuLimit, disabled: c.OverlayDisabledEvents, blocked: c.Blocklist.DisplayMatcher()}
+		chat = &panelChat{base: base, limit: c.DanmakuLimit, disabled: c.OverlayDisabledEvents, blocked: blocked}
 	}
 	if (chat != nil || f.voice != nil) && f.templates == nil {
 		templates, problems := presentation.LoadTemplates(s.Dir(), i18n.Language() == "en")
@@ -162,7 +167,7 @@ func (f *LiveOutput) configureVoice(ctx context.Context, s *store.Store, c *conf
 	return previous
 }
 
-func (f *LiveOutput) configurePanel(ctx context.Context, settings overlay.Settings, room *domain.Room, executable string) (overlay.Config, error) {
+func (f *LiveOutput) configurePanel(ctx context.Context, settings overlay.Settings, room *domain.Room, blocked presentation.BlockMatcher, executable string) (overlay.Config, error) {
 	var previous error
 	if f.panel != nil {
 		switch {
@@ -186,7 +191,7 @@ func (f *LiveOutput) configurePanel(ctx context.Context, settings overlay.Settin
 	} else {
 		f.previewChat = overlay.ChatPreview{}
 		if settings.Content != "danmaku" {
-			base.Text, base.TextRoles = presentation.OverlayStatus(room)
+			base.Text, base.TextRoles = presentation.OverlayStatus(room, blocked)
 		}
 	}
 	var err error
