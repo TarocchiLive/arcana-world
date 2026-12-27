@@ -113,6 +113,7 @@ impl Shell {
         window.open_alert_dialog(cx, move |dialog, _, _| {
             let shell = shell.clone();
             dialog
+                .entrance(gpui_kit::component::dialog::DialogEntrance::Fade)
                 .centered()
                 .confirm()
                 .width(px(520.))

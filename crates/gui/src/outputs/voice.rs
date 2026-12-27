@@ -228,6 +228,7 @@ fn confirm(
         let shell = shell.clone();
         let provider = provider.clone();
         dialog
+            .entrance(gpui_kit::component::dialog::DialogEntrance::Fade)
             .centered()
             .confirm()
             .title(title)

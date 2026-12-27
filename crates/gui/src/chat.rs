@@ -42,10 +42,14 @@ impl Chat {
             window,
             |shell, input, event: &InputEvent, window, cx| match event {
                 InputEvent::Change => {
-                    let value = input.read(cx).value();
-                    shell.chat.length = value.chars().count();
-                    shell.chat.blank = value.trim().is_empty();
-                    cx.notify();
+                    let text = input.read(cx).text();
+                    let length = text.len_chars();
+                    let blank = text.chunks().all(|chunk| chunk.trim().is_empty());
+                    if shell.chat.length != length || shell.chat.blank != blank {
+                        shell.chat.length = length;
+                        shell.chat.blank = blank;
+                        cx.notify();
+                    }
                 }
                 InputEvent::PressEnter { shift: false, .. } => shell.send_chat(window, cx),
                 InputEvent::Focus | InputEvent::Blur => cx.notify(),
@@ -148,10 +152,13 @@ impl Shell {
                     self.chat.audience = feed.audience.into();
                     redraw = true;
                 }
-                redraw |= !self.chat.feed.paused() && (feed.reset || !feed.messages.is_empty());
-                self.chat
-                    .feed
-                    .receive(feed.messages, feed.reset, feed.limit as usize, window, cx);
+                redraw |= self.chat.feed.receive(
+                    feed.messages,
+                    feed.reset,
+                    feed.limit as usize,
+                    window,
+                    cx,
+                );
             }
         }
         let hint = self.chat.placeholder();
@@ -187,7 +194,7 @@ impl Shell {
         }
         let req = Request {
             action: Action::SendChat as i32,
-            text: self.chat.draft.read(cx).value().to_string(),
+            text: self.chat.draft.read(cx).text().to_string(),
             ..Default::default()
         };
         if self.submit(req, cx) {
@@ -298,54 +305,44 @@ impl Shell {
                     cx.notify();
                 })),
             )
-            .child(help_button("chat", cx))
     }
 
     fn chat_side(&self, width: Pixels, cx: &Context<Self>) -> AnyElement {
         let compact = width <= px(900.);
         let disabled =
             self.room.is_none() || self.identity.active_uid.is_empty() || self.show_busy();
+        let audience = if self.chat.audience.is_empty() {
+            crate::tr("观众 —", "Viewers —").into()
+        } else {
+            self.chat.audience.clone()
+        };
         let tools = [
-            (ViewerGroup::Audience, crate::tr("观众", "Audience")),
-            (ViewerGroup::Fleet, crate::tr("大航海", "Fleet")),
-            (ViewerGroup::Admins, crate::tr("房管", "Moderators")),
-            (ViewerGroup::Blocks, crate::tr("黑名单", "Blacklist")),
-            (ViewerGroup::Mutes, crate::tr("禁言名单", "Muted users")),
+            (ViewerGroup::Audience, audience),
+            (ViewerGroup::Fleet, crate::tr("大航海", "Fleet").into()),
+            (ViewerGroup::Admins, crate::tr("房管", "Moderators").into()),
+            (ViewerGroup::Blocks, crate::tr("黑名单", "Blacklist").into()),
+            (
+                ViewerGroup::Mutes,
+                crate::tr("禁言名单", "Muted users").into(),
+            ),
         ];
-        let stats = div()
-            .flex_none()
-            .font_weight(FontWeight::SEMIBOLD)
-            .when_else(
-                compact,
-                |el| el.text_size(px(13.)).whitespace_nowrap(),
-                |el| {
-                    el.text_size(px(15.))
-                        .px_4()
-                        .py(px(14.))
-                        .border_1()
-                        .border_color(cx.theme().border)
-                        .rounded(px(12.))
-                        .bg(cx.theme().background)
-                },
-            )
-            .child(if self.chat.audience.is_empty() {
-                crate::tr("观众 —", "Audience —").into()
-            } else {
-                self.chat.audience.clone()
-            });
         let buttons = column()
             .gap_1()
             .flex_none()
             .when(compact, |el| el.flex_row())
             .children(tools.into_iter().map(|(group, label)| {
                 Button::new(("chat-tool", group as usize))
-                    .accessibility_label(label)
+                    .label(label)
                     .disabled(disabled)
                     .bg(cx.theme().background)
+                    .when(group == ViewerGroup::Audience, |b| {
+                        b.font_weight(FontWeight::SEMIBOLD)
+                            .tooltip(crate::tr("查看观众列表", "Open viewer list"))
+                    })
                     .when_else(
                         compact,
-                        |b| b.compact().label(label),
-                        |b| b.w_full().h(px(36.)).child(div().w_full().child(label)),
+                        |b| b.compact(),
+                        |b| b.w_full().h(px(36.)).justify_start(),
                     )
                     .on_click(cx.listener(move |shell, _, window, cx| {
                         shell.open_viewers(group, window, cx);
@@ -356,12 +353,10 @@ impl Shell {
                 .w_full()
                 .h(px(48.))
                 .flex_none()
-                .gap_2()
                 .px_3()
                 .bg(cx.theme().background)
                 .border_b_1()
                 .border_color(cx.theme().border)
-                .child(stats)
                 .child(buttons)
                 .overflow_x_scrollbar()
                 .into_any_element()
@@ -371,10 +366,8 @@ impl Shell {
                 .w(px(if width <= px(1100.) { 240. } else { 280. }))
                 .h_full()
                 .gap(px(10.))
-                .child(stats)
                 .child(
                     muted(crate::tr("观众与管理", "Viewers & moderation"))
-                        .mt(px(6.))
                         .px_1()
                         .text_size(px(12.))
                         .font_weight(FontWeight::SEMIBOLD),

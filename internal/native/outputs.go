@@ -50,17 +50,17 @@ func (b *backend) outputsSnapshot() *wire.Outputs {
 			o.VoiceDisabled = append(o.VoiceDisabled, event.ID)
 		}
 	}
-	appDir, dirErr := helperpath.ApplicationDir()
 	providers := tts.Providers()
 	o.Voice.Providers = make([]*wire.Provider, len(providers))
 	for i, provider := range providers {
 		p := encodeProvider(cfg.TTS, provider)
 		o.Voice.Providers[i] = p
-		if !p.Model {
+		if !p.Model || provider.ID != cfg.TTS.Provider {
 			continue
 		}
 		spec, _ := models.SpecFor(p.Id)
 		p.ArchiveSize = spec.ArchiveSize
+		appDir, dirErr := helperpath.ApplicationDir()
 		if dirErr != nil {
 			continue
 		}
@@ -77,7 +77,10 @@ func (b *backend) outputsSnapshot() *wire.Outputs {
 
 func encodeProvider(settings tts.Settings, provider tts.Provider) *wire.Provider {
 	p := &wire.Provider{Id: provider.ID, Label: i18n.T(provider.Name), Model: provider.Model}
-	settings.Provider = provider.ID
+	// 下拉菜单只需要名称。切换成功后再随回执发送当前供应商的参数和音色。
+	if settings.Provider != provider.ID {
+		return p
+	}
 	values := settings.Values()
 	p.Fields = make([]*wire.Parameter, len(provider.Fields))
 	for i, field := range provider.Fields {

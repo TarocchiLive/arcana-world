@@ -38,6 +38,7 @@ impl Shell {
             let shell = shell.clone();
             let picker = picker.clone();
             dialog
+                .entrance(gpui_kit::component::dialog::DialogEntrance::Fade)
                 .centered()
                 .width(px(470.))
                 .title(tr("选择浮层显示器", "Choose displays"))

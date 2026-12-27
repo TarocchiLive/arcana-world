@@ -49,8 +49,8 @@ enum Field {
 impl Field {
     fn label(self, settings: &Settings) -> &'static str {
         match self {
-            Self::Address => crate::tr("WebSocket 地址", "WebSocket address"),
-            Self::Password => crate::tr("密码", "Password"),
+            Self::Address => crate::tr("OBS WebSocket 地址", "OBS WebSocket address"),
+            Self::Password => crate::tr("OBS 密码", "OBS password"),
             Self::Proxy if settings.proxy_hidden => {
                 crate::tr("网络代理（已隐藏）", "Network proxy (hidden)")
             }
@@ -79,6 +79,7 @@ impl Field {
 struct Editor {
     input: Entity<InputState>,
     confirmed: Rope,
+    dirty: bool,
     _subscription: Subscription,
 }
 
@@ -89,6 +90,10 @@ impl Editor {
             match key {
                 Field::Address => state.placeholder("ws://127.0.0.1:4455"),
                 Field::BroadcastAddress => state.placeholder("127.0.0.1:7391"),
+                Field::Proxy if !settings.proxy_hidden => state.placeholder(crate::tr(
+                    "留空使用系统代理，输入 direct 直连",
+                    "Blank for system proxy, direct to bypass",
+                )),
                 Field::Limit => state
                     .min(1.)
                     .max(1000.)
@@ -102,7 +107,16 @@ impl Editor {
         let subscription = cx.subscribe(
             &input,
             move |shell, _, event: &InputEvent, cx| match event {
-                InputEvent::Change => cx.notify(),
+                InputEvent::Change => {
+                    // 输入框自己绘制文字，只有保存和撤销按钮显隐变化时才重建页面。
+                    let draft = shell.preferences.draft.as_mut().unwrap();
+                    let editor = draft.editors[key as usize].as_mut().unwrap();
+                    let dirty = editor.changed(cx);
+                    if editor.dirty != dirty {
+                        editor.dirty = dirty;
+                        cx.notify();
+                    }
+                }
                 InputEvent::PressEnter { .. } => shell.commit_field(key, false, cx),
                 InputEvent::Blur if key == Field::Limit => shell.commit_field(key, false, cx),
                 _ => {}
@@ -110,6 +124,7 @@ impl Editor {
         );
         Self {
             confirmed: input.read(cx).text().clone(),
+            dirty: false,
             input,
             _subscription: subscription,
         }
@@ -125,6 +140,7 @@ impl Editor {
             state.set_value(key.value(settings), window, cx);
         });
         self.confirmed = self.input.read(cx).text().clone();
+        self.dirty = false;
     }
 }
 
@@ -190,15 +206,14 @@ impl Draft {
         }
     }
 
-    // 直播台仅使用 OBS 两个字段；其余编辑器首次打开相应设置时再创建。
-    pub(super) fn prepare(&mut self, tab: usize, window: &mut Window, cx: &mut Context<Shell>) {
-        let fields: &[Field] = match tab {
-            CONNECTIONS => &[Field::Proxy],
-            BEHAVIOR => &[Field::Limit],
-            BROADCAST => &[Field::BroadcastAddress, Field::Token],
-            _ => return,
-        };
-        for &key in fields {
+    // 仅在首次打开设置时补齐编辑器，直播台使用的 OBS 草稿继续共用。
+    pub(super) fn prepare(&mut self, window: &mut Window, cx: &mut Context<Shell>) {
+        for key in [
+            Field::Limit,
+            Field::Proxy,
+            Field::BroadcastAddress,
+            Field::Token,
+        ] {
             self.editors[key as usize]
                 .get_or_insert_with(|| Editor::new(key, &self.settings, window, cx));
         }
@@ -241,7 +256,7 @@ impl Draft {
     fn editor(&self, key: Field, busy: bool, cx: &Context<Shell>) -> Div {
         let editor = self.control(key);
         let label = key.label(&self.settings);
-        let dirty = editor.changed(cx);
+        let dirty = editor.dirty;
         let disabled = busy
             || self.submitted == Some(key)
             || key == Field::Proxy && self.settings.proxy_locked
@@ -325,14 +340,10 @@ impl Draft {
         })
     }
 
-    pub(super) fn obs_fields(&self, studio: bool, busy: bool, cx: &Context<Shell>) -> Div {
+    pub(super) fn obs_fields(&self, busy: bool, cx: &Context<Shell>) -> Div {
         let settings = &self.settings;
-        let fields = if studio {
-            column().gap(px(14.))
-        } else {
-            fields_grid()
-        };
-        fields
+        column()
+            .gap(px(10.))
             .child(self.editor(Field::Address, busy, cx))
             .child(self.editor(Field::Password, busy, cx))
             .child(toggle(
@@ -349,29 +360,39 @@ impl Draft {
                 |s, checked| s.auto_stream = checked,
                 cx,
             ))
-            .child(field(
-                crate::tr("推流协议", "Stream protocol"),
-                Select::new(&self.protocol)
-                    .accessibility_label(crate::tr("推流协议", "Stream protocol"))
-                    .disabled(busy)
-                    .w_full()
-                    .h(px(36.)),
-            ))
-            .when(!studio, |fields| {
-                fields.child(self.editor(Field::Proxy, busy, cx))
-            })
+    }
+
+    pub(super) fn protocol(&self, busy: bool) -> Div {
+        let label = crate::tr("推流协议", "Stream protocol");
+        field(
+            label,
+            Select::new(&self.protocol)
+                .accessibility_label(label)
+                .disabled(busy)
+                .w_full()
+                .h(px(36.)),
+        )
     }
 
     pub(super) fn connections(&self, busy: bool, cx: &Context<Shell>) -> Div {
-        column()
-            .gap(px(18.))
-            .child(self.obs_fields(false, busy, cx))
-            .child(muted(crate::tr("密码不会回填，无需修改时保持为空。启动参数覆盖的设置为只读。", "Passwords are hidden. Leave blank unless replacing. Startup overrides are read-only.")))
+        let s = &self.settings;
+        self.obs_fields(busy, cx)
+            .child(self.editor(Field::Proxy, busy, cx))
+            .when(
+                s.proxy_locked || s.auto_connect_locked || s.auto_stream_locked,
+                |el| {
+                    el.child(muted(crate::tr(
+                        "启动参数指定的设置为只读。",
+                        "Startup overrides are read-only.",
+                    )))
+                },
+            )
     }
 
-    pub(super) fn behavior(&self, busy: bool, cx: &Context<Shell>) -> Div {
+    pub(super) fn chat(&self, busy: bool, cx: &Context<Shell>) -> Div {
         let s = &self.settings;
-        fields_grid()
+        column()
+            .gap(px(10.))
             .child(toggle(
                 crate::tr("接收弹幕", "Receive chat"),
                 s.listen,
@@ -387,6 +408,12 @@ impl Draft {
                 cx,
             ))
             .child(self.editor(Field::Limit, busy, cx))
+    }
+
+    pub(super) fn streaming(&self, busy: bool, cx: &Context<Shell>) -> Div {
+        let s = &self.settings;
+        column()
+            .gap(px(10.))
             .child(toggle(
                 crate::tr("退出时停止 OBS 推流", "Stop OBS streaming on exit"),
                 s.stop_obs,
@@ -401,39 +428,36 @@ impl Draft {
                 |s, v| s.stop_live = v,
                 cx,
             ))
+            .child(self.protocol(busy))
     }
 
     pub(super) fn broadcast(&self, busy: bool, cx: &Context<Shell>) -> Div {
         let s = &self.settings;
         column()
-            .child(fields_grid()
-                .child(toggle(crate::tr("启用 WebSocket 广播", "Enable WebSocket broadcast"), s.broadcast, busy || s.broadcast_locked,
-                    |s, v| s.broadcast = v, cx))
-                .child(self.editor(Field::BroadcastAddress, busy, cx))
-                .child(self.editor(Field::Token, busy, cx)))
-            .child(muted(crate::tr("向浏览器源或脚本转发弹幕和礼物等只读事件。建议仅监听 127.0.0.1。允许其他设备接入前请设置随机长令牌，更换令牌会断开已有客户端。", "Forward read-only chat and gift events to browser sources or scripts. Prefer 127.0.0.1. Set a long random token before allowing other devices. Replacing it disconnects clients.")))
-            .when(s.broadcast_locked, |page| page.child(muted(crate::tr("启动参数已指定广播地址，开关和地址为只读。", "Broadcast was set at launch. Its switch and address are read-only."))))
-            .when(s.broadcast && !s.listen, |page| page.child(muted(crate::tr("「行为」中的「接收弹幕」已关闭，广播将没有新事件。", "Receive chat is off in Behavior. No new events will be broadcast."))))
+            .gap(px(10.))
+            .child(self.editor(Field::BroadcastAddress, busy, cx))
+            .child(self.editor(Field::Token, busy, cx))
+            .child(toggle(
+                crate::tr("启用 WebSocket 广播", "Enable WebSocket broadcast"),
+                s.broadcast,
+                busy || s.broadcast_locked,
+                |s, v| s.broadcast = v,
+                cx,
+            ))
+            .child(muted(crate::tr("向浏览器源或脚本转发弹幕和礼物等事件。建议仅监听 127.0.0.1。允许其他设备接入前请设置随机长令牌，更换令牌将断开已有连接。", "Forward chat and gift events to browser sources or scripts. Prefer 127.0.0.1. Set a long random token before allowing other devices. Replacing it disconnects clients.")))
+            .when(s.broadcast_locked, |el| el.child(muted(crate::tr("启动参数已指定广播地址，开关和地址为只读。", "Broadcast was set at launch. Its switch and address are read-only."))))
+            .when(s.broadcast && !s.listen, |el| el.child(muted(crate::tr("「接收弹幕」已关闭，广播将没有新事件。", "Receive chat is off. No new events will be broadcast."))))
     }
 
     pub(super) fn updates(&self, busy: bool, cx: &Context<Shell>) -> Div {
-        fields_grid().child(toggle(
+        toggle(
             crate::tr("启动时检查更新", "Check for updates at startup"),
             self.settings.check_updates,
             busy,
             |s, v| s.check_updates = v,
             cx,
-        ))
+        )
     }
-}
-
-fn fields_grid() -> Div {
-    div()
-        .grid()
-        .grid_cols(2)
-        .w_full()
-        .gap_x(px(18.))
-        .gap_y(px(14.))
 }
 
 fn settings_request(settings: Settings) -> Request {
@@ -460,7 +484,7 @@ fn toggle(
                 crate::tr("关闭弹幕监听？", "Disable listening?"),
                 crate::tr(
                     "关闭后，弹幕列表、浮层、语音播报和广播都将收不到新消息。",
-                    "Chat, overlay, voice and broadcasts will stop receiving messages.",
+                    "Chat, Overlay, Speech and broadcasts will stop receiving messages.",
                 ),
                 crate::tr("停止监听", "Stop listening"),
                 window,
@@ -475,20 +499,18 @@ fn toggle(
             shell.submit(settings_request(settings), cx);
         }
     };
-    column().min_w_0().justify_end().child(
+    div().min_w_0().child(
         row()
             .id((ElementId::from(label), "toggle-row"))
-            .h(px(36.))
+            .min_h(px(30.))
             .gap(px(12.))
-            .px(px(10.))
-            .border_1()
-            .border_color(cx.theme().border)
-            .rounded(px(7.))
+            .rounded(px(6.))
             .when_else(
                 disabled,
                 |el| el.opacity(0.6),
                 |el| {
                     el.cursor_pointer()
+                        .hover(|style| style.bg(surface2(cx)))
                         .on_click(cx.listener(move |shell, _, window, cx| {
                             apply(shell, window, cx);
                         }))
@@ -551,6 +573,15 @@ impl Shell {
                 Field::Address => next.obs_url = value,
                 Field::BroadcastAddress => next.broadcast_addr = value,
                 Field::Proxy => {
+                    if !clear && draft.settings.proxy_hidden && value.trim().is_empty() {
+                        return self.notice(
+                            crate::tr(
+                                "请点击「清空」并确认删除已隐藏的代理凭据。",
+                                "Use Clear to confirm removal of hidden proxy credentials.",
+                            ),
+                            cx,
+                        );
+                    }
                     if value.contains(['@', '?', '#']) {
                         return self.notice(crate::tr("代理地址不能包含账号、密码、查询参数或片段。", "Remove credentials, query parameters and fragments from the proxy address."), cx);
                     }

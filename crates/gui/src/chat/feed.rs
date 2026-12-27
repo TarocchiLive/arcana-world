@@ -76,11 +76,14 @@ impl Feed {
     }
 
     fn near_end(&self) -> bool {
-        self.list.is_following_tail()
-            || self.list.item_count() == 0
+        if self.list.is_following_tail() {
+            return true;
+        }
+        let count = self.list.item_count();
+        count == 0
             || self
                 .list
-                .bounds_for_item(self.list.item_count() - 1)
+                .bounds_for_item(count - 1)
                 .is_some_and(|last| last.bottom() - self.list.viewport_bounds().bottom() < px(70.))
     }
 
@@ -104,12 +107,10 @@ impl Feed {
 
     // 重新筛选、撤回、恢复更新时，用序号找回原来正在阅读的那一行。
     fn replace_rows(&mut self, previous: &Messages) {
-        let follow = self.near_end();
-        let mut anchor = self.list.logical_scroll_top();
+        let anchor =
+            (!self.live.is_empty() && !self.near_end()).then(|| self.list.logical_scroll_top());
         self.list.reset(self.live.len());
-        if follow || self.live.is_empty() {
-            self.follow();
-        } else {
+        if let Some(mut anchor) = anchor {
             if let Some(message) = previous.get(anchor.item_ix) {
                 anchor.item_ix = self
                     .live
@@ -119,6 +120,8 @@ impl Feed {
             self.list.scroll_to(anchor);
             self.unread |=
                 self.live.back().map(|m| m.sequence) != previous.back().map(|m| m.sequence);
+        } else {
+            self.follow();
         }
     }
 
@@ -129,26 +132,31 @@ impl Feed {
         limit: usize,
         window: &mut Window,
         cx: &mut Context<Shell>,
-    ) {
+    ) -> bool {
+        let visible = !self.paused();
         let skip = messages.len().saturating_sub(limit);
         let messages = messages.into_iter().skip(skip).map(Rc::new);
         if reset {
             let next = messages.collect();
             let previous = std::mem::replace(&mut self.live, next);
-            if !self.paused() {
+            if visible {
                 self.replace_rows(&previous);
             }
         } else {
             let added = messages.len();
             let removed = (self.live.len() + added).saturating_sub(limit);
             if added == 0 && removed == 0 {
-                return;
+                return false;
             }
-            self.live.drain(..removed);
+            if removed > 0 {
+                self.live.drain(..removed);
+            }
             let start = self.live.len();
             self.live.extend(messages);
-            if !self.paused() {
-                let follow = self.near_end();
+            if visible {
+                // 已跟随时列表会自动贴底，不必每批都重设滚动锚点。
+                let following = self.list.is_following_tail();
+                let resume = !following && (self.live.is_empty() || self.near_end());
                 // 仅增删两端，保留中间行的测量结果及屏幕上的像素偏移。
                 if removed > 0 {
                     self.list.splice(0..removed, 0);
@@ -156,8 +164,10 @@ impl Feed {
                 if added > 0 {
                     self.list.splice(start..start, added);
                 }
-                if follow || self.live.is_empty() {
+                if resume {
                     self.follow();
+                } else if following {
+                    self.unread = false;
                 } else {
                     self.unread |= added > 0;
                 }
@@ -170,6 +180,7 @@ impl Feed {
         {
             self.hide_menu(true, window, cx);
         }
+        visible
     }
 
     fn scroll_key(&mut self, event: &KeyDownEvent, cx: &mut Context<Shell>) {
@@ -194,9 +205,9 @@ impl Feed {
 impl Shell {
     pub(in crate::chat) fn chat_messages(&self, cx: &Context<Self>) -> Div {
         let feed = &self.chat.feed;
-        let shell = cx.entity();
         let paused = feed.paused();
-        let warning = cx.theme().warning;
+        let theme = cx.theme();
+        let warning = theme.warning;
         let mut content = div()
             .id("chat-feed")
             .role(Role::Log)
@@ -216,11 +227,14 @@ impl Shell {
                 }),
             ));
         } else {
+            let shell = cx.entity();
+            let interactive = feed.menu.is_none() && self.chat.dialog.is_none();
+            let gold = rgb(if theme.is_dark() { 0xf5c562 } else { 0xa36a06 }).into();
             content = content
                 .child(
                     list(feed.list.clone(), move |index, window, cx| {
                         let feed = &shell.read(cx).chat.feed;
-                        feed.message_row(index, &shell, window, cx)
+                        feed.message_row(index, &shell, interactive, gold, window, cx)
                     })
                     .size_full(),
                 )

@@ -19,20 +19,21 @@ use gpui_kit::{
 };
 use std::collections::VecDeque;
 
-const LAYOUT: usize = 1;
-const PADDING: usize = 2;
-const TYPOGRAPHY: usize = 3;
-const COLORS: usize = 4;
-const OVERLAY_EVENTS: usize = 5;
-const VOICE: usize = 7;
-const PROVIDER: usize = 8;
-const VOICE_EVENTS: usize = 9;
+const LAYOUT: usize = 0;
+const PADDING: usize = 1;
+const TYPOGRAPHY: usize = 2;
+const COLORS: usize = 3;
+const OVERLAY_EVENTS: usize = 4;
+const VOICE: usize = 0;
+const PROVIDER: usize = 1;
+const VOICE_EVENTS: usize = 2;
 
 type Edit = Box<dyn FnOnce(&mut api::Outputs)>;
 
 #[derive(Default)]
 pub(super) struct Outputs {
-    tab: usize,
+    overlay_tab: usize,
+    voice_tab: usize,
     data: api::Outputs,
     form: Form,
     preview: bool,
@@ -42,13 +43,6 @@ pub(super) struct Outputs {
 }
 
 impl Outputs {
-    pub(super) fn new() -> Self {
-        Self {
-            tab: LAYOUT,
-            ..Self::default()
-        }
-    }
-
     // 只提交已确认的字段；未按保存的字体、供应商参数和密钥一律不随其他操作发出。
     fn draft(&self) -> api::Outputs {
         let voice = self.data.voice.as_ref().unwrap();
@@ -66,8 +60,7 @@ impl Outputs {
         }
     }
 
-    fn events(&self, window: &Window, cx: &Context<Shell>) -> Div {
-        let voice = self.tab == VOICE_EVENTS;
+    fn events(&self, voice: bool, window: &Window, cx: &Context<Shell>) -> Div {
         let disabled = disabled_events(&self.data, voice);
         let total = self.data.event_ids.len();
         let count = total - disabled.len();
@@ -226,7 +219,7 @@ impl Shell {
         if let Some(preview) = reply.overlay_preview {
             self.outputs.preview = preview;
         }
-        if action == Action::ChooseDisplays && self.page == Page::Outputs && reply.error.is_empty()
+        if action == Action::ChooseDisplays && self.page == Page::Overlay && reply.error.is_empty()
         {
             self.pick_displays(std::mem::take(&mut reply.displays), window, cx);
         }
@@ -235,12 +228,11 @@ impl Shell {
             if matches!(action, Action::Initialize | Action::ResetSettings) {
                 state.form = Form::default();
                 state.queued.clear();
-            } else if state.tab == PROVIDER
-                && state.data.voice.as_ref().map(|s| &s.provider)
-                    != data.voice.as_ref().map(|s| &s.provider)
+            } else if state.data.voice.as_ref().map(|s| &s.provider)
+                != data.voice.as_ref().map(|s| &s.provider)
             {
-                // 供应商回执可能晚于切入设置页；旧表单的字段下标和密钥不能跨供应商复用。
-                state.form = Form::default();
+                // 供应商回执可能晚于切页，旧供应商的字段下标和密钥不能复用。
+                state.form.forget_provider();
             }
             if action == Action::SaveOutputs {
                 state.form.accept_text(&state.data, &data, window, cx);
@@ -270,70 +262,55 @@ impl Shell {
             ))
             .into_any_element();
         };
-        let labels = [
-            tr("#浮层", "#Overlay"),
-            tr("位置与尺寸", "Position & size"),
-            tr("内边距", "Padding"),
-            tr("文字", "Typography"),
-            tr("配色", "Colors"),
-            tr("弹幕姬事件", "Overlay events"),
-            tr("#语音", "#Voice"),
-            tr("声音", "Voice"),
-            voice::settings_title(&voice.provider),
-            tr("语音事件", "Voice events"),
-        ];
+        let speech = self.page == Page::Voice;
+        let (title, tab, labels): (_, _, &[&'static str]) = if speech {
+            (
+                tr("语音播报", "Speech"),
+                state.voice_tab,
+                &[
+                    tr("声音", "Voice"),
+                    voice::settings_title(&voice.provider),
+                    tr("语音事件", "Voice events"),
+                ],
+            )
+        } else {
+            (
+                tr("浮层", "Overlay"),
+                state.overlay_tab,
+                &[
+                    tr("位置与尺寸", "Position & size"),
+                    tr("内边距", "Padding"),
+                    tr("文字", "Typography"),
+                    tr("配色", "Colors"),
+                    tr("弹幕姬事件", "Overlay events"),
+                ],
+            )
+        };
         let compact = window.viewport_size().width <= px(900.);
         let nav = subnav(
-            "outputs-nav",
-            &labels,
-            state.tab,
+            if speech { "speech-nav" } else { "overlay-nav" },
+            labels,
+            tab,
             &self.section_focus,
             compact,
             cx,
-            |shell, tab, _| {
-                if shell.outputs.tab != tab {
-                    shell.outputs.form = Form::default();
-                    shell.outputs.refresh_controls |=
+            move |shell, index, _| {
+                let state = &mut shell.outputs;
+                let current = if speech {
+                    &mut state.voice_tab
+                } else {
+                    &mut state.overlay_tab
+                };
+                if *current != index {
+                    state.form.leave();
+                    state.refresh_controls |=
                         matches!(shell.pending, Some((_, Action::SaveOutputs)));
-                    shell.outputs.tab = tab;
+                    *current = index;
                 }
             },
         );
-        let controls = div()
-            .grid()
-            .grid_cols(3)
-            .gap(px(10.))
-            .w_full()
-            .child(toggle(
-                "overlay-enabled",
-                tr("桌面浮层", "Desktop overlay"),
-                overlay.enabled,
-                state.data.overlay_locked,
-                true,
-                cx,
-                |shell, value, cx| {
-                    shell.change_overlay(cx, move |s| s.enabled = value);
-                },
-            ))
-            .child(toggle(
-                "overlay-preview",
-                tr("示例预览", "Sample preview"),
-                state.preview,
-                !overlay.enabled || busy,
-                true,
-                cx,
-                |shell, preview, cx| {
-                    shell.submit(
-                        Request {
-                            action: Action::PreviewOverlay as i32,
-                            preview,
-                            ..Default::default()
-                        },
-                        cx,
-                    );
-                },
-            ))
-            .child(toggle(
+        let controls = if speech {
+            toggle(
                 "tts-enabled",
                 tr("语音播报", "Speech"),
                 voice.enabled,
@@ -345,47 +322,78 @@ impl Shell {
                         data.voice.as_mut().unwrap().enabled = value
                     });
                 },
-            ));
-        let body = match state.tab {
-            OVERLAY_EVENTS | VOICE_EVENTS => state.events(window, cx),
-            VOICE => state
-                .form
-                .voice(voice, state.data.voice_locked && !voice.enabled, window, cx),
-            PROVIDER => state.form.provider(
+            )
+        } else {
+            div()
+                .grid()
+                .grid_cols(2)
+                .gap(px(10.))
+                .w_full()
+                .child(toggle(
+                    "overlay-enabled",
+                    tr("桌面浮层", "Desktop overlay"),
+                    overlay.enabled,
+                    state.data.overlay_locked,
+                    true,
+                    cx,
+                    |shell, value, cx| {
+                        shell.change_overlay(cx, move |s| s.enabled = value);
+                    },
+                ))
+                .child(toggle(
+                    "overlay-preview",
+                    tr("示例预览", "Sample preview"),
+                    state.preview,
+                    !overlay.enabled || busy,
+                    true,
+                    cx,
+                    |shell, preview, cx| {
+                        shell.submit(
+                            Request {
+                                action: Action::PreviewOverlay as i32,
+                                preview,
+                                ..Default::default()
+                            },
+                            cx,
+                        );
+                    },
+                ))
+        };
+        let body = match (speech, tab) {
+            (false, OVERLAY_EVENTS) | (true, VOICE_EVENTS) => state.events(speech, window, cx),
+            (true, VOICE) => {
+                state
+                    .form
+                    .voice(voice, state.data.voice_locked && !voice.enabled, window, cx)
+            }
+            (true, PROVIDER) => state.form.provider(
                 voice,
                 self.pending.map(|(_, action)| action),
                 &self.status,
                 window,
                 cx,
             ),
-            _ => state.form.overlay(state.tab, overlay, window, cx),
+            (false, _) => state.form.overlay(tab, overlay, window, cx),
+            _ => unreachable!(),
         };
         let panel = card(cx)
             .when(!compact, |el| el.flex_1())
             .p(px(20.))
-            .child(
-                heading(labels[state.tab])
-                    .text_size(px(16.))
-                    .line_height(px(24.)),
-            )
-            .child(body)
-            .when(state.tab >= VOICE, |panel| {
-                panel.child(muted(tr(
-                    "试听在运行 Arcana World 的电脑上播放。",
-                    "Voice preview plays on the computer running Arcana World.",
-                )))
-            });
-        column().w_full().flex_none()
-            .child(page_header(tr("输出", "Outputs"), tr(
-                "浮层和语音在运行 Arcana World 的电脑上输出；示例预览在关闭或离开本页后恢复实际内容。",
-                "Overlay and voice play on the computer running Arcana World. Preview shows samples there until you turn it off or leave this page.",
-            )).child(button("outputs-guide", tr("输出指南", "Output guide")).ghost()
-                .on_click(cx.listener(|shell, _, window, cx| {
-                    window.blur(cx);
-                    shell.open_help("outputs", cx);
-                }))))
+            .child(heading(labels[tab]).text_size(px(16.)).line_height(px(24.)))
+            .child(body);
+        column()
+            .w_full()
+            .flex_none()
+            .child(page_header(title, ""))
             .child(controls)
-            .child(row().items_start().gap(px(18.)).when(compact, |el| el.flex_col()).child(nav).child(panel))
+            .child(
+                row()
+                    .items_start()
+                    .gap(px(18.))
+                    .when(compact, |el| el.flex_col())
+                    .child(nav)
+                    .child(panel),
+            )
             .into_any_element()
     }
 }

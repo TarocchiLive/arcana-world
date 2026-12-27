@@ -212,20 +212,6 @@ pub(super) fn subnav(
         column().flex_none().w(px(210.)).gap(px(2.))
     };
     for (index, &label) in labels.iter().enumerate() {
-        if let Some(group) = label.strip_prefix('#') {
-            if compact {
-                continue;
-            }
-            menu = menu.child(
-                muted(group)
-                    .text_size(px(12.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .mx(px(10.))
-                    .mb_1()
-                    .when(index != 0, |el| el.mt(px(10.))),
-            );
-            continue;
-        }
         let current = selected == index;
         menu = menu.child(
             Button::new((id, index))
@@ -260,27 +246,13 @@ pub(super) fn subnav(
                 })),
         );
     }
-    let target = |reverse: bool| {
-        (1..=labels.len())
-            .map(|n| (selected + if reverse { labels.len() - n } else { n }) % labels.len())
-            .find(|&i| !labels[i].starts_with('#'))
-            .unwrap_or(selected)
-    };
-    let (prev, next) = (target(true), target(false));
-    let first = labels
-        .iter()
-        .position(|s| !s.starts_with('#'))
-        .unwrap_or(selected);
-    let last = labels
-        .iter()
-        .rposition(|s| !s.starts_with('#'))
-        .unwrap_or(selected);
+    let count = labels.len();
     menu.on_key_down(cx.listener(move |shell, e: &KeyDownEvent, window, cx| {
         let index = match e.keystroke.key.as_str() {
-            "up" | "left" => prev,
-            "down" | "right" => next,
-            "home" => first,
-            "end" => last,
+            "up" | "left" => (selected + count - 1) % count,
+            "down" | "right" => (selected + 1) % count,
+            "home" => 0,
+            "end" => count - 1,
             _ => return,
         };
         cx.stop_propagation();

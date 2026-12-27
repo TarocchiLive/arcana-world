@@ -482,6 +482,7 @@ impl Shell {
                 _ => title,
             };
             dialog
+                .entrance(gpui_kit::component::dialog::DialogEntrance::Fade)
                 .centered()
                 .p_0()
                 .gap_0()

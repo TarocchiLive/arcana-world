@@ -57,8 +57,10 @@ impl Chrome {
             2 => ThemeMode::Dark,
             _ => window.appearance().into(),
         };
-        Theme::change(mode, Some(window), cx);
-        palette(cx);
+        if cx.theme().mode != mode {
+            Theme::change(mode, Some(window), cx);
+            palette(cx);
+        }
     }
 
     pub(super) fn accept_theme(
@@ -103,6 +105,10 @@ impl Chrome {
             self.notices.pop_front();
         }
         self.notices.push_back(notice);
+    }
+
+    pub(super) fn clear_notices(&mut self) {
+        self.notices.clear();
     }
 
     fn dismiss(&mut self, id: u64, cx: &mut Context<Shell>) {
@@ -655,10 +661,12 @@ impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let compact = window.viewport_size().width <= px(900.);
         let chat = self.page == Page::Chat;
+        let fixed = matches!(self.page, Page::Chat | Page::Activity);
         let page = match self.page {
             Page::Studio => self.studio(window, cx),
             Page::Chat => self.chat(window, cx),
-            Page::Outputs => self.outputs(window, cx),
+            Page::Overlay | Page::Voice => self.outputs(window, cx),
+            Page::Activity => self.activity_view(cx).into_any_element(),
             Page::Accounts => self.accounts(window, cx),
             Page::Settings => self.settings(window, cx),
             Page::Guide => self.guide(window, cx),
@@ -671,7 +679,8 @@ impl Render for Shell {
                 |el| el.px(px(14.)).py(px(16.)),
                 |el| el.p(px(24.)).pb(px(if chat { 20. } else { 32. })),
             )
-            .when(chat, |el| el.h_full().when(compact, |el| el.p_0()))
+            .when(fixed, |el| el.h_full())
+            .when(chat && compact, |el| el.p_0())
             .child(page);
         let workspace = column()
             .gap_0()
@@ -690,7 +699,7 @@ impl Render for Shell {
                     .flex_1()
                     .min_h_0()
                     .w_full()
-                    .when(!chat, |el| {
+                    .when(!fixed, |el| {
                         el.overflow_y_scroll()
                             .track_scroll(&self.scroll)
                             .vertical_scrollbar(&self.scroll)

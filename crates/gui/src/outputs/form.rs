@@ -48,8 +48,21 @@ impl SelectItem for Choice {
         &self.index
     }
     fn matches(&self, query: &str) -> bool {
-        let query = query.to_lowercase();
-        self.title.to_lowercase().contains(&query) || self.id.to_lowercase().contains(&query)
+        // 音色和语言名使用中文及 ASCII 标识；普通搜索无需为每个候选分配三个字符串。
+        if query.is_empty() {
+            return true;
+        }
+        if !query.is_ascii() {
+            let query = query.to_lowercase();
+            return self.title.to_lowercase().contains(&query)
+                || self.id.to_lowercase().contains(&query);
+        }
+        [&self.title, &self.id].into_iter().any(|value| {
+            value
+                .as_bytes()
+                .windows(query.len())
+                .any(|part| part.eq_ignore_ascii_case(query.as_bytes()))
+        })
     }
 }
 
@@ -136,6 +149,12 @@ impl Form {
     pub(super) fn leave(&mut self) {
         self.texts.remove(&TextKey::Secret);
         self.clear_controls();
+    }
+
+    pub(super) fn forget_provider(&mut self) {
+        self.texts.retain(|key, _| *key == TextKey::Font);
+        self.selects.remove("backend");
+        self.selects.remove("voice");
     }
 
     pub(super) fn revert_controls(&mut self) {

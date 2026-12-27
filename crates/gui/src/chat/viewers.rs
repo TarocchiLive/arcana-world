@@ -171,6 +171,7 @@ impl Shell {
             let submit = body.clone();
             let cancel = body.clone();
             dialog
+                .entrance(gpui_kit::component::dialog::DialogEntrance::Fade)
                 .centered()
                 .width(px(if members { 840. } else { 496. }))
                 .close_button(false)

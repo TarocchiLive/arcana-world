@@ -145,7 +145,7 @@ impl Shell {
             .preferences
             .guide
             .get_or_insert_with(|| Guide::new(window, cx));
-        // 其他页面的「指南」按钮须清除旧搜索；通过侧栏返回则保留上次阅读的位置。
+        // 直播台的「指南」按钮须清除旧搜索；通过侧栏返回则保留上次阅读的位置。
         if let Some(topic) = self.preferences.help_topic.take() {
             guide.selected = topic;
             if guide.search.read(cx).text() != "" {
@@ -226,7 +226,7 @@ static TOPICS: std::sync::LazyLock<[Topic; 8]> = std::sync::LazyLock::new(|| {
 
 4. 点击顶栏的「开始直播」，核对确认内容。顶栏在每个页面都可用，并显示直播、OBS 和弹幕状态。以操作结果和直播状态为准；请求已提交不代表已经成功。
 
-停播也需要确认。关闭窗口退出程序时，会按退出设置清理直播、OBS 和辅助进程。请在「设置 › 行为」中分别确认是否停止 OBS 推流、关闭直播间。", "1. Open Accounts, scan the QR code with the Bilibili mobile app, and approve sign-in. If the QR code is unavailable, copy the link and open it in your phone's browser to verify; verification cannot be completed in a desktop browser. Your room loads automatically; if it does not appear, return to Studio and refresh the room.
+停播也需要确认。关闭窗口退出程序时，会按退出设置清理直播、OBS 和辅助进程。请在「设置 › 直播与退出」中分别确认是否停止 OBS 推流、关闭直播间。", "1. Open Accounts, scan the QR code with the Bilibili mobile app, and approve sign-in. If the QR code is unavailable, copy the link and open it in your phone's browser to verify; verification cannot be completed in a desktop browser. Your room loads automatically; if it does not appear, return to Studio and refresh the room.
 
 2. Check the title and category in Studio; Ready to go live lists the remaining steps. Switches and menus apply immediately. Numbers save when you leave the field or press Enter. Text fields save with Save or Enter; Esc discards unsaved edits.
 
@@ -234,7 +234,7 @@ static TOPICS: std::sync::LazyLock<[Topic; 8]> = std::sync::LazyLock::new(|| {
 
 4. Choose Go live in the top bar and review the confirmation. The top bar is available on every page and shows live, OBS, and chat status. Check the operation result and live state; an accepted request is not a confirmed success.
 
-Stopping also requires confirmation. Quitting applies the exit settings for a broadcast started in this window. Review both OBS and room settings in Settings › Behavior."),
+Stopping also requires confirmation. Quitting applies the exit settings for a broadcast started in this window. Review both OBS and room settings in Settings › Streaming & exit."),
     },
     Topic {
         id: "obs",
@@ -248,7 +248,7 @@ Stopping also requires confirmation. Quitting applies the exit settings for a br
 
 通常选择 RTMP 即可。使用 RTMPSRT 需要安装 libsrt 1.5，OBS 须与应用运行在同一台电脑上并保持连接。选择「SRT 优先」时，直播间没有 SRT 地址会退回 RTMP；「仅 SRT」不会自动切换。
 
-已连接只表示控制通道可用，不等于正在推流。断开 OBS 也不等于停播。开播、停播和退出时请查看操作结果，分别核对 OBS 和直播间状态。", "Enable the server under Tools → WebSocket Server Settings in OBS. A common address is ws://127.0.0.1:4455; use the actual port configured in OBS. Save the matching address and password in Studio or Settings › Connection, then connect.
+已连接只表示控制通道可用，不等于正在推流。断开 OBS 也不等于停播。开播、停播和退出时请查看操作结果，分别核对 OBS 和直播间状态。", "Enable the server under Tools → WebSocket Server Settings in OBS. A common address is ws://127.0.0.1:4455; use the actual port configured in OBS. Save the matching address and password in Studio or Settings › Connections, then connect.
 
 Auto-connect attempts to connect at application startup or when going live needs a connection. Automatic streaming starts OBS after live stream information has been obtained; disabling it prevents OBS from starting automatically.
 
@@ -294,40 +294,40 @@ Delay settings first load the platform's current value, then accept a nonnegativ
 
 点击说话人名字可查看用户资料。右键消息或点击消息右侧的「操作」，可复制正文、复制 UID、查看用户资料、打开主页、禁言、拉黑或设为房管。键盘可在消息上按 Shift+F10 打开菜单，Esc 关闭。神秘用户与没有有效身份的系统消息不提供用户管理操作。
 
-「观众」和「大航海」各显示前 20 名，支持刷新。「房管」「黑名单」「禁言名单」可查看已有名单、搜索用户名或 UID，并添加或解除相应状态。名单、用户资料和管理表单在浮窗中打开。禁言支持正整数小时或永久；管理写入均需确认。拉黑会解除与该用户的关系，并限制发言、投喂等互动。
+点击观众人数可打开观众列表。「观众」和「大航海」各显示前 20 名，支持刷新。「房管」「黑名单」「禁言名单」可查看已有名单、搜索用户名或 UID，并添加或解除相应状态。名单、用户资料和管理表单在浮窗中打开。禁言支持正整数小时或永久；管理写入均需确认。拉黑会解除与该用户的关系，并限制发言、投喂等互动。
 
 提交前点「取消」或按 Esc，会返回用户资料、名单或时长选择。表单点「返回」不保留未提交的搜索或时长输入；在非确认浮窗点「关闭」或按 Esc 退出管理。
 
-在「设置 › 行为」中调整监听开关、保留消息数和其他事件。「直播台 › 屏蔽词」可隐藏包含指定词的消息：全局屏蔽词既不显示也不播报，播报屏蔽词只跳过播报。应用离线期间错过的消息不会补录；历史检索仍在终端界面中提供。", "Prepare your room and OBS in Studio, then read and send messages in Chat. Messages may contain up to 40 characters. Enter sends; Shift+Enter adds a line break. Submitting clears the input; check the send result. Leaving the page discards unsubmitted input.
+在「设置 › 弹幕」中调整监听开关、保留消息数和其他事件。「直播台 › 屏蔽词」可隐藏包含指定词的消息：全局屏蔽词既不显示也不播报，播报屏蔽词只跳过播报。应用离线期间错过的消息不会补录；历史检索仍在终端界面中提供。", "Prepare your room and OBS in Studio, then read and send messages in Chat. Messages may contain up to 40 characters. Enter sends; Shift+Enter adds a line break. Submitting clears the input; check the send result. Leaving the page discards unsubmitted input.
 
 Pause updates to hold the displayed messages while receiving continues in the background. Choose Latest messages to return to the bottom. Leaving Chat ends the pause; returning loads the latest messages.
 
 Click a sender's name to view their profile. Right-click a message or choose Actions beside it to copy its text or UID, view the sender, open their homepage, mute, block, or appoint them as a moderator. With a message focused, Shift+F10 opens the menu and Esc closes it. Mystery users and system messages without a valid identity have no user-management actions.
 
-Audience and Fleet each show the top 20 members and support refresh. Moderators, Blacklist, and Muted users let you view existing lists, search by name or UID, and add or remove entries. Lists, profiles, and management forms open in dialogs. Mutes accept positive whole hours or a permanent duration. Changes require confirmation. Blocking removes the relationship with that user and restricts messaging, gifts, and other interactions.
+Click the audience count to open the viewer list. Audience and Fleet each show the top 20 members and support refresh. Moderators, Blacklist, and Muted users let you view existing lists, search by name or UID, and add or remove entries. Lists, profiles, and management forms open in dialogs. Mutes accept positive whole hours or a permanent duration. Changes require confirmation. Blocking removes the relationship with that user and restricts messaging, gifts, and other interactions.
 
 Confirmation dialogs show only Cancel and the named action. Before submitting, Cancel or Esc returns to the user profile, list, or duration selection. Back discards unsubmitted search and duration input. Outside confirmation, Close or Esc exits management and returns focus to the action entry point.
 
-Settings controls listening, the message limit, and additional events. Studio › Block words hides messages containing chosen words: global words are neither shown nor read aloud, and speech words are only skipped by speech. Messages missed while the application was offline are not fetched later. History search remains in the terminal interface. The interface language does not translate audience messages."),
+Use Settings › Chat to adjust listening, the message limit, and additional events. Studio › Block words hides messages containing chosen words: global words are neither shown nor read aloud, and speech words are only skipped by speech. Messages missed while the application was offline are not fetched later. History search remains in the terminal interface. The interface language does not translate audience messages."),
     },
     Topic {
-        id: "outputs",
-        title: crate::tr("弹幕浮层", "Chat overlay"),
+        id: "overlay",
+        title: crate::tr("浮层", "Overlay"),
         summary: crate::tr("开启浮层、选择显示器、调整外观和显示事件。", "Enable the overlay, choose displays, and configure appearance and events."),
-        body: crate::tr("在「输出」中选择浮层样式并启用。浮层显示在运行 Arcana World 的电脑上，半透明、不抢焦点，鼠标可穿透。
+        body: crate::tr("在「浮层」中选择样式并开启「桌面浮层」。浮层显示在运行 Arcana World 的电脑上，半透明、不抢焦点，鼠标可穿透。
 
-选择显示器，再调整位置、字体、颜色和透明度；在该电脑上查看实际效果。精美浮层可开启「无新消息时自动隐藏」并设置等待秒数：超时后面板约 0.8 秒内渐隐，新消息到达时立即渐显。
+选择显示器，再调整位置、字体、颜色和透明度；在该电脑上查看实际效果。精美浮层可显示观众头像，昵称右侧的粉丝牌显示简称和等级。还可开启「无新消息时自动隐藏」并设置等待秒数：超时后面板约 0.8 秒内渐隐，新消息到达时立即渐显。
 
-在浮层的事件选择中勾选需要显示的事件。内容来自收到的直播间事件，切换页面不会停止监听。
+在「弹幕姬事件」中勾选需要显示的事件。用「示例预览」查看效果，离开浮层页时会恢复真实内容。切换页面不会停止监听。
 
 为什么看不到浮层或弹幕？
 检查浮层开关、选中的显示器和外观设置；开启了自动隐藏时，面板会在无新消息时隐藏。确认弹幕监听已开启，当前直播间正在接收事件，检查对应事件是否已勾选，以及消息是否被屏蔽词隐藏。
 
-完整浮层说明：https://github.com/TarocchiLive/arcana-world/blob/main/cmd/arcana-world-overlay/README.md", "Choose an overlay style under Outputs and enable it. The overlay appears on the computer running Arcana World. It is semi-transparent, focus-free, and click-through.
+完整浮层说明：https://github.com/TarocchiLive/arcana-world/blob/main/cmd/arcana-world-overlay/README.md", "Under Overlay, choose a style and turn on Desktop overlay. The overlay appears on the computer running Arcana World. It is semi-transparent, focus-free, and click-through.
 
-Choose displays, then adjust position, typography, colors, and opacity. Check the result on that computer. Elegant overlay can hide itself when no new messages arrive: turn on Hide when no new messages and set the wait in seconds. The panel fades out over about 0.8 seconds and fades back in when a new message arrives.
+Choose displays, then adjust position, typography, colors, and opacity. Check the result on that computer. The Elegant overlay shows viewer avatars and a badge with the fan club’s short name and level next to the nickname. It can hide itself when no new messages arrive: turn on Hide when no new messages and set the wait in seconds. The panel fades out over about 0.8 seconds and fades back in when a new message arrives.
 
-Select which events the overlay should display. Content comes from received live events, and switching pages does not stop listening.
+Choose what to display under Overlay events. Use Sample preview to check the result. Leaving Overlay restores live content without stopping chat listening.
 
 Why is the overlay or chat not visible?
 Check the overlay switch, selected displays, and appearance settings; with automatic hiding on, the panel hides while there are no new messages. Make sure chat listening is enabled, the active room is receiving events, the relevant events are selected, and the messages are not hidden by block words.
@@ -336,7 +336,7 @@ Full overlay guide: https://github.com/TarocchiLive/arcana-world/blob/main/cmd/a
     },
     Topic {
         id: "tts",
-        title: crate::tr("语音播报", "Voice"),
+        title: crate::tr("语音播报", "Speech"),
         summary: crate::tr("选语音、配置云端密钥和本地模型、排查没有声音。", "Pick a voice, set up cloud keys and local models, and fix missing sound."),
         body: crate::tr("选哪种语音？
 Edge：免费，不用注册，选好音色就能用，偶尔会暂时连不上。
@@ -344,10 +344,10 @@ Edge：免费，不用注册，选好音色就能用，偶尔会暂时连不上�
 MeloTTS、Kokoro、Piper：本地语音，第一次要下载模型，之后不联网也能用。合成会占用电脑性能，玩游戏直播时留意。
 
 怎样开始？
-1. 在「输出」中选择语音供应商，打开它的设置。
+1. 在「语音播报」中选择语音供应商。
 2. 选择音色；云端语音填写 API Key，本地语音安装模型。
-3. 点「试听当前音色」，确认能听到声音。
-4. 在「选择语音播报事件」里勾选要读的内容，再打开语音播报。
+3. 点「试听语音」，确认能听到声音。
+4. 在「语音事件」里勾选要读的内容，再打开语音播报。
 声音从运行 Arcana World 的电脑播放。每个供应商的设置单独保存，换回来不用重新填写。
 
 千问
@@ -374,16 +374,16 @@ Piper：只说英语，美式女声，约 67 MB。
 试听正常但直播时不读：检查语音播报开关、弹幕监听和事件选择。语音播报只读打开后收到的新事件。
 
 怎样停下来？
-「停止当前播放并清空队列」会立刻停止正在读的内容；不想再读后续事件，就关闭语音播报。", "Which voice should I use?
+「停止播放并清空队列」会立刻停止正在读的内容；不想再读后续事件，就关闭语音播报。", "Which voice should I use?
 Edge: free, no sign-up. Pick a voice and it works, though it can be unreachable for a while now and then.
 Qwen and Doubao: paid cloud voices. More reliable, and you need your own API key.
 MeloTTS, Kokoro, and Piper: local voices. Download the model once, then they work offline. They use some of your computer's power, so keep an eye on it while streaming games.
 
 How do I start?
-1. Under Outputs, choose a voice provider and open its settings.
+1. Open Speech and choose a speech provider.
 2. Pick a voice. For a cloud voice, enter your API key; for a local voice, install the model.
 3. Choose Preview voice and make sure you can hear it.
-4. In Select spoken events, tick what should be read, then turn speech on.
+4. In Voice events, choose what should be read, then turn on Speech.
 Sound plays on the computer running Arcana World. Each provider keeps its own settings, so switching back does not lose them.
 
 Qwen
@@ -410,7 +410,7 @@ An error appears: check the network, proxy, API key, or model as the message say
 The preview works but nothing is read during a stream: check the speech switch, chat listening, and the selected events. Only events that arrive after you turn speech on are read.
 
 How do I stop it?
-Stop playback and clear the queue stops what is being read right away. To stop reading new events, turn speech off."),
+Choose Stop playback and clear queue to stop the current message immediately. To stop reading new events, turn speech off."),
     },
     Topic {
         id: "privacy",
@@ -422,9 +422,9 @@ Stop playback and clear the queue stops what is being read right away. To stop r
 
 界面不会显示已保存的登录 Cookie 或 OBS 密码。推流密钥只在主动查看时显示。切换或删除当前账号前，程序会检查并清理旧账号的直播状态，确认提示会说明影响。不要在身份切换进行中重复提交操作。移除只会删除本机登录信息，不会注销 B 站账号。
 
-启动参数中的临时覆盖仅本次运行生效，相关字段会禁用。在「设置 › 行为」中可分别控制退出时是否停止 OBS 推流、是否关闭直播间。停止推流不会关闭 OBS 程序。
+启动参数中的临时覆盖仅本次运行生效，相关字段会禁用。在「设置 › 直播与退出」中可分别控制退出时是否停止 OBS 推流、是否关闭直播间。停止推流不会关闭 OBS 程序。
 
-WebSocket 广播与控制 OBS 的 WebSocket 服务器不同。广播把弹幕、礼物等只读事件发给浏览器源或脚本。默认监听 127.0.0.1:7391，客户端使用 /ws 路径。建议先设置随机长令牌，不要在直播画面中展示带令牌的地址。
+「设置 › WebSocket 广播」与控制 OBS 的 WebSocket 服务器不同。广播把弹幕、礼物等只读事件发给浏览器源或脚本。默认监听 127.0.0.1:7391，客户端使用 /ws 路径。建议先设置随机长令牌，不要在直播画面中展示带令牌的地址。
 
 备份前请完全退出程序，复制用户目录下的 .arcana/world 文件夹。使用 --config-dir 时请备份实际指定的目录。系统密码库中的登录信息不会随目录迁移，更换电脑后需重新扫码。请勿公开备份文件。", "The native window runs locally and needs no browser or panel access token. See --help for startup options.
 
@@ -432,9 +432,9 @@ Scan with the Bilibili app under Accounts. Check the name and UID before signing
 
 Saved cookies and OBS passwords are hidden. Stream keys are only displayed on request. Switching or removing the active account may stop its broadcast and OBS stream. Check the confirmation carefully. Removing an account only deletes its local sign-in data.
 
-Command-line overrides disable the corresponding fields for this session. Settings › Behavior controls whether quitting stops OBS streaming and ends a broadcast started here. Stopping the stream does not quit OBS.
+Command-line overrides disable the corresponding fields for this session. Settings › Streaming & exit controls whether quitting stops OBS streaming and ends a broadcast started here. Stopping the stream does not quit OBS.
 
-WebSocket broadcast forwards read-only events to browser sources and scripts, separate from OBS control. The default address is 127.0.0.1:7391, path /ws. Set a long random token. Keep URLs containing tokens off stream.
+Settings › WebSocket broadcast forwards read-only events to browser sources and scripts, separate from OBS control. The default address is 127.0.0.1:7391, path /ws. Set a long random token. Keep URLs containing tokens off stream.
 
 Quit before backing up .arcana/world in your home directory or the path set by --config-dir. Credentials in the system keyring do not migrate with the directory. Sign in again on the new computer and keep backups private."),
     },
@@ -442,7 +442,7 @@ Quit before backing up .arcana/world in your home directory or the path set by -
         id: "troubleshooting",
         title: crate::tr("排查连接与操作失败", "Troubleshoot connections and operations"),
         summary: crate::tr("连接异常、OBS 失败、弹幕无消息和辅助程序错误。", "Connection problems, OBS errors, missing chat and helper failures."),
-        body: crate::tr("操作失败时，请查看通知和「设置 › 操作记录」。请求已提交不代表执行成功，请根据操作结果核对直播间状态，避免连点开播或重复发送。
+        body: crate::tr("操作失败时，请查看通知和「操作记录」。请求已提交不代表执行成功，请根据操作结果核对直播间状态，避免连点开播或重复发送。
 
 无法登录或加载房间：检查当前账号、网络和「设置 › 连接」中的网络代理。代理留空使用系统环境变量，输入 direct 直连。请勿在地址中填写账号、密码或查询参数。修改代理会重新连接并加载直播间。
 
@@ -450,19 +450,19 @@ OBS 连接失败：检查 WebSocket 服务器是否开启，以及地址、端�
 
 开播失败或黑屏：B 站要求身份验证时，在手机上按提示完成验证后重试。错误码 60045 表示平台限制，请按 B 站提示处理。房间显示「直播中」不代表 OBS 已推流。若关闭了自动推流，请手动开始。已推流但黑屏或无声时，检查 OBS 预览、场景来源和混音器。
 
-没有弹幕或语音：确认当前账号与房间、监听开关、屏蔽词和各输出的事件选择。在线语音合成需要网络，音频和浮层还需要对应辅助程序。
+没有弹幕或语音：确认当前账号与房间、监听开关、屏蔽词，以及「浮层」和「语音播报」的事件选择。在线语音合成需要网络，音频和浮层还需要对应辅助程序。
 
 设置无法修改：查看字段是否被启动参数覆盖，或是否有操作正在进行。
 
-需要详细原因时，查看数据目录下的 logs/arcana-world.log；以 --log-level debug 启动可记录更多细节。分享记录前请隐去房间隐私和推流密钥。清除应用数据会删除账号、配置、历史和日志并退出，不应作为第一步排障操作。", "Check notifications and Settings › Activity for the result before repeating a command.
+需要详细原因时，查看数据目录下的 logs/arcana-world.log；以 --log-level debug 启动可记录更多细节。分享记录前请隐去房间隐私和推流密钥。清除应用数据会删除账号、配置、历史和日志并退出，不应作为第一步排障操作。", "Check notifications and Activity for the result before repeating a command.
 
-Sign-in or room loading: check your account, network and proxy under Settings › Connection. Leave it blank for system settings or enter direct to bypass proxies. Omit credentials and query parameters. Changing proxy reloads the room.
+Sign-in or room loading: check your account, network and proxy under Settings › Connections. Leave it blank for system settings or enter direct to bypass proxies. Omit credentials and query parameters. Changing proxy reloads the room.
 
 OBS: enable the WebSocket server and check the address, port and password. Reconnect after editing settings.
 
 Stream failed or blank: complete any Bilibili identity check on your phone. Error 60045 indicates a platform restriction. Follow Bilibili's instructions. A live room does not mean OBS is streaming. Start streaming manually if necessary. Check the OBS preview, sources and mixer for missing video or audio.
 
-Missing chat or speech: verify account, room, listening, block words and output events. Online speech requires a network connection. Voice and overlay require their respective helpers.
+Missing chat or speech: verify account, room, listening, block words, and selected events in Overlay and Speech. Online speech requires a network connection. Voice and overlay require their respective helpers.
 
 Unavailable settings: check for startup overrides or pending operations.
 

@@ -67,14 +67,16 @@ impl Shell {
             Image::from_bytes(ImageFormat::Jpeg, bytes).to_image_data(renderer)
         });
         self.studio.decoding = Some(cx.spawn(async move |shell, cx| {
-            if let Ok(image) = decode.await {
-                let _ = shell.update(cx, |shell, cx| {
+            let result = decode.await;
+            let _ = shell.update(cx, |shell, cx| {
+                shell.studio.decoding = None;
+                if let Ok(image) = result {
                     if let Some(old) = shell.studio.thumbnail.replace(image) {
                         cx.drop_image(old, None);
                     }
                     cx.notify();
-                });
-            }
+                }
+            });
         }));
     }
 
@@ -260,7 +262,7 @@ impl Shell {
                             )),
                     )
                     .when(!room.cover_status.is_empty(), |el| {
-                        el.child(muted(room.cover_status.clone()))
+                        el.child(muted(tr_format!("封面{}", "Cover: {}", room.cover_status)))
                     }),
             )
     }

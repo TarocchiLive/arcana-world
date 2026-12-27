@@ -384,6 +384,7 @@ fn restore_dialog(window: &mut Window, cx: &mut Context<Shell>) {
         let shell = shell.clone();
         dialog
             .confirm()
+            .entrance(gpui_kit::component::dialog::DialogEntrance::Fade)
             .centered()
             .title(tr(
                 "恢复浮层默认外观？",

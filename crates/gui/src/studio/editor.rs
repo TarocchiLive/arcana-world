@@ -85,8 +85,8 @@ impl RoomEditor {
                         "Type a tag and press Enter; separate several with commas",
                     ),
                     Field::Global | Field::Voice => crate::tr(
-                        "输入屏蔽词后回车，多个词用逗号分隔",
-                        "Type a word and press Enter; separate several with commas",
+                        "多个词用逗号分隔，回车添加",
+                        "Separate words with commas. Enter to add.",
                     ),
                     _ => "",
                 },
@@ -236,9 +236,23 @@ impl Shell {
         let mut request = Request::default();
         match field {
             Field::Global | Field::Voice => {
-                let Some(mut words) = self.studio.editor.words.clone() else {
+                let Some(words) = &self.studio.editor.words else {
                     return;
                 };
+                if remove.is_none()
+                    && value
+                        .split([',', '，', '、', ';', '；', '\n', '\r'])
+                        .any(|word| word.trim().chars().nth(50).is_some())
+                {
+                    return self.notice(
+                        crate::tr(
+                            "单个屏蔽词最多 50 个字",
+                            "Use at most 50 characters per block word.",
+                        ),
+                        cx,
+                    );
+                }
+                let mut words = words.clone();
                 let list = if field == Field::Global {
                     &mut words.global
                 } else {
@@ -247,18 +261,6 @@ impl Shell {
                 if let Some(i) = remove {
                     list.remove(i);
                 } else {
-                    if value
-                        .split([',', '，', '、', ';', '；', '\n', '\r'])
-                        .any(|word| word.trim().chars().count() > 50)
-                    {
-                        return self.notice(
-                            crate::tr(
-                                "单个屏蔽词最多 50 个字",
-                                "Use at most 50 characters per block word.",
-                            ),
-                            cx,
-                        );
-                    }
                     list.push(value);
                 }
                 request.action = Action::SaveBlocklist as i32;
@@ -320,6 +322,7 @@ impl Shell {
             let tag = tag.clone();
             dialog
                 .confirm()
+                .entrance(gpui_kit::component::dialog::DialogEntrance::Fade)
                 .centered()
                 .width(px(520.))
                 .title(crate::tr("删除标签", "Remove tag"))
@@ -468,13 +471,10 @@ impl Shell {
                 "Up to 20 tags, 20 characters each.",
             ),
             Field::Global => crate::tr(
-                "弹幕列表和浮层都不显示，也不播报。",
-                "Hidden from chat and the overlay, and not read aloud.",
+                "包含屏蔽词的弹幕将不在弹幕和浮层中展示，并跳过语音播报",
+                "Messages containing blocked words are hidden from chat and the overlay and skipped by text-to-speech.",
             ),
-            Field::Voice => crate::tr(
-                "只跳过语音播报，弹幕照常显示。",
-                "Not read aloud; still shown in Chat.",
-            ),
+            Field::Voice => crate::tr("仅跳过语音播报。", "Skip text-to-speech only."),
             _ => unreachable!(),
         };
         let words = words.unwrap_or_default();
@@ -493,13 +493,12 @@ impl Shell {
             .child(muted(hint))
             .child(self.field_line(field, cx));
         if words.is_empty() {
-            body = body.child(muted(if field == Field::Tags {
-                crate::tr("暂无标签", "No tags yet")
-            } else {
-                crate::tr("暂无屏蔽词", "No words yet")
-            }));
+            if field == Field::Tags {
+                body = body.child(muted(crate::tr("暂无标签", "No tags yet")));
+            }
         } else if field == Field::Tags || words.len() <= 12 {
             let shell = cx.entity();
+            let busy = self.show_busy();
             body = body.child(
                 row()
                     .id(("word-list", field as usize))
@@ -508,7 +507,7 @@ impl Shell {
                     .max_h(px(220.))
                     .overflow_y_scroll()
                     .children(words.iter().enumerate().map(|(index, word)| {
-                        Self::word_chip(&shell, field, index, word, self.show_busy(), cx)
+                        Self::word_chip(&shell, field, index, word, busy, cx)
                     })),
             );
         } else {
@@ -524,6 +523,7 @@ impl Shell {
                 uniform_list(("word-rows", field as usize), rows, move |range, _, cx| {
                     let state = shell.read(cx);
                     let words = state.field_words(field).unwrap_or_default();
+                    let busy = state.show_busy();
                     range
                         .map(|row_index| {
                             let start = row_index * 2;
@@ -531,12 +531,7 @@ impl Shell {
                                 words.iter().enumerate().skip(start).take(2).map(
                                     |(index, word)| {
                                         div().flex_1().min_w_0().child(Self::word_chip(
-                                            &shell,
-                                            field,
-                                            index,
-                                            word,
-                                            state.show_busy(),
-                                            cx,
+                                            &shell, field, index, word, busy, cx,
                                         ))
                                     },
                                 ),
@@ -627,8 +622,8 @@ impl Shell {
     }
 
     pub(super) fn blocklist_card(&self, cx: &Context<Self>) -> Div {
-        let body = column().gap(px(14.))
-            .child(muted(crate::tr("昵称、弹幕内容、礼物名或其他事件文字包含屏蔽词时不显示或不播报，不区分大小写和全角／半角。弹幕历史仍完整保存，移除屏蔽词后重新显示。", "Messages whose name, text, gift or other event details contain a block word are hidden or not read aloud. Matching ignores letter case and full-width forms. Chat history keeps every message; removing a word shows its messages again.")).line_height(px(20.)))
+        let body = column()
+            .gap(px(14.))
             .child(self.word_field(Field::Global, cx))
             .child(self.word_field(Field::Voice, cx));
         panel(crate::tr("屏蔽词", "Block words"), None, body, cx)

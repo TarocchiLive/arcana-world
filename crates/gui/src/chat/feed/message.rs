@@ -76,7 +76,15 @@ fn body(
     let clickable = tone == Tone::Chat && has_speaker(message);
     let mut text =
         String::with_capacity(message.name.len() + message.medal.len() + message.text.len() + 32);
-    let mut highlights = Vec::with_capacity(4);
+    let deleted = message.deleted;
+    let style_body = !message.text.is_empty() && (deleted || tone == Tone::Highlight);
+    // 每行有一个昵称或事件标签，普通弹幕无需预留多个高亮区间。
+    let mut highlights = Vec::with_capacity(
+        1 + usize::from(message.mystery)
+            + usize::from(!message.medal.is_empty())
+            + usize::from(deleted)
+            + usize::from(style_body),
+    );
     let mut name_end = 0;
     if tone == Tone::Chat {
         if !message.name.is_empty() {
@@ -130,13 +138,12 @@ fn body(
     if !message.medal.is_empty() {
         chip(&message.medal, theme.primary, accent_soft(cx));
     }
-    let deleted = message.deleted;
     if deleted {
         chip(crate::tr("已撤回", "Removed"), muted, theme.muted);
     }
     let start = text.len();
     text.push_str(&message.text);
-    if start < text.len() && (deleted || tone == Tone::Highlight) {
+    if style_body {
         highlights.push((
             start..text.len(),
             HighlightStyle {
@@ -207,12 +214,13 @@ impl Feed {
         &self,
         index: usize,
         shell: &Entity<Shell>,
+        interactive: bool,
+        gold: Hsla,
         window: &Window,
         cx: &App,
     ) -> AnyElement {
         let message = &self.visible()[index];
         let theme = cx.theme();
-        let gold: Hsla = rgb(if theme.is_dark() { 0xf5c562 } else { 0xa36a06 }).into();
         let (label, tone) = event(&message.kind);
         let open = self
             .menu
@@ -267,15 +275,7 @@ impl Feed {
                     .when(tone == Tone::System, |el| {
                         el.text_color(theme.muted_foreground).text_size(px(13.))
                     })
-                    .child(body(
-                        message,
-                        label,
-                        tone,
-                        gold,
-                        shell,
-                        self.menu.is_none() && shell.read(cx).chat.dialog.is_none(),
-                        cx,
-                    )),
+                    .child(body(message, label, tone, gold, shell, interactive, cx)),
             )
             .child(self.menu_trigger(message, open, shell))
             .on_mouse_down(MouseButton::Right, {
@@ -305,10 +305,10 @@ impl Feed {
                     }
                 }
             });
-        div()
-            .w_full()
-            .when(tone == Tone::Highlight, |el| el.px_2().py_1())
-            .child(row)
-            .into_any_element()
+        if tone == Tone::Highlight {
+            div().w_full().px_2().py_1().child(row).into_any_element()
+        } else {
+            row.into_any_element()
+        }
     }
 }

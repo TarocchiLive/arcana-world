@@ -16,6 +16,7 @@ macro_rules! tr_format {
 }
 
 mod accounts;
+mod activity;
 mod chat;
 mod chrome;
 mod dialogs;
@@ -29,7 +30,7 @@ use gpui_kit::{
     component::{self, WindowExt},
     *,
 };
-use std::{cell::RefCell, collections::VecDeque, rc::Rc};
+use std::{cell::RefCell, rc::Rc};
 use ui::*;
 
 gpui_kit::actions!(arcana, [Quit]);
@@ -117,20 +118,24 @@ pub fn run(client: Client, english: bool) -> Result<(), String> {
 enum Page {
     Studio,
     Chat,
-    Outputs,
+    Overlay,
+    Voice,
     Accounts,
     Settings,
+    Activity,
     Guide,
 }
 
 impl Page {
-    fn all() -> [(Self, &'static str); 6] {
+    fn all() -> [(Self, &'static str); 8] {
         [
             (Self::Studio, tr("直播台", "Studio")),
             (Self::Chat, tr("弹幕", "Chat")),
-            (Self::Outputs, tr("输出", "Outputs")),
+            (Self::Overlay, tr("浮层", "Overlay")),
+            (Self::Voice, tr("语音播报", "Speech")),
             (Self::Accounts, tr("账号", "Accounts")),
             (Self::Settings, tr("设置", "Settings")),
+            (Self::Activity, tr("操作记录", "Activity")),
             (Self::Guide, tr("帮助", "Help")),
         ]
     }
@@ -195,7 +200,7 @@ struct Shell {
     obs: Obs,
     controlled_live: bool,
     startup_obs: bool,
-    activity: VecDeque<SharedString>,
+    activity: activity::Activity,
     status: SharedString,
     version: SharedString,
     page: Page,
@@ -263,7 +268,7 @@ impl Shell {
             obs: Obs::default(),
             controlled_live: false,
             startup_obs: false,
-            activity: VecDeque::new(),
+            activity: activity::Activity::default(),
             status: tr("正在读取配置…", "Loading settings…").into(),
             version: SharedString::default(),
             page: Page::Studio,
@@ -272,7 +277,7 @@ impl Shell {
             chrome: chrome::Chrome::default(),
             chat: chat::Chat::new(window, cx),
             studio: studio::Studio::new(window, cx),
-            outputs: outputs::Outputs::new(),
+            outputs: outputs::Outputs::default(),
             preferences: preferences::Preferences::default(),
         };
         shell.request(Action::Initialize, cx);
@@ -286,6 +291,7 @@ impl Shell {
         if !window.has_active_dialog(cx) {
             window.open_alert_dialog(cx, |dialog, _, _| {
                 dialog
+                    .entrance(component::dialog::DialogEntrance::Fade)
                     .centered()
                     .confirm()
                     .title(tr("退出 Arcana World？", "Quit Arcana World?"))
@@ -422,9 +428,10 @@ impl Shell {
                 && !self.canceling
                 && self.pending.is_some_and(|(id, _)| id == reply.operation_id)
             {
-                self.busy_delay = None;
-                self.status = reply.progress.into();
-                cx.notify();
+                if self.busy_delay.take().is_some() || self.status.as_str() != reply.progress {
+                    self.status = reply.progress.into();
+                    cx.notify();
+                }
                 return;
             }
             if reply.chat.is_some() {
@@ -433,7 +440,9 @@ impl Shell {
             if !reply.thumbnail.is_empty() {
                 self.apply_thumbnail(&mut reply, cx);
             }
-            if let Some(obs) = reply.obs {
+            if let Some(obs) = reply.obs
+                && self.obs != obs
+            {
                 self.obs = obs;
                 cx.notify();
             }
@@ -492,7 +501,7 @@ impl Shell {
         } else if !reply.notice.is_empty() {
             if action == Action::Initialize {
                 self.status = std::mem::take(&mut reply.notice).into();
-                self.activity.push_front(self.status.clone());
+                self.activity.push(self.status.clone(), false);
             } else {
                 self.feedback(reply.notice.clone().into(), false, cx);
             }
@@ -529,9 +538,9 @@ impl Shell {
                 message.clone()
             };
         }
-        self.activity.push_front(message.clone());
-        self.activity.truncate(200);
-        self.chrome.notify(message, warning, cx);
+            self.chrome.notify(message.clone(), warning, cx);
+        }
+        self.activity.push(message, warning);
         cx.notify();
     }
 
@@ -542,8 +551,10 @@ impl Shell {
             {
                 return;
             }
-            if self.page == Page::Outputs {
+            if matches!(self.page, Page::Overlay | Page::Voice) {
                 self.leave_outputs(cx);
+            }
+                self.chrome.clear_notices();
             }
         }
         self.page = page;
