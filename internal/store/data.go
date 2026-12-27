@@ -72,9 +72,37 @@ func (s *Store) clearData() error {
 	if err := checkPaths.run(s.dir); err != nil {
 		return fmt.Errorf(i18n.T(i18n.StoreClearNotStarted), err)
 	}
+	if err := s.clearCredentials(); err != nil {
+		return err
+	}
+	if err := removePaths.run(s.dir); err != nil {
+		logger.Error("clear data failed", "stage", "files", "dir", s.dir, "err", err)
+		return fmt.Errorf(i18n.T(i18n.StoreClearDataFailed), err)
+	}
+	logger.Info("data cleared", "dir", s.dir, "accounts", len(s.config.Accounts), "backend", storageName(s.backend.Storage()))
+	s.config = DefaultConfig()
+	return nil
+}
+
+func (s *Store) clearCredentials() error {
+	backend := s.backend
+	if auto, ok := backend.(*automaticBackend); ok {
+		selected, err := auto.backend()
+		if err != nil {
+			return fmt.Errorf(i18n.T(i18n.StoreClearNotStarted), secretError(i18n.T(i18n.StoreClearCredentials), err))
+		}
+		backend = selected
+	}
+	// 文件凭据由清单整份移除。先按正常读取规则检查，保留损坏的原件供恢复。
+	if file, ok := backend.(*fileBackend); ok {
+		if _, err := file.read(); err != nil && !errors.Is(err, keyring.ErrNotFound) {
+			return fmt.Errorf(i18n.T(i18n.StoreClearNotStarted), secretError(i18n.T(i18n.StoreClearCredentials), err))
+		}
+		return nil
+	}
 	var failures []error
 	deleteAccount := func(uid string) {
-		if err := s.backend.Delete("account:" + uid); err != nil && !errors.Is(err, keyring.ErrNotFound) {
+		if err := backend.Delete("account:" + uid); err != nil && !errors.Is(err, keyring.ErrNotFound) {
 			s.credentialFailed("clear_delete_account", uid, err)
 			failures = append(failures, secretError(i18n.T(i18n.StoreDeleteAccountCredentials), err))
 		}
@@ -90,11 +118,11 @@ func (s *Store) clearData() error {
 	if unlistedActiveUID != "" {
 		deleteAccount(unlistedActiveUID)
 	}
-	if err := s.backend.Delete("obs-password"); err != nil && !errors.Is(err, keyring.ErrNotFound) {
+	if err := backend.Delete("obs-password"); err != nil && !errors.Is(err, keyring.ErrNotFound) {
 		s.credentialFailed("clear_delete_obs_password", "", err)
 		failures = append(failures, secretError(i18n.T(i18n.StoreDeleteObsPassword), err))
 	}
-	if err := s.backend.Delete("websocket-token"); err != nil && !errors.Is(err, keyring.ErrNotFound) {
+	if err := backend.Delete("websocket-token"); err != nil && !errors.Is(err, keyring.ErrNotFound) {
 		s.credentialFailed("clear_delete_websocket_token", "", err)
 		failures = append(failures, secretError(i18n.T(i18n.StoreDeleteWebSocketToken), err))
 	}
@@ -103,22 +131,16 @@ func (s *Store) clearData() error {
 			if !field.Secret {
 				continue
 			}
-			if err := s.backend.Delete(ttsSecretKey(provider.ID, field.ID)); err != nil && !errors.Is(err, keyring.ErrNotFound) {
+			if err := backend.Delete(ttsSecretKey(provider.ID, field.ID)); err != nil && !errors.Is(err, keyring.ErrNotFound) {
 				s.credentialFailed("clear_delete_tts_secret", "", err)
 				failures = append(failures, secretError(i18n.T(i18n.TTSSecretDelete), err))
 			}
 		}
 	}
 	if err := errors.Join(failures...); err != nil {
-		logger.Error("clear data aborted", "stage", "credentials", "failures", len(failures), "backend", storageName(s.backend.Storage()))
+		logger.Error("clear data aborted", "stage", "credentials", "failures", len(failures), "backend", storageName(backend.Storage()))
 		return fmt.Errorf(i18n.T(i18n.StoreClearDataFailed), err)
 	}
-	if err := removePaths.run(s.dir); err != nil {
-		logger.Error("clear data failed", "stage", "files", "dir", s.dir, "err", err)
-		return fmt.Errorf(i18n.T(i18n.StoreClearDataFailed), err)
-	}
-	logger.Info("data cleared", "dir", s.dir, "accounts", len(s.config.Accounts), "backend", storageName(s.backend.Storage()))
-	s.config = DefaultConfig()
 	return nil
 }
 
@@ -160,10 +182,10 @@ func (pass cleanupPass) run(base string) error {
 		files  []string
 		prefix string
 	}{
+		{"credentials", []string{credentialFile}, ".secrets-"},
 		{"danmaku", []string{"history.db"}, ""},
 		// journal.lock 不含用户数据，必须保留同一锁文件，避免等待者锁住旧文件。
 		{"logs", []string{"arcana-world.log"}, ".journal-"},
-		{"credentials", []string{credentialFile}, ".secrets-"},
 		{"templates", []string{"overlay.zh-CN.yaml", "overlay.en.yaml", "tts.zh-CN.yaml", "tts.en.yaml"}, ""},
 	} {
 		info, err := root.Lstat(child.name)

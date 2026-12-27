@@ -185,6 +185,7 @@
   "termimage.terminal_size_failed": "图片预览：获取终端尺寸失败：%w",
   "termimage.terminal_size_unsupported": "图片预览：此平台不支持获取终端尺寸",
   "store.cleared": "应用数据已进入清除流程，请重新启动应用",
+  "store.clear_credentials": "清除凭据",
   "store.clear_not_started": "尚未删除任何数据：%w",
   "store.clear_data_failed": "清除未完成，部分数据可能已删除：%w",
   "store.clear_directory_required": "%q 应为目录，请先移走占用该路径的文件",

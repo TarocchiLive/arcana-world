@@ -185,6 +185,7 @@
   "termimage.terminal_size_failed": "preview: terminal size: %w",
   "termimage.terminal_size_unsupported": "preview: terminal sizing unsupported on this platform",
   "store.cleared": "Application data clearing has started; restart the application",
+  "store.clear_credentials": "clear credentials",
   "store.clear_not_started": "No data was erased: %w",
   "store.clear_data_failed": "Cleanup failed. Some data may have been erased: %w",
   "store.clear_directory_required": "%q should be a directory. Move the file at that path first.",

@@ -65,3 +65,5 @@ R15：`make check-gui`、`make gui`、GUI fmt/Clippy 通过。Linux Xvfb 2× 缩
 R16：`make check-gui`、`make gui`、GUI fmt/Clippy 通过。Xvfb 中英文真实窗口与本地回执：400×280 可见单行记录由 0 到 3，320×280 最新行完整，400×610 标题不再折行。空状态、Home/PageDown/End、多行、OBS 失败、直播分区提示、返回弹幕与桌面布局通过。两种语言在隔离剪贴板逐字比对：暂停快照 35 条，恢复后 36 条并显示最新错误。两份独立评审通过。
 
 R17：`make check-gui`、`make gui`、GUI fmt/Clippy 通过。Xvfb 中英文原生窗口实测账号、OBS、广播异常及本地回执；400×280、320 宽、竖屏和桌面下最新提示可见，底部操作记录可点击。三条及重复警告按原顺序全部复制；中英文详情可展开、滚到结尾并关闭，混合长文复制 681 字符。暂停与恢复复制仍为 35/36 条。独立评审与复审通过。
+
+R18：`go test -race -count=1 ./internal/{store,tui,app,i18n}`、`make check-gui`、`make gui`、数据指南渲染通过。12 个合成账号、4 项服务凭据的 strace：正常 file 读取/重写从 16/16 变为 1/0；损坏 auto 从 16/0 到 1/0。双语 PTY 的 file/auto、0/3 账号共 8 组恢复建议由 4 或 7 次减至 1 次。Xvfb 双语保留原件、索引与历史，修复后重试通过；空对象、缺失文件、独立密钥环错误、路径冲突、并发清除与独立评审通过。

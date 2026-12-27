@@ -173,6 +173,7 @@ const (
 	StoreSaveAccountCredentials          Key = "store.save_account_credentials"
 	StoreSaveObsPassword                 Key = "store.save_obs_password"
 	StoreCleared                         Key = "store.cleared"
+	StoreClearCredentials                Key = "store.clear_credentials"
 	StoreClearNotStarted                 Key = "store.clear_not_started"
 	StoreClearDataFailed                 Key = "store.clear_data_failed"
 	StoreClearDirectoryRequired          Key = "store.clear_directory_required"

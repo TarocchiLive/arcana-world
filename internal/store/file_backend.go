@@ -23,15 +23,19 @@ func newFileBackend(dir string) Backend { return &fileBackend{dir: dir} }
 
 func (*fileBackend) Storage() StorageKind { return StorageFile }
 
-func (b *fileBackend) Get(user string) (string, error) {
+func (b *fileBackend) read() (map[string]string, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	root, err := b.open(false)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	defer root.Close()
-	values, err := readCredentials(root)
+	return readCredentials(root)
+}
+
+func (b *fileBackend) Get(user string) (string, error) {
+	values, err := b.read()
 	if err != nil {
 		return "", err
 	}

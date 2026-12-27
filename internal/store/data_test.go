@@ -133,6 +133,33 @@ func TestClearDataConflictPreservesAccountAndHistory(t *testing.T) {
 	}
 }
 
+func TestClearDataPreservesDamagedCredentialFile(t *testing.T) {
+	dir := t.TempDir()
+	disk, err := journal.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer disk.Close()
+	if err := os.Mkdir(filepath.Join(dir, "credentials"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "credentials", credentialFile)
+	const damaged = `{"obs-password":"first","obs-password":"second"}`
+	if err := os.WriteFile(path, []byte(damaged), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(dir, Options{CredentialBackend: "auto"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FinishShutdown(disk, nil, true); !errors.Is(err, ErrCredentialCorrupt) {
+		t.Fatalf("expected damaged credentials to stop cleanup: %v", err)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != damaged {
+		t.Fatalf("cleanup lost the original credentials: %v", err)
+	}
+}
+
 type clearingBackend struct {
 	memoryBackend
 	dir string
