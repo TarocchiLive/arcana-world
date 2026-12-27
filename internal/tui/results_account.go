@@ -172,11 +172,11 @@ func (m *Model) handleFaceResult(value string, err error, label i18n.Key) tea.Cm
 // 切换或删除账号可能已停止旧直播，但后续本地操作仍可能失败。
 func (m *Model) applyOldRoom(value app.AccountOutcome) {
 	if value.OldRoom != nil {
-		m.room = value.OldRoom
-		if !m.room.Live {
-			m.stream = nil
-			m.reveal = false
+		// 切换前的停播检查只查询房间主体，没有重新读取标签。
+		if m.room != nil && value.OldRoom.ID == m.room.ID {
+			value.OldRoom.Tags = m.room.Tags
 		}
+		m.adoptRoom(value.OldRoom)
 		m.obsState = m.obsClient.Snapshot()
 	}
 }

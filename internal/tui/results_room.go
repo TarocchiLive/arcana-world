@@ -13,17 +13,26 @@ func refreshOperation() operation[domain.Room] {
 	return operation[domain.Room]{label: i18n.TUIOperationRefreshRoom, discardOnCancel: true, handle: (*Model).handleRefreshResult}
 }
 
-func (m *Model) handleRefreshResult(value domain.Room, err error, label i18n.Key) tea.Cmd {
-	if cmd, failed := m.resultError(label, err); failed {
-		return cmd
-	}
-	room := value
-	m.room = &room
-	if !room.Live {
+func (m *Model) adoptRoom(room *domain.Room) {
+	if !room.Live || (m.room != nil && m.room.ID != room.ID) {
 		m.stream = nil
 		m.reveal = false
 	}
-	m.log(i18n.T(i18n.TUILogRoomRefreshed))
+	m.room = room
+}
+
+func (m *Model) handleRefreshResult(room domain.Room, err error, label i18n.Key) tea.Cmd {
+	if room.ID == 0 {
+		cmd, _ := m.resultError(label, err)
+		return cmd
+	}
+	// 标签单独查询，失败也不能丢掉已确认的直播状态。
+	m.adoptRoom(&room)
+	if err != nil {
+		m.warn(i18n.T(i18n.RoomTagsUnavailable))
+	} else {
+		m.log(i18n.T(i18n.TUILogRoomRefreshed))
+	}
 	return m.finishResult()
 }
 
@@ -155,17 +164,19 @@ func (m *Model) handleAnnouncementResult(value *string, err error, label i18n.Ke
 	return m.completeOperation(label, err)
 }
 
-func tagsOperation() operation[*[]domain.RoomTag] {
-	return operation[*[]domain.RoomTag]{label: i18n.RoomTagsOperation, discardOnCancel: false, handle: (*Model).handleTagsResult}
+func tagsOperation() operation[[]domain.RoomTag] {
+	return operation[[]domain.RoomTag]{label: i18n.RoomTagsOperation, handle: (*Model).handleTagsResult}
 }
 
-// handleTagsResult 以重新读取的列表更新界面（部分失败时也是），并刷新仍打开的标签弹层。
-func (m *Model) handleTagsResult(value *[]domain.RoomTag, err error, label i18n.Key) tea.Cmd {
-	if value != nil && m.room != nil {
-		m.room.Tags = *value
-	}
+// 更新可能部分生效，回读失败时不能继续编辑旧列表。
+func (m *Model) handleTagsResult(tags []domain.RoomTag, err error, label i18n.Key) tea.Cmd {
+	m.room.Tags = tags
 	if m.mode == "pick" && m.editKind == tagsKind {
-		m.showTags()
+		if tags == nil {
+			m.mode = ""
+		} else {
+			m.showTags()
+		}
 	}
 	return m.completeOperation(label, err)
 }
