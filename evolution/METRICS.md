@@ -1,0 +1,31 @@
+# 质量门槛与基线
+
+## 可重复的评估
+
+1. 使用同一源码、工具链和输入，改动前记录观察，改动后重跑相关包与调用方，使用 `go test -race -count=1`。原生适配层用 `make check-gui`。按改动范围选择，不能用默认 Go 测试代替带标签的原生测试。
+2. 从仓库根运行以下隔离步骤。诊断应成功且不创建数据。终端内用 2、5、8、9 查看弹幕、账号、设置、操作记录，q 后回车取消，再 q、右、回车确认退出。运行中另开实例以同目录保存默认界面应被拒绝，退出后重试应成功。
+
+```sh
+mkdir -p .local
+d=$(mktemp -d .local/quality.XXXXXXXX)
+go build -o "$d/arcana-world" ./cmd/arcana-world
+client() { "$d/arcana-world" --config-dir "$d/state" --credential-backend memory "$@"; }
+client --doctor && test ! -e "$d/state"
+mkdir -m 700 "$d/state"
+printf '%s\n' '{"obs_auto_connect":false,"obs_auto_stream":false,"update_check_disabled":true,"proxy":"http://127.0.0.1:1"}' > "$d/state/config.json"
+client --lang zh-CN --tui
+client --lang en --tui
+client --default-tui
+```
+
+3. UI 用 120×36 中文和 40×20 英文 PTY 覆盖常规、手机宽度与异常，核对实际输出与退出状态；窄终端不是原生手机应用。涉及平台操作时用本地 HTTP/WS 及虚构账号。性能改动固定样本记录前后耗时与分配。独立评审无未解阻断项，验收条件全部通过才提交。未运行的场景写明边界。
+
+## 初始基线 e55e959
+
+Linux amd64，Go 1.27.4。核心抽样命令：`go test -race -count=1 ./internal/{app,store,tui,bili,obs,journal,i18n,danmaku}`，8/8 包通过。最小版只读诊断、目录锁冲突与释放通过。启动和历史查询使用独立数据，不连接真实平台。
+
+| 场景 | 测量方法 | 初始结果 |
+| --- | --- | --- |
+| 恢复账号 | 预存 UID 7，离线身份接口返回同 UID 新昵称；分别允许和拒绝写账号。比较账号名及启动前后配置文件标识。 | 允许写时配置被替换；拒写时未登录；失效身份被拒绝 |
+| 刷新房间 | 房间 202 主体有效，标签返回业务错误 | 直播页无房间 |
+| 手动检查更新 | 设置页选中检查更新，代理指向未监听的本机端口，查看通知及操作记录 | 两种宽度均无失败反馈 |
