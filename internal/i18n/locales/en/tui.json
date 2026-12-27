@@ -99,7 +99,7 @@
   "tui.log.recent_categories_failed": "Failed to fetch recent categories; local history and all categories remain available: ",
   "tui.log.room_refreshed": "Room status refreshed",
   "tui.log.settings_saved": "Settings saved",
-  "tui.login.keyring_retry": "\n\nCheck credential storage permissions and unlock the system keyring / Secret Service, then press Enter to retry.\nIf the keyring is absent or unreachable, retrying automatically uses plaintext file storage.\nEsc Discard login.",
+  "tui.login.keyring_retry": "Resolve the error, then press Enter to retry. To scan again, press Esc to return to Accounts.",
   "tui.login.unsaved_title": "Login credentials have not been saved",
   "tui.logs.empty": "No operations recorded.",
   "tui.logs.title": "Activity · Last 200 entries",

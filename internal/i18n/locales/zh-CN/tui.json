@@ -99,7 +99,7 @@
   "tui.log.recent_categories_failed": "最近分区获取失败，仍可使用本地最近记录和完整分类：",
   "tui.log.room_refreshed": "直播间状态已刷新",
   "tui.log.settings_saved": "设置已保存",
-  "tui.login.keyring_retry": "\n\n请检查凭据存储权限并解锁系统密钥环 / Secret Service 后按 Enter 重试。\n密钥环不存在或无法连接时，重试会自动使用明文文件存储。\nEsc 放弃本次登录。",
+  "tui.login.keyring_retry": "请按错误提示处理后按 Enter 重试。需要重新扫码时，按 Esc 返回账号页。",
   "tui.login.unsaved_title": "登录凭据尚未保存",
   "tui.logs.empty": "暂无操作记录。",
   "tui.logs.title": "操作记录 · 最近 200 条",

@@ -49,3 +49,5 @@ R07：`cargo fmt --check -p arcana-gui`、`cargo clippy --locked -p arcana-gui -
 R08：`make check-gui`、`make gui`、GUI 范围的 Rust fmt/clippy 和帮助页渲染通过。Xvfb 实测 800×560 高缩放从看不到输入到能滚动 8 条样例、暂停恢复、打开名单、发送多行文字并切页。1280×720 中文、1320×850、900×1220 竖屏、2400×1520 横屏、动态调整大小、拒绝重试、未登录禁发和开播分区校验均通过。独立复审通过。
 
 R09：`go test -race -count=1 ./internal/{tui,app,danmaku,tts,overlay}`、`make check-gui`、`make gui` 通过。合成输入为 65 条中 2 条可播，修复前三条消费路径均只收到第 65 条，修复后均收到第 1、65 条。63/64/65/129/158 条及阻塞队列共 18 组通过；实测阻塞时 130 条有 5 条排队、125 条记为队满跳过。撤回、空洞、迟到结果、续读失败恢复、清队列、静止修订追赶通过。PTY 核对队列计数和缺少组件错误；离线记录合成与播放输入，未调用云服务。独立评审通过。
+
+R10：`go test -race -count=1 ./internal/{store,app,tui,bili,obs,i18n}`、`make proto`、`make check-gui`、`make gui`、`make check-rust`、排障单页渲染通过。两尺寸终端 14 组异常未改写配置及已有凭据，另测退出失败明确报告、10 组账号恢复与切换；Xvfb 桌面/竖屏验证缺失、损坏、重试按钮及验证成功但房间失败，已验证身份可发弹幕。两份独立评审通过。

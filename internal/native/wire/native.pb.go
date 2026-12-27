@@ -1133,9 +1133,11 @@ func (x *Account) GetName() string {
 }
 
 type Identity struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Accounts      []*Account             `protobuf:"bytes,1,rep,name=accounts,proto3" json:"accounts,omitempty"`
-	ActiveUid     string                 `protobuf:"bytes,2,opt,name=active_uid,json=activeUid,proto3" json:"active_uid,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Accounts []*Account             `protobuf:"bytes,1,rep,name=accounts,proto3" json:"accounts,omitempty"`
+	// 已选择的账号用于恢复和停播校验，只有当前客户端验证通过后才算登录。
+	ActiveUid     string `protobuf:"bytes,2,opt,name=active_uid,json=activeUid,proto3" json:"active_uid,omitempty"`
+	Verified      bool   `protobuf:"varint,3,opt,name=verified,proto3" json:"verified,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1182,6 +1184,13 @@ func (x *Identity) GetActiveUid() string {
 		return x.ActiveUid
 	}
 	return ""
+}
+
+func (x *Identity) GetVerified() bool {
+	if x != nil {
+		return x.Verified
+	}
+	return false
 }
 
 type Login struct {
@@ -2824,11 +2833,12 @@ const file_native_proto_rawDesc = "" +
 	" \x01(\bR\adeletedJ\x04\b\b\x10\t\"/\n" +
 	"\aAccount\x12\x10\n" +
 	"\x03uid\x18\x01 \x01(\tR\x03uid\x12\x12\n" +
-	"\x04name\x18\x02 \x01(\tR\x04name\"V\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\"r\n" +
 	"\bIdentity\x12+\n" +
 	"\baccounts\x18\x01 \x03(\v2\x0f.native.AccountR\baccounts\x12\x1d\n" +
 	"\n" +
-	"active_uid\x18\x02 \x01(\tR\tactiveUid\"\xab\x01\n" +
+	"active_uid\x18\x02 \x01(\tR\tactiveUid\x12\x1a\n" +
+	"\bverified\x18\x03 \x01(\bR\bverified\"\xab\x01\n" +
 	"\x05Login\x12\x15\n" +
 	"\x06qr_png\x18\x01 \x01(\fR\x05qrPng\x12!\n" +
 	"\fpending_name\x18\x02 \x01(\tR\vpendingName\x12\x18\n" +

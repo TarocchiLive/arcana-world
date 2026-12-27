@@ -458,13 +458,19 @@ func (s *Store) Load(uid string) (domain.Account, error) {
 	raw, err := s.backend.Get("account:" + uid)
 	if err != nil {
 		s.credentialFailed("load_account", uid, err)
+		if errors.Is(err, keyring.ErrNotFound) {
+			return domain.Account{}, &credentialError{
+				message:  fmt.Sprintf(i18n.T(i18n.StoreAccountCredentialsMissing), uid),
+				category: keyring.ErrNotFound,
+			}
+		}
 		return domain.Account{}, secretError(i18n.T(i18n.StoreReadAccountCredentials), err)
 	}
 	var cookies map[string]string
 	if err = json.Unmarshal([]byte(raw), &cookies); err != nil || len(cookies) == 0 {
 		// 不记录解码错误，其中可能含有凭据片段。
 		logger.Error("account credentials invalid", "uid", uid, "backend", storageName(s.backend.Storage()), "cookies", len(cookies))
-		return domain.Account{}, errors.New(i18n.T(i18n.StoreAccountCredentialsInvalid))
+		return domain.Account{}, fmt.Errorf(i18n.T(i18n.StoreAccountCredentialsInvalid), uid)
 	}
 	addCookieSecrets(cookies)
 	logger.Debug("account credentials loaded", "uid", uid, "backend", storageName(s.backend.Storage()), "cookies", len(cookies))

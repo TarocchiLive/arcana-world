@@ -221,7 +221,7 @@ impl Shell {
     fn can_send_chat(&self, input: &TextareaState) -> bool {
         self.chat.connected
             && self.room.is_some()
-            && !self.identity.active_uid.is_empty()
+            && self.identity.verified
             && self.pending.is_none()
             && !input.is_composing()
             && input.text().len_chars() <= 40
@@ -382,7 +382,7 @@ impl Shell {
     }
 
     fn chat_tools_disabled(&self) -> bool {
-        self.room.is_none() || self.identity.active_uid.is_empty() || self.show_busy()
+        self.room.is_none() || !self.identity.verified || self.show_busy()
     }
 
     fn chat_tools(&self) -> [(ViewerGroup, SharedString); 5] {

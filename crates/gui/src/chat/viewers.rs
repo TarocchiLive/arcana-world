@@ -75,10 +75,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let Some(room) = &self.room else { return };
-        if self.pending.is_some()
-            || self.identity.active_uid.is_empty()
-            || window.has_active_dialog(cx)
-        {
+        if self.pending.is_some() || !self.identity.verified || window.has_active_dialog(cx) {
             return;
         }
         let room_id = room.id;

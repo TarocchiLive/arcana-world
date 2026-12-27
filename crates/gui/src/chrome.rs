@@ -361,7 +361,7 @@ impl Shell {
             .identity
             .accounts
             .iter()
-            .find(|a| a.uid == self.identity.active_uid);
+            .find(|a| self.identity.verified && a.uid == self.identity.active_uid);
         let initial = account
             .and_then(|a| a.name.chars().next())
             .unwrap_or('?')
@@ -515,7 +515,7 @@ impl Shell {
         let connected = self.obs.connected;
         let busy = self.show_busy();
         let connecting = busy && self.pending.is_some_and(|(_, a)| a == Action::ConnectObs);
-        let (label, action) = if self.identity.active_uid.is_empty() {
+        let (label, action) = if !self.identity.verified {
             (crate::tr("登录账号", "Sign in"), None)
         } else if self.room.is_none() {
             (

@@ -114,7 +114,7 @@ impl Shell {
                                 .truncate(),
                         ),
                 );
-            if active {
+            if active && identity.verified {
                 let green: Hsla = rgb(if cx.theme().is_dark() {
                     0x4cc38a
                 } else {
@@ -134,6 +134,14 @@ impl Shell {
                         .text_size(px(12.5))
                         .child(div().size(px(7.)).rounded_full().bg(green))
                         .child(crate::tr("使用中", "In use")),
+                );
+            } else if active {
+                item = item.child(
+                    button("retry-account", crate::tr("重试验证", "Retry sign-in"))
+                        .disabled(self.show_busy())
+                        .on_click(cx.listener(|shell, _, window, cx| {
+                            shell.open_action(Action::RefreshRoom, window, cx);
+                        })),
                 );
             } else {
                 item = item.child(

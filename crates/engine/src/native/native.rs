@@ -181,8 +181,11 @@ pub struct Account {
 pub struct Identity {
     #[prost(message, repeated, tag="1")]
     pub accounts: ::prost::alloc::vec::Vec<Account>,
+    /// 已选择的账号用于恢复和停播校验，只有当前客户端验证通过后才算登录。
     #[prost(string, tag="2")]
     pub active_uid: ::prost::alloc::string::String,
+    #[prost(bool, tag="3")]
+    pub verified: bool,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Login {
