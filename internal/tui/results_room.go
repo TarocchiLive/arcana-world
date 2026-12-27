@@ -14,6 +14,7 @@ func refreshOperation() operation[domain.Room] {
 }
 
 func (m *Model) adoptRoom(room *domain.Room) {
+	m.setChatTarget(room.ID)
 	if !room.Live || (m.room != nil && m.room.ID != room.ID) {
 		m.stream = nil
 		m.reveal = false

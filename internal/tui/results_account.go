@@ -86,12 +86,19 @@ func (m *Model) handlePollResult(value domain.LoginPoll, err error, label i18n.K
 	return m.nextPoll()
 }
 
+func (m *Model) setAccount(account *domain.Account) {
+	if account == nil || m.account == nil || m.account.UID != account.UID {
+		m.setChatTarget(0)
+	}
+	m.account = account
+	m.syncChat()
+}
+
 func (m *Model) handleRestoreResult(account *domain.Account, err error, label i18n.Key) tea.Cmd {
 	if cmd, failed := m.resultError(label, err); failed {
 		return cmd
 	}
-	m.account = account
-	m.syncChat()
+	m.setAccount(account)
 	return m.refresh()
 }
 
@@ -140,13 +147,12 @@ func (m *Model) handleDeleteResult(value app.AccountOutcome, err error, label i1
 	}
 	out := value
 	if out.Client != nil {
-		m.account = nil
 		m.room = nil
 		m.stream = nil
 		m.reveal = false
 		m.session.Release(m.client)
 		m.client = out.Client
-		m.syncChat()
+		m.setAccount(nil)
 	}
 	m.log(i18n.T(i18n.TUILogAccountRemoved))
 	return m.finishResult()
@@ -182,12 +188,11 @@ func (m *Model) applyOldRoom(value app.AccountOutcome) {
 }
 func (m *Model) adoptAccount(value app.AccountOutcome) tea.Cmd {
 	a := value
-	m.account = &a.Account
 	registerAccountSecrets(a.Account)
 	logger.Info("account switched", "uid", a.Account.UID, "previous_room_stopped", a.OldRoom != nil)
 	m.session.Release(m.client)
 	m.client = a.Client
-	m.syncChat()
+	m.setAccount(&a.Account)
 	m.room = nil
 	m.stream = nil
 	m.reveal = false

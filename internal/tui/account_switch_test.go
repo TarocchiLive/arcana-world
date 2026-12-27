@@ -112,12 +112,16 @@ func TestAccountSwitchConfirmationCoversSavedAndQRAccounts(t *testing.T) {
 	if err := m.obsClient.Connect(context.Background(), endpoint, ""); err != nil {
 		t.Fatal(err)
 	}
+	m.chatInput.SetValue("message for the old account")
 	if cmd := m.perform("account:" + target.UID); cmd != nil || m.mode != "confirm" {
 		t.Fatal("saved account switched without confirmation")
 	}
 	m.modalKey(tea.KeyPressMsg{Code: tea.KeyEnter}) // 默认取消。
 	if m.store.Config().ActiveUID != "42" || stops.Load() != 0 || !state.active.Load() || state.stops.Load() != 0 {
 		t.Fatal("cancel changed identity or broadcast")
+	}
+	if m.chatInput.Value() != "message for the old account" {
+		t.Fatal("cancel lost the current account's draft")
 	}
 	m.mode = "qr"
 	cmd := (taskResult[domain.LoginPoll]{operation: pollOperation(), value: domain.LoginPoll{Code: 0, Account: &target}}).apply(m)
@@ -137,6 +141,9 @@ func TestAccountSwitchConfirmationCoversSavedAndQRAccounts(t *testing.T) {
 	result.apply(m)
 	if m.account.UID != "7" || m.store.Config().ActiveUID != "7" || stops.Load() != 1 || state.active.Load() || state.stops.Load() != 1 {
 		t.Fatal("confirmed switch did not stop old live/OBS streams and commit new identity")
+	}
+	if m.chatInput.Value() != "" {
+		t.Fatal("new account inherited the previous account's draft")
 	}
 }
 

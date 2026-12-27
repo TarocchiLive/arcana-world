@@ -130,6 +130,7 @@ type Model struct {
 	mode, editKind, prompt   string
 	input                    textinput.Model
 	chatInput                textarea.Model
+	chatTargetRoom           int64
 	choices                  []choice
 	selected                 int
 	pickerTop                int

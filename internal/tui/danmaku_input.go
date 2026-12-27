@@ -28,6 +28,16 @@ func (m *Model) chatComposerView(l workspaceLayout) string {
 	return view
 }
 
+// 同一账号重新验证时房间会暂时置空，保留上次确认的发送目标。账号变化时传入 0。
+func (m *Model) setChatTarget(roomID int64) {
+	if roomID == 0 || (m.chatTargetRoom != 0 && m.chatTargetRoom != roomID) {
+		if m.chatInput.Value() != "" {
+			m.chatInput.Reset()
+		}
+	}
+	m.chatTargetRoom = roomID
+}
+
 func (m *Model) updateChatInput(msg tea.Msg) tea.Cmd {
 	atBottom := m.view.AtBottom()
 	// 将剩余字符额度换算为组件使用的显示格数限制。
