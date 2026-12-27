@@ -288,7 +288,7 @@ Delay settings first load the platform's current value, then accept a nonnegativ
         id: "chat",
         title: crate::tr("弹幕与用户管理", "Chat and user management"),
         summary: crate::tr("收发弹幕、查看观众与大航海，以及管理房管、黑名单和禁言。", "Send messages, view Audience and Fleet lists, and manage moderators, blocked users, and mutes."),
-        body: crate::tr("在「直播台」准备房间与 OBS，在「弹幕」查看和发送消息。每条最多 40 个字符；Enter 发送，Shift+Enter 换行。提交后清空输入，请查看发送结果；切换页面不保留未提交内容。
+        body: crate::tr("在「直播台」准备房间与 OBS，在「弹幕」查看和发送消息。每条最多 40 个字符；Enter 发送，Shift+Enter 换行。发送成功后清空原稿；失败时可修改后重发。等待结果时改写的内容会保留。离开弹幕页会清空输入。
 
 暂停更新只停住页面内容，后台仍在接收。向上翻阅时点「最新消息」回到底部。离开弹幕页会结束暂停，返回时显示最新消息。
 
@@ -298,7 +298,7 @@ Delay settings first load the platform's current value, then accept a nonnegativ
 
 提交前点「取消」或按 Esc，会返回用户资料、名单或时长选择。表单点「返回」不保留未提交的搜索或时长输入；在非确认浮窗点「关闭」或按 Esc 退出管理。
 
-在「设置 › 弹幕」中调整监听开关、保留消息数和其他事件。「直播台 › 屏蔽词」可隐藏包含指定词的消息：全局屏蔽词既不显示也不播报，播报屏蔽词只跳过播报。应用离线期间错过的消息不会补录；历史检索仍在终端界面中提供。", "Prepare your room and OBS in Studio, then read and send messages in Chat. Messages may contain up to 40 characters. Enter sends; Shift+Enter adds a line break. Submitting clears the input; check the send result. Leaving the page discards unsubmitted input.
+在「设置 › 弹幕」中调整监听开关、保留消息数和其他事件。「直播台 › 屏蔽词」可隐藏包含指定词的消息：全局屏蔽词既不显示也不播报，播报屏蔽词只跳过播报。应用离线期间错过的消息不会补录；历史检索仍在终端界面中提供。", "Prepare your room and OBS in Studio, then read and send messages in Chat. Messages may contain up to 40 characters. Enter sends; Shift+Enter adds a line break. A successful send clears the original draft. If sending fails, edit it or try again. Edits made while waiting are kept. Leaving Chat clears the input.
 
 Pause updates to hold the displayed messages while receiving continues in the background. Choose Latest messages to return to the bottom. Leaving Chat ends the pause; returning loads the latest messages.
 

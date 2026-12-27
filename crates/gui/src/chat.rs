@@ -25,8 +25,7 @@ pub(super) struct Chat {
     dialog: Option<ViewerDialog>,
     draft: Entity<TextareaState>,
     window: AnyWindowHandle,
-    length: usize,
-    blank: bool,
+    clear_on_success: bool,
 }
 
 impl Chat {
@@ -37,19 +36,26 @@ impl Chat {
                 .submit_on_enter(true)
                 .placeholder(crate::tr("请先载入直播间", "Load your room first"))
         });
+        // 输入法组词期间只有状态通知，没有 Change；回执不能覆盖尚未上屏的输入。
+        let mut marked_len = None;
+        cx.observe(&draft, move |shell, draft, cx| {
+            let input = draft.read(cx);
+            let next = input.is_composing().then(|| input.text().len_chars());
+            if marked_len != next {
+                marked_len = next;
+                shell.chat.clear_on_success = false;
+                cx.notify();
+            }
+        })
+        .detach();
         cx.subscribe_in(
             &draft,
             window,
-            |shell, input, event: &InputEvent, window, cx| match event {
+            |shell, _, event: &InputEvent, window, cx| match event {
                 InputEvent::Change => {
-                    let text = input.read(cx).text();
-                    let length = text.len_chars();
-                    let blank = text.chunks().all(|chunk| chunk.trim().is_empty());
-                    if shell.chat.length != length || shell.chat.blank != blank {
-                        shell.chat.length = length;
-                        shell.chat.blank = blank;
-                        cx.notify();
-                    }
+                    // 发送期间即使改成同样长度的文字，回执也不能清掉新稿。
+                    shell.chat.clear_on_success = false;
+                    cx.notify();
                 }
                 InputEvent::PressEnter { shift: false, .. } => shell.send_chat(window, cx),
                 InputEvent::Focus | InputEvent::Blur => cx.notify(),
@@ -66,15 +72,15 @@ impl Chat {
             dialog: None,
             draft,
             window: window.window_handle(),
-            length: 0,
-            blank: true,
+            clear_on_success: false,
         }
     }
 
     fn leave(&mut self, cx: &mut Context<Shell>) {
         self.feed.clear();
         self.audience = SharedString::default();
-        if self.length != 0 {
+        self.clear_on_success = false;
+        if self.draft.read(cx).text().len_chars() != 0 {
             let window = self.window;
             let draft = self.draft.clone();
             cx.defer(move |cx| {
@@ -130,14 +136,21 @@ impl Shell {
         let room_id = self.room.as_ref().map_or(0, |room| room.id);
         let before = self.chat.placeholder();
         let changed = changed_identity || self.chat.room_id != room_id;
+        // receive 已校验请求号；主动通知不能消费发送回执。
+        let sent = action == Action::SendChat
+            && std::mem::take(&mut self.chat.clear_on_success)
+            && reply.error.is_empty();
+        if changed || sent {
+            self.chat.clear_on_success = false;
+            self.chat
+                .draft
+                .update(cx, |input, cx| input.set_value("", window, cx));
+        }
         if changed {
             self.chat.room_id = room_id;
             self.chat.connected = false;
             self.chat.audience = SharedString::default();
             self.chat.feed.clear();
-            self.chat
-                .draft
-                .update(cx, |input, cx| input.set_value("", window, cx));
             if let Some(dialog) = self.chat.dialog.take() {
                 window.close_dialog_by_id(dialog.id, cx);
             }
@@ -179,34 +192,43 @@ impl Shell {
         }
     }
 
-    fn can_send_chat(&self) -> bool {
+    fn can_send_chat(&self, input: &TextareaState) -> bool {
         self.chat.connected
             && self.room.is_some()
             && !self.identity.active_uid.is_empty()
             && self.pending.is_none()
-            && !self.chat.blank
-            && self.chat.length <= 40
+            && !input.is_composing()
+            && input.text().len_chars() <= 40
+            && input.text().chunks().any(|chunk| !chunk.trim().is_empty())
     }
 
     fn send_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.can_send_chat() || self.page != Page::Chat || window.has_active_dialog(cx) {
+        if self.page != Page::Chat || window.has_active_dialog(cx) {
+            return;
+        }
+        let input = self.chat.draft.read(cx);
+        if !self.can_send_chat(input) {
             return;
         }
         let req = Request {
             action: Action::SendChat as i32,
-            text: self.chat.draft.read(cx).text().to_string(),
+            text: input.text().to_string(),
             ..Default::default()
         };
         if self.submit(req, cx) {
-            self.chat.draft.update(cx, |input, cx| {
-                input.set_value("", window, cx);
-                input.focus(window, cx);
-            });
+            self.chat.clear_on_success = true;
+            self.chat
+                .draft
+                .update(cx, |input, cx| input.focus(window, cx));
+            cx.notify();
         }
     }
 
     fn chat_composer(&self, window: &Window, cx: &Context<Self>) -> Div {
         let focused = self.chat.draft.focus_handle(cx).is_focused(window);
+        // set_value 不触发 Change，计数与按钮直接读取当前正文。
+        let input = self.chat.draft.read(cx);
+        let length = input.text().len_chars();
         let theme = cx.theme();
         div()
             .flex_none()
@@ -234,15 +256,15 @@ impl Shell {
                             .flex_none()
                             .text_size(px(12.))
                             .text_color(theme.muted_foreground)
-                            .when(self.chat.length > 40, |el| {
+                            .when(length > 40, |el| {
                                 el.text_color(theme.danger).font_weight(FontWeight::BOLD)
                             })
-                            .child(format!("{} / 40", self.chat.length)),
+                            .child(format!("{length} / 40")),
                     )
                     .child(
                         button("chat-send", crate::tr("发送", "Send"))
                             .primary()
-                            .disabled(!self.can_send_chat())
+                            .disabled(!self.can_send_chat(input))
                             .on_click(
                                 cx.listener(|shell, _, window, cx| shell.send_chat(window, cx)),
                             ),
