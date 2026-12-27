@@ -59,3 +59,5 @@ R12：`go test -race -count=1 ./internal/{journal,store,tui,app}`、`make check-
 R13：`make check-gui`、`make gui`、`cargo fmt -p arcana-gui -- --check`、GUI Clippy 与数据指南渲染通过。Xvfb 中英文桌面、窄横屏与竖屏：清除失败由直接退窗改为显示原因和恢复提示，按钮、快捷键或信号退出返回 1；修复原目录中模板或凭据后重试成功返回 0。错误确认保留文件；失败页不再修改新配置。带竞态检测的延迟删除同时覆盖迟到通知、重复点击、退出键和 SIGTERM。两份独立评审通过。
 
 R14：`go test -race -count=1 ./internal/{store,journal,tui,app,i18n}`、`make check-gui`、`make gui`、GUI fmt/Clippy、数据指南渲染通过。中英文 PTY 共 8 组、Xvfb 4 组冲突并重试：同一模板冲突下，历史、日志由丢失变为保留，凭据、索引与占用对象保留；修复后清除成功。临时竞态用例覆盖 9 种固定路径的两种语言、删除途中新增冲突后的部分完成与恢复、锁争用和日志故障。独立评审与复核通过。
+
+R15：`make check-gui`、`make gui`、GUI fmt/Clippy 通过。Linux Xvfb 2× 缩放，400 逻辑像素宽底栏省略项英文 6→0、中文 2→0；双语逐页点击 16 项，选中区域顺序正确，按钮保持单行 44px。320 像素宽验证短名与悬停全名；检查 379/380、579/580、900/901 边界、矮窗口弹幕输入与桌面侧栏。独立评审通过。

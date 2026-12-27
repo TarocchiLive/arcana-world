@@ -257,9 +257,9 @@ fn pill(text: &'static str, tone: Tone, cx: &App) -> Div {
 }
 
 impl Shell {
-    fn navigation(&self, compact: bool, cx: &Context<Self>) -> Div {
+    fn navigation(&self, bottom_width: Option<Pixels>, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
-        let menu = if compact {
+        let menu = if bottom_width.is_some() {
             row()
                 .w_full()
                 .flex_none()
@@ -278,30 +278,45 @@ impl Shell {
                     .enumerate()
                     .map(|(index, (page, label))| {
                         let current = page == self.page;
-                        Button::new(("page", index))
+                        let button = Button::new(("page", index))
                             .ghost()
                             .accessibility_label(label)
                             .selected(current)
                             .aria_selected(current)
                             .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme.sidebar_foreground)
-                            .when_else(
-                                compact,
-                                |b| {
-                                    b.flex_1()
-                                        .min_w_0()
-                                        .h(px(44.))
-                                        .px(px(2.))
-                                        .label(label)
-                                        .text_size(px(11.5))
-                                },
-                                |b| {
-                                    b.h(px(38.))
-                                        .w_full()
-                                        .px(px(10.))
-                                        .child(div().w_full().text_size(px(14.5)).child(label))
-                                },
-                            )
+                            .text_color(theme.sidebar_foreground);
+                        let button = match bottom_width {
+                            None => button
+                                .h(px(38.))
+                                .w_full()
+                                .px(px(10.))
+                                .child(div().w_full().text_size(px(14.5)).child(label)),
+                            Some(width) if width < px(580.) => {
+                                // 先按文字宽度分配，再平分余量；字号直接作用于按钮内容。
+                                let text = if width < px(380.) {
+                                    match page {
+                                        Page::Studio => crate::tr("直播", "Live"),
+                                        Page::Voice => crate::tr("语音", "TTS"),
+                                        Page::Settings => crate::tr("设置", "Prefs"),
+                                        Page::Activity => crate::tr("记录", "Logs"),
+                                        _ => label,
+                                    }
+                                } else {
+                                    label
+                                };
+                                button
+                                    .flex_auto()
+                                    .min_w_0()
+                                    .h(px(44.))
+                                    .px(px(1.))
+                                    .when(text != label, |b| b.tooltip(label))
+                                    .child(
+                                        div().min_w_0().text_size(px(12.)).truncate().child(text),
+                                    )
+                            }
+                            Some(_) => button.flex_1().min_w_0().h(px(44.)).px(px(2.)).label(label),
+                        };
+                        button
                             .when(current, |b| b.bg(accent_soft(cx)).text_color(theme.primary))
                             .on_click(cx.listener(move |shell, _, window, cx| {
                                 window.blur(cx);
@@ -494,7 +509,7 @@ impl Shell {
             .border_color(theme.border)
             .bg(theme.sidebar)
             .child(self.brand(cx))
-            .child(self.navigation(false, cx))
+            .child(self.navigation(None, cx))
             .child(div().flex_1())
             .child(
                 column()
@@ -790,7 +805,9 @@ impl Render for Shell {
                 |el| el.child(self.sidebar(compact, cx)),
             )
             .child(workspace)
-            .when(compact, |el| el.child(self.navigation(true, cx)))
+            .when(compact, |el| {
+                el.child(self.navigation(Some(size.width), cx))
+            })
             .when(!self.chrome.notices.is_empty(), |el| {
                 el.child(self.chrome.notifications(compact, cx))
             })
