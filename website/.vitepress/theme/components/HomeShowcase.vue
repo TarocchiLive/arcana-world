@@ -5,11 +5,11 @@ import { withBase } from 'vitepress';
 // 首页界面预览：按标签切换截图，图片来自仓库 assets/。
 const t = {
 	title: '界面预览',
-	lead: '提供终端界面和网页面板，弹幕可浮层显示在桌面上。',
+	lead: '在终端管理直播和弹幕，使用完整版本还可将弹幕显示在桌面上。',
 	tabs: [
 		{ label: '终端界面', image: '/images/arcana-world-01.webp', caption: '数字键切换页面，开播和停播在「直播」页操作。' },
 		{ label: '弹幕与管理', image: '/images/arcana-world-03.webp', caption: '点击观众昵称可禁言、拉黑或设为房管。' },
-		{ label: '网页面板', image: '/images/arcana-world-07.webp', caption: '鼠标操作；关闭浏览器不会停播。' },
+		{ label: '封面预览', image: '/images/arcana-world-04.webp', caption: '在支持图片显示的终端中查看直播封面。' },
 		{ label: '弹幕浮层', image: '/images/arcana-world-05.webp', caption: '半透明、鼠标可穿透，提供简洁和精美两种样式。' },
 	],
 };

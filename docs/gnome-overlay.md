@@ -2,7 +2,7 @@
 
 GNOME Wayland 不提供 layer-shell 协议，精美浮层需要配套的 GNOME Shell 扩展才能固定位置并保持在其他窗口之上。扩展只管理窗口的位置和层级，画面和动效与其他桌面一致。
 
-原生浮层不支持 GNOME Wayland，两种浮层都不支持 X11 会话。
+原生浮层不支持 GNOME Wayland。精美浮层在 X11 会话中无需扩展；在 GNOME Wayland 会话中，扩展不可用时不会自动改用 XWayland。
 
 返回 [Arcana World Overlay](../cmd/arcana-world-overlay/README.md)。
 
@@ -27,7 +27,7 @@ cp "$src/metadata.json" "$src/extension.js" "$dest/"
 gnome-extensions enable arcana-overlay@arcana-world
 ```
 
-在原生窗口「输出 → 位置与尺寸」或终端「弹幕浮层」页选择「精美浮层」，打开浮层开关。可用「示例预览」检查位置，不需要等待直播间消息。
+在原生窗口「浮层 → 位置与尺寸」或终端「弹幕浮层」页选择「精美浮层」，打开浮层开关。可用「示例预览」检查位置，不需要等待直播间消息。
 
 ## 使用说明
 
@@ -47,7 +47,7 @@ gnome-extensions uninstall arcana-overlay@arcana-world
 
 ## 常见问题
 
-在原生窗口「设置 → 操作记录」或终端「日志」查看操作结果。若只看到简短提示，在数据目录的 `logs/arcana-world.log` 查找具体原因。
+在原生窗口「操作记录」或终端「日志」查看操作结果。若只看到简短提示，在数据目录的 `logs/arcana-world.log` 查找具体原因。
 
 | 错误信息包含 | 处理 |
 | --- | --- |
@@ -59,4 +59,4 @@ gnome-extensions uninstall arcana-overlay@arcana-world
 
 ## 从源码构建
 
-用 `make overlay-qt` 构建精美浮层，Linux 需要 Qt DBus 开发组件，其余依赖见[从源码构建](building.md#浮层)。扩展是 JavaScript 源码，无需编译。
+用 `make overlay-gpui` 构建精美浮层，依赖见[从源码构建](building.md#精美浮层)。扩展是 JavaScript 源码，无需编译。

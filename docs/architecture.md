@@ -80,13 +80,13 @@ flowchart LR
 
 主程序按需从自身解析符号链接后的目录查找 `libexec/`，不是从当前工作目录查找。浮层和语音各自管理进程，缺少其中之一不妨碍使用另一个。目录布局及平台依赖见[构建指南](building.md)。
 
-### 浮层：Unix 套接字 v4
+### 浮层：Unix 套接字 v6
 
-`cmd/arcana-world-overlay` 有两个后端：原生浮层用 AppKit、Wayland layer-shell 或 Win32；精美浮层用 Qt Widgets。[GNOME Wayland 扩展](gnome-overlay.md)仅协助精美浮层定位和置顶，不负责绘制。
+升级时请同时替换主程序和浮层辅助程序，使用同一版本。原生浮层用 AppKit、Wayland layer-shell 或 Win32；精美浮层是独立的 Rust/GPUI 程序，与主窗口使用同一工具链，也支持 Linux X11 会话，不从 Wayland 回退到 XWayland。[GNOME Wayland 扩展](gnome-overlay.md)仅协助精美浮层定位和置顶，不负责绘制。
 
 1. `overlay.Start` 按后端选择程序，`--overlay-executable` 可指定路径。主程序在私有临时目录创建套接字，用 `-socket` 传递路径、用 `ARCANA_OVERLAY_TOKEN` 传递随机令牌。
-2. 每帧为 4 字节大端长度和 UTF-8 JSON。辅助程序发送 `hello`，主程序核对令牌、版本、后端和能力后发送完整 `config`，收到 `ready` 才认为启动成功。默认启动预算 10 秒，不自动切换后端。
-3. 运行中主程序合并更新，只发送变动后的完整快照，默认不超过每秒 60 次。辅助程序可返回 `error` 或 `stopped`。切换后端需要更换进程，关闭时断开套接字、等待退出，必要时强制终止并清理临时目录。
+2. 每帧为 4 字节大端长度和 UTF-8 JSON。辅助程序发送 `hello`，主程序核对令牌、版本、后端和能力（`config-v6`、`displays-v1`）后发送完整 `config`，收到 `ready` 才认为启动成功。精美浮层的后端 ID 为 `gpui`，专用配置字段为 `elegant`。默认启动预算 10 秒，不自动切换后端。
+3. 运行中主程序合并更新，只发送变动后的完整快照，默认不超过每秒 60 次。精美浮层可读取弹幕关联的头像、粉丝牌和 B 站表情信息；表情图片不可用时保留正文，刷屏时可能跳过中间弹幕。辅助程序可返回 `error` 或 `stopped`。切换后端需要更换进程，关闭时断开套接字、等待退出，必要时强制终止并清理临时目录。
 4. 枚举显示器是一次独立调用：`-list-displays -display-config-stdin` 从 stdin 接收选择配置，向 stdout 输出 JSON。单独显示文本、时钟等用法见[浮层说明](../cmd/arcana-world-overlay/README.md)。
 
 ### 语音：标准输入输出

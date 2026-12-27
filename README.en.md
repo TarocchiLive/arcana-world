@@ -34,8 +34,8 @@ Arcana World is a cross-platform bilibili live streaming and chat client for Win
 
 Download the archive for your platform from the [latest release](https://github.com/TarocchiLive/arcana-world/releases/latest):
 
-- **Minimal** (`-minimal-` in the filename): a standalone, pure Go terminal app for streaming, chat moderation, and WebSocket broadcasts.
-- **Full**: one executable with both the terminal interface and a native GUI, plus overlay and speech helpers. Extract the entire archive and keep `libexec/` alongside the executable. Windows ARM64 includes only the native overlay.
+- **Minimal** (`-minimal-` in the filename): a pure Go terminal app for streaming, chat moderation, and WebSocket broadcasts that runs without helpers.
+- **Full**: one executable with both the terminal interface and a native GUI, plus speech and both overlay helpers, including on Windows ARM64. Extract the entire archive and keep `libexec/` alongside the executable.
 
 Package managers are also available:
 
@@ -54,7 +54,7 @@ Run `./arcana-world` from the extracted folder (`.\arcana-world.exe` in Windows 
 1. Open Accounts and scan the QR code with the Bilibili app. Edit your room in Studio (GUI) or Room (terminal).
 2. In OBS Studio, enable the server under Tools → WebSocket Server Settings. Enter the address (default `ws://127.0.0.1:4455`) and server password in Studio (GUI) or OBS (terminal), then connect.
 3. Start or stop streaming from the GUI's top bar or the terminal's Live page. Opening the room and starting OBS are separate steps. If OBS fails, check both before trying again.
-4. Use Chat in either interface to send messages and manage viewers. Configure the overlay and speech in Outputs (GUI) or on the Danmaku overlay and TTS pages (terminal).
+4. Use Chat to send messages and manage viewers. In the GUI, click the viewer count to manage viewers. Configure Overlay and Speech separately in the GUI, or use Danmaku overlay and TTS in the terminal.
 
 **Before quitting:** By default, both exit options in Settings are on: stop OBS streaming and close the live room. The terminal applies them even to streams started elsewhere. The GUI applies them only to streams started in that window. Switching or deleting the active account stops its stream regardless of these settings. [RTMPSRT](docs/building.md#rtmpsrt-运行库) needs a separate libsrt installation and stops forwarding when the app exits.
 
@@ -69,7 +69,7 @@ cd arcana-world
 make build           # Minimal version, Go 1.26.8+
 make gui             # Both interfaces, no helpers built
 make desktop         # Full version
-make desktop-native  # Full version without the Elegant overlay; use on Windows ARM64
+make desktop-native  # Native GUI, native overlay, and speech; no Elegant overlay
 ```
 
 On NixOS, use `nix build` for the full version or `nix build .#arcana-world` for the minimal version. See [Building from source](docs/building.md) and the [architecture overview](docs/architecture.md) for dependencies and project structure (in Chinese).

@@ -1,5 +1,5 @@
 ---
-description: "Arcana World 的定位、功能，以及终端界面与网页面板的选择。"
+description: "Arcana World 的功能、最小版本与完整版本的区别，以及如何选择终端界面和原生窗口。"
 ---
 
 # 了解 Arcana World
@@ -19,20 +19,18 @@ Arcana World 是哔哩哔哩直播辅助工具。通过手机扫码登录，连�
 
 ![桌面弹幕浮层的效果](/images/arcana-world-05.webp)
 
-## 界面选择 {#interfaces}
+## 选择版本与界面 {#interfaces}
 
-程序提供两种界面，功能基本一致，设置共用：
+- **最小版本**：只有终端主程序，支持登录、直播、OBS 联动、弹幕管理和 [WebSocket 弹幕广播](/features/websocket)。
+- **完整版本**：在同一个主程序中提供终端界面与原生图形界面，另附桌面浮层和语音播报组件。
 
-- **网页面板**：在浏览器中通过鼠标操作，上手门槛最低。推荐不熟悉命令行的用户使用。
-- **终端界面**：在终端窗口中通过键盘操作，占用资源少、启动快，可缩小放在 OBS 旁边。其特点见[终端入门](/guide/terminal)。
+本指南的操作步骤以终端界面（`--tui`）为准。终端支持键盘和鼠标，详见[终端入门](/guide/terminal)。完整版本还可用 `--gui` 打开原生窗口，在「账号」扫码登录，在「直播台」编辑房间、连接 OBS，在「弹幕」收发消息和管理观众。各页顶栏均可开播和停播。两个界面共用数据目录，切换前请核对退出时的停播设置，再退出当前界面。
 
 Arcana World 支持 Windows（x64、ARM64）、Apple 芯片的 Mac，以及 Linux（x64、ARM64）。
 
 ## 后续步骤 {#next}
 
 1. [安装](/guide/install)程序。
-2. 选择一篇快速上手，完成第一次开播：
-   - [快速上手：网页面板](/guide/start-web)
-   - [快速上手：终端界面](/guide/start-tui)
+2. 按[快速上手：终端界面](/guide/start-tui)完成第一次开播。
 
 遇到问题请参见[常见问题](/reference/troubleshooting)。

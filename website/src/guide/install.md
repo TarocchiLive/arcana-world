@@ -6,17 +6,22 @@ description: "在 Windows、macOS 和 Linux 上安装、启动、升级和卸载
 
 ## 安装 {#install}
 
-从 [GitHub 最新版本](https://github.com/TarocchiLive/arcana-world/releases/latest)下载对应系统的压缩包，例如 Windows 选择 `arcana-world-windows-amd64.zip`，Apple 芯片的 Mac 选择 `arcana-world-darwin-arm64.tar.xz`。ARM 设备将 `amd64` 替换为 `arm64`。
+从 [GitHub 最新版本](https://github.com/TarocchiLive/arcana-world/releases/latest)下载对应系统与架构的压缩包。以 Windows x64 为例：
 
-压缩包内没有外层文件夹，请先新建文件夹再解压到其中。
+| 版本 | 文件名 | 包含内容 |
+| --- | --- | --- |
+| 最小版本 | `arcana-world-minimal-windows-amd64.zip` | 终端主程序，可管理直播、OBS、弹幕和 WebSocket 广播 |
+| 完整版本 | `arcana-world-windows-amd64.zip` | 同一主程序提供终端与原生 GUI，另附原生浮层、精美浮层和语音组件 |
+
+Windows 和 Linux 的 ARM64 设备将 `amd64` 替换为 `arm64`。Apple 芯片的 Mac 选择 `darwin-arm64`。压缩包内没有外层文件夹，请先新建文件夹再解压到其中。以下以完整版本为例。
 
 ::: code-group
 
 ```text [Windows]
 1. 新建文件夹，例如 D:\arcana-world。
 2. 右键压缩包 →「全部解压缩」，解压到该文件夹。
-3. 双击 arcana-world-webui.exe 打开网页面板，
-   或双击 arcana-world.exe 打开终端界面。
+3. 在该文件夹中右键选择「在终端中打开」，在 PowerShell 中运行：
+   .\arcana-world.exe --tui
 ```
 
 ```sh [macOS]
@@ -24,7 +29,7 @@ mkdir -p ~/arcana-world
 tar -xf ~/Downloads/arcana-world-darwin-arm64.tar.xz -C ~/arcana-world
 cd ~/arcana-world
 xattr -dr com.apple.quarantine .
-./arcana-world
+./arcana-world --tui
 ```
 
 ```sh [Debian / Ubuntu]
@@ -36,14 +41,14 @@ sudo chmod 0644 /etc/apt/keyrings/tarocchilive.gpg
 echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/tarocchilive.gpg] https://tarocchilive.github.io/apt stable main" | sudo tee /etc/apt/sources.list.d/tarocchilive.list
 sudo apt-get update
 sudo apt-get install arcana-world
-arcana-world
+arcana-world --tui
 ```
 
 ```sh [其他 Linux]
 mkdir -p ~/arcana-world
 tar -xf ~/Downloads/arcana-world-linux-amd64.tar.xz -C ~/arcana-world
 cd ~/arcana-world
-./arcana-world
+./arcana-world --tui
 ```
 
 :::
@@ -64,10 +69,10 @@ NixOS 或已安装 Nix 的 Linux / macOS 可从源码构建：
 git clone https://github.com/TarocchiLive/arcana-world.git
 cd arcana-world
 nix build
-./result/bin/arcana-world
+./result/bin/arcana-world --tui
 ```
 
-Nix 构建的程序位于只读的 `/nix/store` 中，无法安装本地语音模型，云端语音可正常使用。
+使用 `nix build .#arcana-world` 可改为构建最小版本。Nix 构建的程序位于只读的 `/nix/store` 中，无法安装本地语音模型，完整版本仍可使用云端语音。
 :::
 
 ### macOS：放行下载的程序 {#macos-quarantine}
@@ -78,25 +83,19 @@ macOS 会为浏览器下载的程序添加隔离标记并阻止其运行。上�
 
 ## 首次启动 {#first-launch}
 
-不带参数启动时，程序打开终端界面，首页为「直播」页。使用网页面板时，Windows 双击 `arcana-world-webui.exe`，其他系统运行：
+首次启动默认打开终端界面的「直播」页。按[快速上手：终端界面](/guide/start-tui)完成扫码登录、连接 OBS 和第一次开播。
 
-```sh
-./arcana-world --gui
-```
-
-程序会自动打开浏览器；如未打开，请手动访问 `http://127.0.0.1:5273`。
-
-随后按快速上手完成第一次开播：[网页面板](/guide/start-web)或[终端界面](/guide/start-tui)。
+完整版本可在退出当前界面后，运行 `./arcana-world --gui`（Windows PowerShell：`.\arcana-world.exe --gui`）打开原生窗口。如何保存默认界面见[命令行参数](/reference/cli#launch)。
 
 ## 升级 {#update}
 
-有新版本时，终端界面标题旁显示「↑ 新版本」标签，网页面板侧栏顶部显示发布页链接。程序启动时自动检查，可在「设置 → 更新」中关闭；同一位置也可手动检查（终端界面选「检查更新」，网页面板点「立即检查」）。
+终端界面启动时自动检查更新，有新版本时标题旁显示「↑ 新版本」标签。按 `8` 打开「设置」，在「更新」中可关闭「启动时检查更新」或手动「检查更新」。
 
 ::: code-group
 
 ```text [压缩包]
 1. 退出 Arcana World。
-2. 下载新版压缩包，解压并覆盖原文件夹。
+2. 下载新版压缩包并完整解压到新文件夹，不要混用不同版本的主程序和辅助程序。
 3. macOS 需在文件夹中重新运行：
    xattr -dr com.apple.quarantine .
 ```
@@ -118,7 +117,7 @@ nix build
 
 :::
 
-设置、账号和弹幕历史保存在数据目录中，升级不会影响这些数据。
+设置、账号和弹幕历史保存在数据目录中，升级不会影响这些数据。如果解压到了新文件夹，可将原文件夹中已安装的 `models/tts/` 移到新目录，以保留本地语音模型。
 
 ## 卸载 {#uninstall}
 

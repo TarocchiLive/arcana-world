@@ -4,7 +4,7 @@ description: "Arcana World 的命令行参数：选择启动界面、临时覆�
 
 # 命令行参数
 
-日常开播无需任何参数，直接运行程序即可。以下参数用于切换启动界面、临时覆盖设置或排查问题。
+首次启动默认进入终端界面。以下参数用于切换启动界面、临时覆盖设置或排查问题。
 
 ## 使用方法 {#how-to-run}
 
@@ -13,11 +13,11 @@ description: "Arcana World 的命令行参数：选择启动界面、临时覆�
 ::: code-group
 
 ```sh [macOS / Linux]
-./arcana-world --gui
+./arcana-world --tui
 ```
 
 ```powershell [Windows]
-.\arcana-world.exe --gui
+.\arcana-world.exe --tui
 ```
 
 :::
@@ -27,10 +27,11 @@ description: "Arcana World 的命令行参数：选择启动界面、临时覆�
 常用参数：
 
 ```sh
-arcana-world --gui            # 本次以网页面板启动
-arcana-world --default-gui    # 将网页面板设为默认界面
+arcana-world --tui              # 本次以终端界面启动
+arcana-world --gui              # 本次打开原生窗口（完整版本）
+arcana-world --default-tui      # 将终端界面设为默认并退出
 arcana-world --log-level debug  # 排查问题时记录详细日志
-arcana-world --doctor         # 检查配置和辅助程序
+arcana-world --doctor           # 检查配置和辅助程序
 ```
 
 ## 启动界面 {#launch}
@@ -38,16 +39,17 @@ arcana-world --doctor         # 检查配置和辅助程序
 | 参数 | 作用 |
 | --- | --- |
 | `--tui` | 本次以终端界面启动。 |
-| `--gui` | 本次以网页面板启动并打开浏览器（默认 `http://127.0.0.1:5273`）。 |
+| `--gui` | 本次打开原生图形界面（完整版本）。 |
 | `--default-tui` | 将终端界面设为默认界面，保存后退出。 |
-| `--default-gui` | 将网页面板设为默认界面，保存后退出。 |
-| `--web-port 端口` | 网页面板端口，默认 5273；`0` 表示自动选择空闲端口。 |
+| `--default-gui` | 将原生图形界面设为默认界面，保存后退出（完整版本）。 |
 
-未设置默认界面时，程序以终端界面启动。在 Windows 上双击 `arcana-world-webui.exe` 等同于运行 `arcana-world.exe --gui`。
+完整版本不带参数启动时使用已保存的默认界面。未设置或旧版偏好已失效时进入终端界面。最小版本只提供终端界面，指定 `--gui` 会提示需要完整版本。
+
+原生窗口支持登录、编辑房间、连接 OBS、开停播、收发弹幕、管理观众和配置浮层与语音。两个界面共用数据目录，切换前请检查退出设置并关闭当前界面。原生窗口退出时，停播设置只对本次在该窗口发起的直播生效。
 
 ## 本次运行的临时设置 {#overrides}
 
-以下参数仅影响本次运行，不修改已保存的设置；被覆盖的设置项在界面中显示为只读。
+以下参数仅影响本次运行，不修改已保存的设置。下表以终端界面为准；浮层和语音播报需要完整版本中的辅助程序。
 
 | 参数 | 作用 |
 | --- | --- |
@@ -56,7 +58,7 @@ arcana-world --doctor         # 检查配置和辅助程序
 | `--obs-auto-stream` | 开播时自动启动 OBS 推流；`=false` 关闭。 |
 | `--tts` | 开启语音播报；`=false` 关闭。 |
 | `--overlay` | 开启已选的浮层样式；`=false` 关闭。 |
-| `--overlay-executable 路径` | 使用指定的浮层辅助程序。 |
+| `--overlay-executable 路径` | 使用指定的浮层辅助程序，须与主程序同版本、与所选浮层样式相符。 |
 | `--proxy 地址` | 代理：HTTP(S) 或 SOCKS5 地址，`direct` 表示不使用代理。 |
 | `--websocket-addr IP:端口` | 在指定地址开启 [WebSocket 弹幕广播](/features/websocket)。 |
 
@@ -84,7 +86,6 @@ arcana-world --doctor         # 检查配置和辅助程序
 
 - `--tui`、`--gui`、`--default-tui`、`--default-gui`、`--doctor`、`--check-update` 每次只能使用一个。
 - `--default-tui` / `--default-gui` 只能与 `--config-dir`、`--lang`、`--credential-backend` 搭配。
-- `--web-port` 仅在以网页面板启动时可用。
 - 不接受位置参数，例如 `--tts false` 须写作 `--tts=false`。
 
 指定 `--help` 或 `--version` 时，其他参数均被忽略。

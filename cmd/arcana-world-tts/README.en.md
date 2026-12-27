@@ -10,7 +10,7 @@ Reads chat messages, gifts, and Super Chats aloud, using an online voice or a vo
 
 Extract the full release archive, keep `libexec/` next to the main program, and replace both when upgrading. The minimal version omits the speech helper, which is required for playback even with online voices.
 
-1. In the native window (`--gui`), open Outputs → Voice. In the terminal (`--tui`), press `4` for TTS. Choose a provider and open its settings.
+1. In the native window (`--gui`), open Speech → Voice. In the terminal (`--tui`), press `4` for TTS. Choose a provider and open its settings.
 2. Pick a voice. Enter your API key for Qwen or Doubao, or install the model for a local voice. Choose Preview voice or Preview the current voice to check the volume on the computer running Arcana World.
 3. Choose what to read under Voice events (GUI) or Select events (terminal), then turn on speech.
 

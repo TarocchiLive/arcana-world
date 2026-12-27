@@ -8,7 +8,7 @@ description: "参与 Arcana World 开发：本地构建、提交规范、翻译�
 
 ## 本地构建 {#make}
 
-构建终端主程序只需安装 Go（版本见 `go.mod`）：
+构建最小版本（纯 Go 终端主程序）只需安装 Go（版本见 `go.mod`）：
 
 ```sh
 git clone https://github.com/TarocchiLive/arcana-world.git
@@ -23,10 +23,14 @@ make build
 | --- | --- |
 | `make run` | 直接运行 |
 | `make check` | 测试和静态检查，提交前运行 |
-| `make desktop` | 完整桌面包，含浮层和语音辅助程序 |
+| `make check-gui` | 使用 GUI 工具链测试原生界面适配器，不打开窗口 |
+| `make gui` | 构建带原生 GUI 的主程序，用 `./bin/arcana-world --gui` 打开原生窗口 |
+| `make overlay-gpui` | 单独构建精美浮层 |
+| `make desktop` | 完整版本，含终端与原生 GUI、两种浮层和语音辅助程序 |
+| `make desktop-native` | 不含精美浮层，仍有原生 GUI、原生浮层和语音辅助程序 |
 | `make clean` | 清理 `bin/` |
 
-NixOS 可使用 `nix build`。浮层和语音辅助程序需要额外依赖（图形库、Qt、Python 等），各平台要求见[从源码构建](https://github.com/TarocchiLive/arcana-world/blob/main/docs/building.md)；代码组织方式见[架构概览](https://github.com/TarocchiLive/arcana-world/blob/main/docs/architecture.md)。
+NixOS 使用 `nix build` 构建完整版本，`nix build .#arcana-world` 构建最小版本。原生 GUI 和精美浮层使用同一套 Rust/GPUI 工具链。各平台要求见[从源码构建](https://github.com/TarocchiLive/arcana-world/blob/main/docs/building.md)；代码组织方式见[架构概览](https://github.com/TarocchiLive/arcana-world/blob/main/docs/architecture.md)。
 
 ## 提交规范 {#commits}
 
@@ -40,7 +44,7 @@ fix(overlay): let taller panels show more chat messages
 
 ## 翻译 {#translations}
 
-界面文字位于 [`internal/i18n/locales`](https://github.com/TarocchiLive/arcana-world/tree/main/internal/i18n/locales)，按 `zh-CN` 和 `en` 分别存放。修改文字时须同时更新中英文。
+终端界面和命令行文字位于 [`internal/i18n/locales`](https://github.com/TarocchiLive/arcana-world/tree/main/internal/i18n/locales)，按 `zh-CN` 和 `en` 分别存放。修改文字时须同时更新中英文。
 
 ## 反馈与交流 {#feedback}
 

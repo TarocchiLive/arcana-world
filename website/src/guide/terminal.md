@@ -10,14 +10,11 @@ description: "终端的概念、终端界面的特点、Windows 10 乱码的解�
 
 ## 终端界面的特点 {#why-tui}
 
-与网页面板相比，终端界面具有以下特点：
+最小版本和完整版本均可通过 `--tui` 启动终端界面，按[快速上手](/guide/start-tui)完成开播。
 
-- **轻量**：常驻内存约 40 MB，无需打开浏览器。
-- **快速**：启动后即可使用。
+- **轻量**：最小版本仅需一个主程序，不依赖桌面环境。
 - **全键盘**：数字键切换页面、方向键选择，无需离开键盘。
 - **小巧**：窗口可缩至很小，便于与 OBS 并排放置。
-
-两种界面功能基本一致、设置共用，可按使用习惯选择。
 
 ## 终端选择 {#which}
 
@@ -25,7 +22,7 @@ description: "终端的概念、终端界面的特点、Windows 10 乱码的解�
 - **macOS**：可使用自带的「终端」。使用 iTerm2、Ghostty 或 kitty 时，可在终端中直接显示封面图。
 - **Linux**：可使用发行版自带的终端。kitty 和 Ghostty 同样可直接显示封面图。
 
-在其他终端中预览封面时，会以字符绘制粗略图像；Windows 上的终端界面不支持封面预览，如需查看封面请使用网页面板。
+在其他终端中预览封面时，会以字符绘制粗略图像。Windows 上的终端界面不支持封面预览。
 
 ## Windows 10 显示乱码 {#win10}
 
@@ -49,12 +46,10 @@ winget install --id Microsoft.WindowsTerminal -e
 2. 输入以下命令并按回车：
 
    ```powershell
-   .\arcana-world.exe
+   .\arcana-world.exe --tui
    ```
 
 如需双击时也使用 Windows Terminal 打开：在 Windows Terminal 的「设置」→「启动」中，将「默认终端应用程序」设为 Windows Terminal。该选项仅在较新的 Windows 10 和 Windows 11 中提供，没有该选项时请使用右键方式启动。
-
-也可以双击 `arcana-world-webui.exe` 直接使用网页面板，见[快速上手：网页面板](/guide/start-web)。
 
 ## 基本操作 {#keys}
 

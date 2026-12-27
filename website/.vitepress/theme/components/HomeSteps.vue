@@ -4,15 +4,15 @@ import { withBase } from 'vitepress';
 // 首页“三步开播”与平台下载区文案。
 const t = {
 	title: '三步开始直播',
-	lead: '首次完成设置后，每次开播只需确认一次。',
+	lead: '使用终端界面，开启 OBS 自动推流后按以下步骤开播。',
 	steps: [
 		{ title: '扫码登录', text: '使用哔哩哔哩 App 扫码，自动载入直播间。' },
-		{ title: '连接 OBS', text: '在 OBS 中启用 WebSocket 服务器，填入密码，之后自动连接。' },
+		{ title: '连接 OBS', text: '在 OBS 中启用 WebSocket 服务器，回到终端填写密码并连接。' },
 		{ title: '开播', text: '确认后推流地址自动写入 OBS 并开始推流。停播同样一步完成。' },
 	],
 	starts: [
-		{ text: '网页面板快速上手', link: '/guide/start-web', theme: 'brand' },
-		{ text: '终端界面快速上手', link: '/guide/start-tui', theme: 'alt' },
+		{ text: '终端界面快速上手', link: '/guide/start-tui', theme: 'brand' },
+		{ text: 'OBS 与推流', link: '/features/obs', theme: 'alt' },
 	],
 	platformsTitle: '支持的平台',
 	platforms: [

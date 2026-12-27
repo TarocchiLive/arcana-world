@@ -11,7 +11,6 @@ const groups: { text: string; items: [string, string][] }[] = [
 		items: [
 			['guide/introduction', '了解 Arcana World'],
 			['guide/install', '安装与升级'],
-			['guide/start-web', '快速上手：网页面板'],
 			['guide/start-tui', '快速上手：终端界面'],
 			['guide/terminal', '终端入门'],
 		],

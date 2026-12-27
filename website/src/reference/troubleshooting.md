@@ -42,19 +42,19 @@ OBS 正在推流但画面黑屏或无声音时，检查 OBS 中的场景、来�
 
 浮层显示在运行 Arcana World 的电脑上。请确认浮层已开启且选择了正确的显示器。开启「无新消息时自动隐藏」后，无新消息时浮层自动隐藏，收到新消息时重新显示。
 
-仍无法显示时，运行 `arcana-world --doctor --overlay` 检查辅助程序是否存在。系统支持情况见[弹幕浮层](/features/overlay)。
+最小版本不附带浮层。请解压完整版本，保留 `libexec` 文件夹，运行 `arcana-world --doctor --overlay` 检查辅助程序是否存在。系统支持情况见[弹幕浮层](/features/overlay)。
 
 ## 没有声音 {#no-sound}
 
-先点击试听。试听无声音时，检查本机的输出设备和音量；试听正常但直播时不播报时，确认语音播报已开启，且已勾选需要播报的事件。
+最小版本不附带语音组件，在线音色也需要完整版本中的播放程序。运行 `arcana-world --doctor --tts` 检查组件。试听无声音时，检查本机的输出设备和音量；试听正常但直播时不播报时，确认语音播报已开启，且已勾选需要播报的事件。
 
 在 macOS 上点击试听完全无反应时，通常是语音辅助程序被系统拦截，见下文 [macOS 提示无法打开](#macos-blocked)。
 
-## 网页面板无法打开 {#webui}
+## 无法打开原生窗口 {#gui}
 
-终端中会显示面板地址（默认 `http://127.0.0.1:5273`），浏览器未自动打开时，手动复制该地址访问。提示端口被占用时，改用其他端口启动：`arcana-world --gui --web-port 6000`。
+如果 `arcana-world --gui` 提示需要完整版本，请检查下载的压缩包。文件名含 `-minimal-` 的是最小版本，只提供终端界面。请改用[完整版本](/guide/install)，在桌面环境中启动。
 
-关闭浏览器不会停止程序，重新访问同一地址即可恢复。页面显示「连接中断」时，检查启动程序的终端是否仍在运行。
+也可运行 `arcana-world --tui` 进入终端界面。运行 `arcana-world --default-tui` 可恢复默认使用终端界面。
 
 ## Windows 10 终端界面乱码 {#win10-garbled}
 
@@ -73,7 +73,7 @@ xattr -dr com.apple.quarantine .
 
 ## 提示数据目录被占用 {#directory-occupied}
 
-表示已有一个 Arcana World 正在运行，例如浏览器已关闭但终端仍在运行的实例。退出该实例后重新启动。
+已有一个 Arcana World 在使用这个数据目录。终端界面与原生窗口不能同时使用同一目录，请先退出正在运行的实例。
 
 ## 设置无法修改 {#locked-settings}
 
@@ -81,20 +81,20 @@ xattr -dr com.apple.quarantine .
 
 ## 看日志、反馈问题 {#logs}
 
-最近的操作结果位于终端界面按 `9` 打开的「日志」页，或网页面板的「设置」→「操作记录」中。更详细的原因记录在日志文件中：
+在终端界面按 `9` 打开「日志」页可查看最近的操作结果。更详细的原因记录在日志文件中：
 
 | 系统 | 日志位置 |
 | --- | --- |
 | macOS / Linux | `~/.arcana/world/logs/arcana-world.log` |
 | Windows | `C:\Users\用户名\.arcana\world\logs\arcana-world.log` |
 
-如需记录更多细节，使用 `arcana-world --log-level debug` 启动（网页面板需再加 `--gui`），然后重现问题。
+如需记录更多细节，启动时添加 `--log-level debug`，然后重现问题。
 
 ### 提交 Issue {#report}
 
 通过 [GitHub Issues](https://github.com/TarocchiLive/arcana-world/issues) 或 QQ 群（见[参与开发](/development/#feedback)）反馈时，请附上以下信息，以便定位问题：
 
-- `arcana-world --version` 的输出、系统版本，以及使用的是终端界面还是网页面板。
+- `arcana-world --version` 的输出、系统版本、下载的版本（最小或完整），以及使用的是终端界面还是原生窗口。
 - 操作步骤、预期结果、实际结果，以及错误提示原文。
 - `arcana-world --doctor` 的输出和问题发生时段的日志。
 
