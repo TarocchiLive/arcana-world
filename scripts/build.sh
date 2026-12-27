@@ -186,6 +186,17 @@ build_gpui() (
     fi
   fi
   libs="$(<"$libs_file")"
+  # 静态归档路径固定时，用内容摘要区分 Go 外部链接缓存；非 GPUI 构建仍保留空 buildid。
+  local archive_hash
+  if command -v sha256sum >/dev/null 2>&1; then
+    archive_hash="$(sha256sum < "$archive" | awk '{print $1}')"
+  elif command -v shasum >/dev/null 2>&1; then
+    archive_hash="$(shasum -a 256 < "$archive" | awk '{print $1}')"
+  else
+    echo 'GPUI builds require sha256sum or shasum.' >&2
+    exit 2
+  fi
+  go_flags="${go_flags/-buildid=/-buildid=$archive_hash}"
   local link_flags="$go_flags -linkmode=external \"-extldflags=$flags $libs\""
   if [[ "$target" == check-gui ]]; then
     CGO_ENABLED=1 go test -count=1 -tags nativegui -ldflags="$link_flags" ./internal/native
