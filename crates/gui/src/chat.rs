@@ -120,8 +120,6 @@ impl Chat {
     fn placeholder(&self) -> &'static str {
         if self.room_id == 0 {
             crate::tr("请先载入直播间", "Load your room first")
-        } else if !self.connected {
-            crate::tr("弹幕未连接", "Chat offline")
         } else {
             crate::tr("发送弹幕，Enter 发送", "Message · Enter to send")
         }
@@ -160,7 +158,6 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let room_id = self.room.as_ref().map_or(0, |room| room.id);
-        let before = self.chat.placeholder();
         let changed = changed_identity || self.chat.room_id != room_id;
         // receive 已校验请求号；主动通知不能消费发送回执。
         let sent = action == Action::SendChat
@@ -174,6 +171,10 @@ impl Shell {
         }
         if changed {
             self.chat.room_id = room_id;
+            let hint = self.chat.placeholder();
+            self.chat
+                .draft
+                .update(cx, |input, cx| input.set_placeholder(hint, window, cx));
             self.chat.connected = false;
             self.chat.audience = SharedString::default();
             self.chat.feed.clear();
@@ -200,12 +201,6 @@ impl Shell {
                 );
             }
         }
-        let hint = self.chat.placeholder();
-        if hint != before {
-            self.chat
-                .draft
-                .update(cx, |input, cx| input.set_placeholder(hint, window, cx));
-        }
         if matches!(
             action,
             Action::ListViewers | Action::SearchViewers | Action::Moderate
@@ -219,8 +214,7 @@ impl Shell {
     }
 
     fn can_send_chat(&self, input: &TextareaState) -> bool {
-        self.chat.connected
-            && self.room.is_some()
+        self.chat.room_id > 0
             && self.identity.verified
             && self.pending.is_none()
             && !input.is_composing()

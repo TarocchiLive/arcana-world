@@ -683,9 +683,9 @@ impl Shell {
                     .child(pill(obs_text, obs_tone, cx))
                     .child(pill(
                         if self.chat.connected {
-                            crate::tr("弹幕已连接", "Chat connected")
+                            crate::tr("弹幕接收中", "Receiving chat")
                         } else {
-                            crate::tr("弹幕未连接", "Chat offline")
+                            crate::tr("未接收弹幕", "Feed offline")
                         },
                         if self.chat.connected {
                             Tone::Good

@@ -337,12 +337,15 @@ func (b *backend) chatCommand(ctx context.Context, r *wire.Request, out *wire.Re
 		if utf8.RuneCountInString(r.Text) > 40 {
 			return errors.New(i18n.T(i18n.DanmakuInputTooLong))
 		}
-		var s danmaku.Snapshot
+		// 发送走已验证账号的 HTTP 接口。接收断线不影响发送，但已知目标冲突时须先刷新。
 		if b.listener != nil {
-			s = b.listener.Snapshot()
-		}
-		if cfg.DanmakuDisabled || s.AccountUID != cfg.ActiveUID || s.RoomID != r.RoomId || s.Phase != danmaku.PhaseConnected {
-			return errors.New(i18n.T(i18n.DanmakuConnectionLost))
+			s := b.listener.Snapshot()
+			if s.AccountUID != "" && s.AccountUID != cfg.ActiveUID {
+				return errors.New(i18n.T(i18n.TUIErrorAccountMismatch))
+			}
+			if s.RoomID != 0 && s.RoomID != r.RoomId {
+				return errors.New(i18n.T(i18n.TUIStatusRoomRequired))
+			}
 		}
 		if err := b.client.SendDanmaku(ctx, r.RoomId, text); err != nil {
 			return err

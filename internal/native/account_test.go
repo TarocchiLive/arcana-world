@@ -8,6 +8,7 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -66,6 +67,50 @@ func TestSavedAccountRequiresVerificationBeforeUse(t *testing.T) {
 	out = &wire.Reply{}
 	if err := b.queryRoom(t.Context(), false, out); err == nil || !out.Identity.GetVerified() || out.Room != nil || out.Identity.Accounts[0].Name != "verified" || s.Accounts()[0].Name != "saved" {
 		t.Fatal("room failure lost verified identity or rewrote the saved account")
+	}
+}
+
+// 关闭接收仍允许发送到本人房间，但切换前排队的旧目标不能触达平台。
+func TestSendWithoutListenerRequiresCurrentRoom(t *testing.T) {
+	s, err := store.Open(t.TempDir(), store.Options{CredentialBackend: "memory"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := domain.Account{UID: "42", Cookies: map[string]string{"DedeUserID": "42", "SESSDATA": "session", "bili_jct": "csrf"}}
+	if err := s.Save(a); err != nil {
+		t.Fatal(err)
+	}
+	cfg := s.Config()
+	cfg.ActiveUID, cfg.Proxy, cfg.DanmakuDisabled = a.UID, "direct", true
+	if err := s.SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	var sent atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sent.Add(1)
+		uid, err := r.Cookie("DedeUserID")
+		if err != nil || uid.Value != a.UID || r.URL.Path != "/msg/send" || r.PostFormValue("roomid") != "123" || r.PostFormValue("msg") != "hello" {
+			t.Error("message reached the wrong account or room")
+		}
+		fmt.Fprint(w, `{"code":0,"data":{}}`)
+	}))
+	defer server.Close()
+	b, err := newBackend(t.Context(), s, app.DesktopOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.session.Release(b.client)
+	defer b.obs.Close()
+	b.client.LiveBase = server.URL
+	b.client.SetAccount(a)
+	b.verified, b.room = &a, &domain.Room{ID: 123}
+	req := &wire.Request{Id: 1, Action: wire.Action_SEND_CHAT, Generation: b.generation, RoomId: 123, Text: "hello"}
+	if out := b.handle(t.Context(), req); out.Error != "" || out.Notice == "" || sent.Load() != 1 {
+		t.Fatalf("could not send with receiving off: %s", out.Error)
+	}
+	b.room = &domain.Room{ID: 456}
+	if out := b.handle(t.Context(), req); out.Error == "" || sent.Load() != 1 {
+		t.Fatal("stale room request reached the platform")
 	}
 }
 
