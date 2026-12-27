@@ -51,6 +51,7 @@ type ttsEventsMsg struct {
 	request, generation, latest, revision uint64
 	room                                  int64
 	baseline                              bool
+	through                               uint64
 	events                                []danmaku.Event
 	err                                   error
 }
@@ -269,6 +270,10 @@ func (m *Model) updateTTS() tea.Cmd {
 	if r.loaded && r.revision == revision {
 		return nil
 	}
+	return r.readEvents(revision, 0)
+}
+
+func (r *ttsRuntime) readEvents(revision, through uint64) tea.Cmd {
 	r.loading = true
 	r.request++
 	msg := ttsEventsMsg{owner: r, request: r.request, generation: r.generation, room: r.room, revision: revision, baseline: !r.loaded, latest: r.latest}
@@ -278,10 +283,9 @@ func (m *Model) updateTTS() tea.Cmd {
 			msg.latest, msg.err = history.LatestSequence(msg.room)
 			return msg
 		}
-		msg.events, msg.err = history.PageAfter(msg.room, 0, msg.latest, 64)
+		msg.events, msg.through, msg.err = history.NextEvents(msg.room, msg.latest, through, 64)
 		if len(msg.events) != 0 {
-			msg.latest = msg.events[0].Sequence
-			slices.Reverse(msg.events)
+			msg.latest = msg.events[len(msg.events)-1].Sequence
 		}
 		return msg
 	}
@@ -299,7 +303,7 @@ func (m *Model) handleTTSEvents(msg ttsEventsMsg) tea.Cmd {
 		m.ttsError(fmt.Errorf(i18n.T(i18n.TTSReadEventsFailed), msg.err))
 		return nil
 	}
-	r.loaded, r.latest, r.revision = true, msg.latest, msg.revision
+	r.loaded, r.latest = true, msg.latest
 	if !r.enabled || r.manager == nil {
 		return nil
 	}
@@ -320,6 +324,11 @@ func (m *Model) handleTTSEvents(msg ttsEventsMsg) tea.Cmd {
 			m.ttsError(err)
 		}
 	}
+	// 一次修订可以覆盖多页。读完才确认修订，续读失败时下次轮询从已消费处重试。
+	if msg.through != 0 {
+		return r.readEvents(msg.revision, msg.through)
+	}
+	r.revision = msg.revision
 	return nil
 }
 

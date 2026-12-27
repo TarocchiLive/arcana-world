@@ -325,6 +325,52 @@ func (h *History) PageAfter(roomID int64, before, after uint64, limit int) ([]Ev
 	return result, err
 }
 
+// NextEvents 按入库顺序读取 (after, through] 内的事件。首次传入零上界，
+// 固定本轮的最新序号。返回的上界用于继续读取，零表示已读完。
+func (h *History) NextEvents(roomID int64, after, through uint64, limit int) ([]Event, uint64, error) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	if h.db == nil {
+		return nil, 0, os.ErrClosed
+	}
+	if limit <= 0 {
+		return nil, 0, nil
+	}
+	var result []Event
+	var next uint64
+	err := h.db.View(func(tx *bolt.Tx) error {
+		room := tx.Bucket(roomsBucket).Bucket(key(uint64(roomID)))
+		if room == nil {
+			return nil
+		}
+		events := room.Bucket(eventsBucket)
+		if through == 0 {
+			through = events.Sequence()
+		}
+		c := events.Cursor()
+		k, v := c.Seek(key(after))
+		if k != nil && binary.BigEndian.Uint64(k) == after {
+			k, v = c.Next()
+		}
+		for ; k != nil && binary.BigEndian.Uint64(k) <= through; k, v = c.Next() {
+			if len(result) == limit {
+				next = through
+				break
+			}
+			event, err := decodeHistoryEvent(room, roomID, k, v)
+			if err != nil {
+				return err
+			}
+			result = append(result, event)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	return result, next, nil
+}
+
 func decodeHistoryEvent(room *bolt.Bucket, roomID int64, k, v []byte) (Event, error) {
 	var event Event
 	if err := json.Unmarshal(v, &event); err != nil {

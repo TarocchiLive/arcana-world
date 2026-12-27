@@ -16,7 +16,7 @@ import (
 	"arcana-world/internal/tts"
 )
 
-// LiveOutput 从历史库按修订读取，浮层和播报共享一次查询。
+// LiveOutput 从历史库按修订读取；通常复用浮层快照，播报落后时按序补读。
 // 命令协程负责配置和关闭；轮询只使用当前代次的输出和筛选条件。
 type LiveOutput struct {
 	Report  func(err error, previewEnded bool)
@@ -39,6 +39,7 @@ type liveVoice struct {
 	disabled        []string
 	words           presentation.Blocklist
 	muted           presentation.BlockMatcher
+	clearQueue      chan chan error
 	room            int64
 	latest          uint64
 	lastError       string
@@ -80,7 +81,29 @@ func (f *LiveOutput) ClearVoiceQueue() error {
 	if f.voice == nil {
 		return nil
 	}
-	return f.voice.manager.Stop()
+	result := make(chan error, 1)
+	select {
+	case f.voice.clearQueue <- result:
+		return <-result
+	case <-f.done:
+		return f.voice.manager.Stop()
+	case <-f.voice.manager.Done():
+		return f.voice.manager.Stop()
+	}
+}
+
+// 停止时一并跳过本轮还没入队的旧事件，由轮询协程独占游标。
+func (v *liveVoice) clear(h *danmaku.History) error {
+	err := v.manager.Stop()
+	if v.room != 0 {
+		latest, readErr := h.LatestSequence(v.room)
+		if readErr != nil {
+			v.room = 0
+			return errors.Join(err, readErr)
+		}
+		v.latest = latest
+	}
+	return err
 }
 
 // StopVoice 在试听、安装或校验模型前释放播报器。浮层继续更新，不等待耗时操作完成。
@@ -163,6 +186,7 @@ func (f *LiveOutput) configureVoice(ctx context.Context, s *store.Store, c *conf
 	f.voice = &liveVoice{
 		manager: manager, generation: generation, identity: identity, proxy: c.Proxy, volume: c.TTS.Volume,
 		disabled: c.TTS.DisabledEvents, words: c.Blocklist, muted: c.Blocklist.TTSMatcher(),
+		clearQueue: make(chan chan error),
 	}
 	return previous
 }
@@ -222,27 +246,13 @@ func (chat *panelChat) render(templates *presentation.TemplateSet, entries []dan
 
 const voiceBatch = 64
 
-// fresh 在入队前推进游标，避免被中止、已屏蔽或队列满的消息在下一批重播。
-func (v *liveVoice) fresh(room int64, entries []danmaku.Event) []danmaku.Event {
-	if v.room != room {
-		v.room, v.latest = room, 0
-		if len(entries) != 0 {
-			v.latest = entries[0].Sequence
-		}
-		return nil
-	}
-	count := 0
-	for count < min(len(entries), voiceBatch) && entries[count].Sequence > v.latest {
-		count++
-	}
-	if count != 0 {
-		v.latest = entries[0].Sequence
-	}
-	return entries[:count]
-}
-
+// 先消费本批序号，避免已屏蔽、被中止或队列满的事件下次重播。
 func (v *liveVoice) speak(templates *presentation.TemplateSet, entries []danmaku.Event, report func(error)) {
-	for _, e := range slices.Backward(entries) {
+	if len(entries) == 0 {
+		return
+	}
+	v.latest = entries[len(entries)-1].Sequence
+	for _, e := range entries {
 		if e.Deleted || !presentation.Enabled(v.disabled, e) || v.muted.Blocks(e) {
 			continue
 		}
@@ -262,45 +272,66 @@ func (v *liveVoice) speak(templates *presentation.TemplateSet, entries []danmaku
 	}
 }
 
-func (f *LiveOutput) publish(h *danmaku.History, room int64, chat *panelChat, voice *liveVoice, report func(error)) error {
-	var after uint64
-	count := voiceBatch
-	switch {
-	case chat != nil:
-		// 浮层仍需回看被撤回、被屏蔽的历史记录，即使本批只有一条新增。
-		count = max(count, min(overlay.MaxChatMessages, chat.limit))
-	case voice.room != room:
-		// 仅播报时首次进入只建立基线，不解码和播放历史消息。
+func (f *LiveOutput) publish(h *danmaku.History, room int64, chat *panelChat, voice *liveVoice, report func(error)) (uint64, error) {
+	if chat != nil {
+		// 浮层始终展示最新快照，即使播报尚未追上。
+		count := max(voiceBatch, min(overlay.MaxChatMessages, chat.limit))
+		entries, err := h.Page(room, 0, count)
+		if err != nil {
+			return 0, err
+		}
+		report(f.panel.SetConfig(chat.render(f.templates, entries, report)))
+		if voice == nil {
+			return 0, nil
+		}
+		if voice.room != room {
+			voice.room, voice.latest = room, 0
+			if len(entries) != 0 {
+				voice.latest = entries[0].Sequence
+			}
+			return 0, nil
+		}
+		// 先渲染，再复用最新的一页；未读消息超过一批时改从旧游标向前读。
+		unread := 0
+		for unread < len(entries) && entries[unread].Sequence > voice.latest {
+			unread++
+		}
+		if unread > voiceBatch || (unread == count && entries[unread-1].Sequence > voice.latest+1) {
+			return entries[0].Sequence, nil
+		}
+		slices.Reverse(entries[:unread])
+		voice.speak(f.templates, entries[:unread], report)
+		return 0, nil
+	}
+	if voice.room != room {
 		latest, err := h.LatestSequence(room)
 		if err == nil {
 			voice.room, voice.latest = room, latest
 		}
-		return err
-	default:
-		after = voice.latest
+		return 0, err
 	}
-	entries, err := h.PageAfter(room, 0, after, count)
+	return voice.read(h, 0, f.templates, report)
+}
+
+func (v *liveVoice) read(h *danmaku.History, through uint64, templates *presentation.TemplateSet, report func(error)) (uint64, error) {
+	entries, next, err := h.NextEvents(v.room, v.latest, through, voiceBatch)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	if chat != nil {
-		report(f.panel.SetConfig(chat.render(f.templates, entries, report)))
-	}
-	if voice != nil {
-		voice.speak(f.templates, voice.fresh(room, entries), report)
-	}
-	return nil
+	v.speak(templates, entries, report)
+	return next, nil
 }
 
 func (f *LiveOutput) watch(ctx context.Context, l *danmaku.Listener, h *danmaku.History, generation uint64, preview bool, chat *panelChat, voice *liveVoice) {
 	defer close(f.done)
 	defer f.stop()
 	var exited, stopped <-chan struct{}
+	var clearQueue <-chan chan error
 	if f.panel != nil {
 		exited = f.panel.Done()
 	}
 	if voice != nil {
-		stopped = voice.manager.Done()
+		stopped, clearQueue = voice.manager.Done(), voice.clearQueue
 	}
 	var rotate, tick <-chan time.Time
 	var previewTimer *time.Timer
@@ -333,8 +364,10 @@ func (f *LiveOutput) watch(ctx context.Context, l *danmaku.Listener, h *danmaku.
 		select {
 		case <-ctx.Done():
 			return
+		case result := <-clearQueue:
+			result <- voice.clear(h)
 		case <-stopped:
-			stopped, voice = nil, nil
+			stopped, clearQueue, voice = nil, nil, nil
 			if chat == nil {
 				poll.Stop()
 				tick = nil
@@ -380,11 +413,30 @@ func (f *LiveOutput) watch(ctx context.Context, l *danmaku.Listener, h *danmaku.
 			if snap.RoomID == 0 || snap.RoomID == prev.RoomID && snap.Revision == prev.Revision {
 				continue
 			}
-			if err := f.publish(h, snap.RoomID, chat, voice, report); err != nil {
-				report(err)
-				continue
+			through, err := f.publish(h, snap.RoomID, chat, voice, report)
+			for through != 0 && ctx.Err() == nil {
+				select {
+				case result := <-clearQueue:
+					result <- voice.clear(h)
+					through = 0
+					continue
+				case <-stopped:
+					through = 0
+					continue
+				default:
+				}
+				// 每批释放读事务并检查目标，后到的消息留给下次轮询。
+				next := l.Snapshot()
+				if next.Generation != generation || next.RoomID != snap.RoomID {
+					break
+				}
+				through, err = voice.read(h, through, f.templates, report)
 			}
-			prev = snap
+			if err != nil {
+				report(err)
+			} else if through == 0 {
+				prev = snap
+			}
 		}
 	}
 }

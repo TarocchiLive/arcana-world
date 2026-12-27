@@ -79,6 +79,16 @@ func TestHistoryMigrationPreservesReceivesAndPagination(t *testing.T) {
 	if len(events) != 4 || events[0].Sequence != 4 || events[1].Sequence != 3 || events[2].Count != 2 || events[3].Count != 1 {
 		t.Fatalf("migrated page: %+v", events)
 	}
+	// 批量礼物跨过分页边界时，按序续读不能漏掉排在较早位置的事件。
+	batch, through, err := h.NextEvents(1, 0, 0, 1)
+	if err != nil || through == 0 || len(batch) != 1 || batch[0].Count != 1 {
+		t.Fatalf("first delivery: %+v %v", batch, err)
+	}
+	appendEvent(t, h, 1, chat("later"), true)
+	batch, through, err = h.NextEvents(1, batch[0].Sequence, through, 4)
+	if err != nil || through != 0 || len(batch) != 4 || batch[0].Count != 2 || batch[3].Kind != "watched" {
+		t.Fatalf("continued delivery: %+v %v", batch, err)
+	}
 }
 func TestHistoryMigrationRollbackAndFutureVersion(t *testing.T) {
 	dir := t.TempDir()
