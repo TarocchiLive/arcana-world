@@ -86,6 +86,15 @@ func (m *Model) handlePollResult(value domain.LoginPoll, err error, label i18n.K
 	return m.nextPoll()
 }
 
+func (m *Model) handleRestoreResult(account *domain.Account, err error, label i18n.Key) tea.Cmd {
+	if cmd, failed := m.resultError(label, err); failed {
+		return cmd
+	}
+	m.account = account
+	m.syncChat()
+	return m.refresh()
+}
+
 func accountOperation() operation[app.AccountOutcome] {
 	return operation[app.AccountOutcome]{label: i18n.TUIOperationLoadAccount, discardOnCancel: false, handle: (*Model).handleAccountResult}
 }

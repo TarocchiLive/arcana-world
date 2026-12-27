@@ -76,6 +76,34 @@ func switchModel(t *testing.T, failure string) (*Model, domain.Account, *atomic.
 	return m, target, &stops, secrets
 }
 
+func TestRestoreAccountKeepsSavedIdentityReadOnly(t *testing.T) {
+	m := lifecycleModel(t, t.Context())
+	saved := exitAccount()
+	persistExitAccount(t, m, saved)
+	cfg := m.store.Config()
+	cfg.DanmakuDisabled, cfg.ExitLiveStopDisabled = true, true
+	if err := m.store.SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	m.config = cfg
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/x/web-interface/nav" {
+			t.Errorf("unexpected request %s", r.URL.Path)
+		}
+		fmt.Fprint(w, `{"code":0,"data":{"isLogin":true,"mid":42,"uname":"renamed"}}`)
+	}))
+	defer api.Close()
+	m.client.APIBase = api.URL
+	m.Update(m.loadAccount(saved.UID)())
+	if m.account == nil || m.account.UID != saved.UID || m.account.Name != "renamed" {
+		t.Fatal("saved identity was not restored with the verified display name")
+	}
+	stored, err := m.store.Load(saved.UID)
+	if err != nil || stored.Name != saved.Name || stored.Cookies["SESSDATA"] != saved.Cookies["SESSDATA"] {
+		t.Fatal("restoration changed the saved account")
+	}
+}
+
 func TestAccountSwitchConfirmationCoversSavedAndQRAccounts(t *testing.T) {
 	m, target, stops, _ := switchModel(t, "")
 	state := &lifecycleOBS{}
