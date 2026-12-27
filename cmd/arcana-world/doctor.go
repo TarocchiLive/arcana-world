@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"arcana-world/internal/bili"
@@ -18,9 +19,10 @@ import (
 )
 
 type doctorReport struct {
-	out      io.Writer
-	failures int
-	writeErr error
+	out            io.Writer
+	failures       int
+	writeErr       error
+	overlayBackend overlay.Backend
 }
 
 func (r *doctorReport) line(level, topic, message string, args ...any) {
@@ -43,8 +45,7 @@ func (r *doctorReport) issue(required bool, topic, message string, args ...any) 
 func runDoctor(ctx context.Context, out io.Writer, dir string, options store.Options, overlayExecutable string, overlayOverride, ttsOverride *bool) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	r := &doctorReport{out: out}
-	overlayBackend := overlay.BackendNative
+	r := &doctorReport{out: out, overlayBackend: overlay.BackendNative}
 	r.line("OK", "scope", "read-only diagnostics; helpers, audio devices, OBS and Bilibili are not started or contacted")
 	resolved, err := store.ResolveDir(dir)
 	if err != nil {
@@ -57,7 +58,7 @@ func runDoctor(ctx context.Context, out io.Writer, dir string, options store.Opt
 			r.line("ERROR", "config", "cannot read configuration: invalid contents, file type or access permissions")
 		} else {
 			cfg = options.Overrides.Apply(cfg)
-			overlayBackend = cfg.Overlay.Backend
+			r.overlayBackend = cfg.Overlay.Backend
 			client, proxyErr := bili.New(cfg.Proxy, "")
 			if proxyErr != nil {
 				r.line("ERROR", "proxy", "invalid proxy configuration; value omitted")
@@ -82,7 +83,7 @@ func runDoctor(ctx context.Context, out io.Writer, dir string, options store.Opt
 				overlayEnabled = *overlayOverride
 			}
 			ttsEnabled := ttsOverride != nil && *ttsOverride
-			r.line("OK", "features", "overlay=%t; TTS=%t; only explicit enables make missing optional prerequisites blocking", overlayEnabled, ttsEnabled)
+			r.line("OK", "features", "overlay=%t; backend=%s; TTS=%t; only explicit enables make missing optional prerequisites blocking", overlayEnabled, r.overlayBackend, ttsEnabled)
 			switch cfg.TTS.Provider {
 			case "edge", "qwen", "doubao":
 				r.line("WARN", "tts network", "%s speech is generated online; endpoint and proxy connectivity not probed", cfg.TTS.Provider)
@@ -108,7 +109,7 @@ func runDoctor(ctx context.Context, out io.Writer, dir string, options store.Opt
 	overlayRequired := overlayOverride != nil && *overlayOverride
 	ttsRequired := ttsOverride != nil && *ttsOverride
 	r.helper("overlay", overlayExecutable, overlayRequired, func(executable string) (string, error) {
-		return overlay.BundledExecutablePath(executable, overlayBackend)
+		return overlay.BundledExecutablePath(executable, r.overlayBackend)
 	})
 	r.helper("tts", "", ttsRequired, func(executable string) (string, error) {
 		return helperpath.Installed(executable, "arcana-world-tts")
@@ -207,10 +208,14 @@ func (r *doctorReport) helper(topic, explicit string, required bool, resolve fun
 			path, err = resolve(executable)
 		}
 	} else {
-		path, err = filepath.Abs(path)
+		path, err = overlay.ExplicitExecutablePath(path)
 	}
 	if err != nil {
-		r.issue(required, topic, "cannot resolve helper path")
+		if explicit != "" {
+			r.issue(required, topic, "cannot resolve executable %q", explicit)
+		} else {
+			r.issue(required, topic, "cannot resolve helper path")
+		}
 		return
 	}
 	r.line("OK", topic+" path", "%q", path)
@@ -231,7 +236,16 @@ func (r *doctorReport) graphics(required bool) {
 	case "linux":
 		display := os.Getenv("WAYLAND_DISPLAY")
 		if display == "" {
-			r.issue(required, "graphics", "WAYLAND_DISPLAY is absent; native overlay requires Wayland, not X11")
+			switch {
+			case r.overlayBackend == overlay.BackendNative:
+				r.issue(required, "graphics", "WAYLAND_DISPLAY is absent; native overlay requires Wayland, not X11")
+			case strings.EqualFold(os.Getenv("XDG_SESSION_TYPE"), "wayland"):
+				r.issue(required, "graphics", "WAYLAND_DISPLAY is absent in a Wayland session; the Elegant overlay does not fall back to XWayland")
+			case os.Getenv("DISPLAY") != "":
+				r.line("WARN", "graphics", "X11 display configured; connection, compositing and window manager support not probed")
+			default:
+				r.issue(required, "graphics", "the Elegant overlay requires a Wayland or X11 display; WAYLAND_DISPLAY and DISPLAY are absent")
+			}
 			return
 		}
 		if !filepath.IsAbs(display) {
@@ -247,13 +261,17 @@ func (r *doctorReport) graphics(required bool) {
 			r.issue(required, "graphics", "Wayland socket is missing, inaccessible or not a socket")
 			return
 		}
-		r.line("WARN", "graphics", "Wayland socket exists; compositor connection and layer-shell protocol support not probed (GNOME/Mutter is unsupported)")
+		if r.overlayBackend == overlay.BackendGPUI {
+			r.line("WARN", "graphics", "Wayland socket exists; the Elegant overlay requires layer-shell or the Arcana World Elegant Overlay GNOME Shell extension; compositor and extension support not probed")
+		} else {
+			r.line("WARN", "graphics", "Wayland socket exists; compositor connection and layer-shell protocol support not probed (GNOME/Mutter is unsupported)")
+		}
 	case "darwin":
-		r.line("WARN", "graphics", "macOS native overlay requires a logged-in graphical session; WindowServer access and displays not probed")
+		r.line("WARN", "graphics", "macOS overlay requires a logged-in graphical session; WindowServer access and displays not probed")
 	case "windows":
-		r.line("WARN", "graphics", "native overlay requires an interactive desktop and Windows 10 1803+; OS version and desktop access not probed")
+		r.line("WARN", "graphics", "overlay requires an interactive desktop and Windows 10 1803+; OS version and desktop access not probed")
 	default:
-		r.issue(required, "graphics", "native overlay is unsupported on this platform")
+		r.issue(required, "graphics", "overlay is unsupported on this platform")
 	}
 }
 

@@ -56,7 +56,7 @@ jobs:
       GOOS: ${{ matrix.goos }}
       GOARCH: ${{ matrix.goarch }}
       RELEASE_TAG: ${{ github.ref_name }}
-      # 发行包只使用依赖工作流发布并校验过的 Qt SDK 与语音运行库。
+      # 发行包只使用依赖工作流发布并校验过的语音运行库。
       NATIVE_DEPS: prebuilt
     steps:
       - uses: actions/checkout@v6
@@ -151,7 +151,7 @@ jobs:
                   download = (
                       "## 选择下载\n\n"
                       "**最小版本**（文件名含 `minimal`）仅含终端程序。**完整版本**还提供原生图形界面、浮层和语音组件。"
-                      "Windows ARM64 只提供原生浮层；macOS 仅支持 Apple 芯片，语音组件需要 macOS 14 或更高版本。\n\n"
+                      "macOS 仅支持 Apple 芯片，语音组件需要 macOS 14 或更高版本。\n\n"
                       "| 平台 | 架构 | 下载 |\n| --- | --- | --- |"
                   )
                   start = (
@@ -168,7 +168,7 @@ jobs:
                       "## Downloads\n\n"
                       "The **minimal version** (`minimal` in the filename) includes only the terminal application. "
                       "The **full version** also includes the native GUI, overlays and speech components. "
-                      "Windows ARM64 has only the native overlay. macOS requires Apple Silicon; speech requires macOS 14 or later.\n\n"
+                      "macOS requires Apple Silicon; speech requires macOS 14 or later.\n\n"
                       "| Platform | Architecture | Download |\n| --- | --- | --- |"
                   )
                   start = (

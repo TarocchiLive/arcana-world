@@ -1,6 +1,6 @@
 name: Native dependencies
 
-# 推送 native-deps-* 标签时从源码构建 Qt SDK 与语音 GPU 运行库，发布为预发布附件；
+# 推送 native-deps-* 标签时从源码构建语音 GPU 运行库，发布为预发布附件；
 # 再将附件中的 native-deps.json 提交到 scripts/，后续构建即改用这些包。
 on:
   push:
@@ -22,23 +22,18 @@ jobs:
           - os: macos-15
             goos: darwin
             goarch: arm64
-            packs: qt tts
           - os: ubuntu-24.04
             goos: linux
             goarch: amd64
-            packs: qt tts
           - os: ubuntu-24.04-arm
             goos: linux
             goarch: arm64
-            packs: qt tts
           - os: windows-latest
             goos: windows
             goarch: amd64
-            packs: qt tts
           - os: windows-11-arm
             goos: windows
             goarch: arm64
-            packs: tts
     runs-on: ${{ matrix.os }}
     env:
       GOOS: ${{ matrix.goos }}
@@ -51,24 +46,15 @@ jobs:
           go-version-file: go.mod
           cache: true
       - uses: ./.github/actions/setup-desktop
-      # 只通过对应 helper 验证 SDK 和运行库，不需要主程序或 Rust 工具链。
+        with:
+          graphics: 'false'
+      # 只通过语音 helper 验证运行库，不需要主程序或 Rust 工具链。
       - name: Build from source and pack
         shell: bash
         run: |
-          for pack in ${{ matrix.packs }}; do
-            case "$pack" in
-              qt)
-                bash scripts/build.sh overlay-qt
-                source_dir="$CMAKE_PREFIX_PATH"
-                ;;
-              tts)
-                bash scripts/build.sh tts
-                "./bin/libexec/arcana-world-tts$([[ "$GOOS" == windows ]] && echo .exe)" -help
-                source_dir="bin/.tts-native-$GOOS-$GOARCH/stage"
-                ;;
-            esac
-            python3 scripts/native-deps.py pack "$pack" "$GOOS" "$GOARCH" "$source_dir" dist
-          done
+          bash scripts/build.sh tts
+          "./bin/libexec/arcana-world-tts$(go env GOEXE)" -help
+          python3 scripts/native-deps.py pack tts "$GOOS" "$GOARCH" "bin/.tts-native-$GOOS-$GOARCH/stage" dist
       - uses: actions/upload-artifact@v7
         with:
           name: native-${{ matrix.goos }}-${{ matrix.goarch }}
@@ -99,5 +85,5 @@ jobs:
           cat dist/native-deps.json >> "$GITHUB_STEP_SUMMARY"
           gh release create "$TAG" --verify-tag --prerelease --latest=false \
             --title "Native build dependencies $TAG" \
-            --notes "Build-time Qt SDKs and speech GPU runtimes for scripts/build.sh; not an application release. Commit native-deps.json as scripts/native-deps.json to use them." \
+            --notes "Speech GPU runtimes for scripts/build.sh; not an application release. Commit native-deps.json as scripts/native-deps.json to use them." \
             dist/*

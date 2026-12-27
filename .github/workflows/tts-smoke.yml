@@ -89,7 +89,7 @@ jobs:
           cache: true
       - uses: ./.github/actions/setup-desktop
         with:
-          qt: 'false'
+          graphics: 'false'
       - name: Build speech helper
         shell: bash
         run: |

@@ -10,6 +10,8 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+
+	"arcana-world/internal/overlay"
 )
 
 func (r *doctorReport) inspectBinary(topic, path string, required bool) {
@@ -101,21 +103,33 @@ func (r *doctorReport) inspectBinary(topic, path string, required bool) {
 		r.line("WARN", topic+" build", "Go build metadata unavailable; helper feature support not verified")
 		return
 	}
-	if topic == "overlay" && runtime.GOOS == "linux" {
-		var cgo, tags string
-		for _, setting := range info.Settings {
-			if setting.Key == "CGO_ENABLED" {
-				cgo = setting.Value
-			}
-			if setting.Key == "-tags" {
-				tags = setting.Value
-			}
+	if topic != "overlay" {
+		return
+	}
+	var cgo, tags string
+	for _, setting := range info.Settings {
+		switch setting.Key {
+		case "CGO_ENABLED":
+			cgo = setting.Value
+		case "-tags":
+			tags = setting.Value
 		}
-		if cgo == "0" || tags != "" && !slices.Contains(strings.FieldsFunc(tags, func(c rune) bool { return c == ',' || c == ' ' }), "wayland") {
-			r.issue(required, topic+" build", "Linux overlay requires CGO_ENABLED=1 and the wayland build tag")
-		} else if cgo != "1" || tags == "" {
-			r.line("WARN", topic+" build", "Wayland/cgo build support cannot be confirmed from build metadata")
+	}
+	buildTags := strings.FieldsFunc(tags, func(c rune) bool { return c == ',' || c == ' ' })
+	gpui := slices.Contains(buildTags, "gpui")
+	switch {
+	case r.overlayBackend == overlay.BackendGPUI:
+		if !gpui || cgo != "1" {
+			r.issue(required, "overlay build", "the Elegant overlay requires CGO_ENABLED=1 and the gpui build tag")
 		}
+	case gpui:
+		r.issue(required, "overlay build", "the selected native overlay cannot use the Elegant overlay helper")
+	case runtime.GOOS == "linux":
+		if cgo != "1" || !slices.Contains(buildTags, "wayland") {
+			r.issue(required, "overlay build", "the native Linux overlay requires CGO_ENABLED=1 and the wayland build tag")
+		}
+	case runtime.GOOS == "darwin" && cgo != "1":
+		r.issue(required, "overlay build", "the native macOS overlay requires CGO_ENABLED=1")
 	}
 }
 

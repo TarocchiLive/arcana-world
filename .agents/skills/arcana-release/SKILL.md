@@ -102,7 +102,7 @@ make desktop VERSION="$TAG"
 
 缺少原生构建依赖时，明确记录本地验证边界，并以对应原生 CI 构建补充。编译通过不等于图形运行验证；本次修改过图形行为时，按 `AGENTS.md` 另做实际后端验证。
 
-发布工作流以 `NATIVE_DEPS=prebuilt` 构建，Qt SDK 和语音 GPU 运行库必须来自 `scripts/native-deps.json`。提交前运行 `python3 scripts/native-deps.py status`：清单缺失、缺少矩阵所需的包或出现 `outdated` 时，先发布新的依赖包：
+发布工作流以 `NATIVE_DEPS=prebuilt` 构建，语音 GPU 运行库必须来自 `scripts/native-deps.json`。提交前运行 `python3 scripts/native-deps.py status`：清单缺失、缺少矩阵所需的包或出现 `outdated` 时，先发布新的依赖包：
 
 ```sh
 DEPS_TAG="native-deps-$(date +%Y%m%d)"   # 同日重发时追加 .2 等后缀
