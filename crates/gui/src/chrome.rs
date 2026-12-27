@@ -661,6 +661,47 @@ impl Shell {
             })
     }
 
+    // 清除期间会话正在关闭，失败后也不能再向旧会话提交操作。
+    fn erase_view(&self, cx: &Context<Self>) -> Div {
+        let content = if let Some(error) = &self.erase_error {
+            card(cx)
+                .max_h(relative(1.))
+                .child(page_header(crate::tr("数据清除未完成", "Data removal incomplete"), ""))
+                .child(
+                    div()
+                        .id("erase-error")
+                        .focusable()
+                        .min_h_0()
+                        .overflow_y_scrollbar()
+                        .child(selectable(error.clone()).whitespace_normal())
+                        .child(muted(crate::tr(
+                            "部分数据可能已删除。处理上述问题后，请重新打开应用再试。",
+                            "Some data may have been erased. Resolve the issue, then reopen the app and try again.",
+                        )).mt_3()),
+                )
+                .child(
+                    row().justify_end().flex_none().child(
+                        button("erase-quit", crate::tr("退出", "Quit"))
+                            .primary()
+                            .on_click(|_, _, cx| cx.quit()),
+                    ),
+                )
+        } else {
+            card(cx).child(page_header(
+                crate::tr("正在清除应用数据…", "Erasing application data…"),
+                crate::tr("完成后将自动退出。", "The app will quit when finished."),
+            ))
+        };
+        column()
+            .size_full()
+            .bg(cx.theme().muted)
+            .text_color(cx.theme().foreground)
+            .p_4()
+            .items_center()
+            .justify_center()
+            .child(content.max_w(px(520.)))
+    }
+
     fn cancel_button(&self, cx: &Context<Self>) -> Button {
         button("cancel-command", crate::tr("取消", "Cancel"))
             .ghost()
@@ -672,6 +713,9 @@ impl Shell {
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.erasing() || self.erase_error.is_some() {
+            return self.erase_view(cx);
+        }
         let size = window.viewport_size();
         let compact = size.width <= px(900.);
         let chat = self.page == Page::Chat;

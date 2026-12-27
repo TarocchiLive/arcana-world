@@ -55,3 +55,5 @@ R10：`go test -race -count=1 ./internal/{store,app,tui,bili,obs,i18n}`、`make 
 R11：`go test -race -count=1 ./internal/{store,app,tui,i18n}`、`make check-gui`、`make gui`、数据指南渲染通过。首次读账号失败时，auto 明文记录由 0 到 1，重复访问仍只有 1；两次成功写入时显式 file/memory 保留启动及两次保存提醒。PTY 验证广播、OBS、语音异常与未访问后端不创建文件，Xvfb 中英文操作记录保留原错误。复审通过。
 
 R12：`go test -race -count=1 ./internal/{journal,store,tui,app}`、`make check-gui`、`make gui` 通过。暂停凭据删除时，默认界面写入从成功后丢失变为拒绝，第二个进程也被拒绝；结束后可写，重复退出保留新配置。临时竞态用例覆盖日志失败、前序关闭失败、凭据和文件失败后重开重试。双尺寸 PTY、Xvfb 验证正常清除、部分失败、保留无关文件和锁，错误确认不清除。独立评审通过。
+
+R13：`make check-gui`、`make gui`、`cargo fmt -p arcana-gui -- --check`、GUI Clippy 与数据指南渲染通过。Xvfb 中英文桌面、窄横屏与竖屏：清除失败由直接退窗改为显示原因和恢复提示，按钮、快捷键或信号退出返回 1；修复原目录中模板或凭据后重试成功返回 0。错误确认保留文件；失败页不再修改新配置。带竞态检测的延迟删除同时覆盖迟到通知、重复点击、退出键和 SIGTERM。两份独立评审通过。

@@ -20,6 +20,7 @@ import (
 	"arcana-world/internal/i18n"
 	"arcana-world/internal/journal"
 	"arcana-world/internal/native/wire"
+	"arcana-world/internal/presentation"
 	"arcana-world/internal/store"
 	"arcana-world/internal/tts/models"
 	"google.golang.org/protobuf/proto"
@@ -65,18 +66,30 @@ func Run(parent context.Context, s *store.Store, disk *journal.Log, options app.
 	if err != nil {
 		return errors.Join(err, disk.Close())
 	}
+	if err = ctx.Err(); err != nil {
+		return errors.Join(err, b.close(disk, false))
+	}
 	host := C.arcana_create()
 	defer C.arcana_destroy(host)
-	defer func() { err = errors.Join(err, b.close(disk)) }()
-	if err = ctx.Err(); err != nil {
-		return err
-	}
 	var workers sync.WaitGroup
 	// 关闭必须和阻塞在 next/reply 的线程并行，不能依赖它们先返回。
 	workers.Go(func() { <-ctx.Done(); C.arcana_close(host) })
 	workers.Go(func() {
 		defer cancel()
-		err = b.serve(ctx, host)
+		final, serveErr := b.serve(ctx, host)
+		if final == nil {
+			cancel()
+			err = errors.Join(serveErr, b.close(disk, false))
+			return
+		}
+		// 只剩清除结果需要交付。失败时保留窗口，直到用户关闭或收到退出信号。
+		err = b.close(disk, true)
+		if err != nil {
+			final.Error = presentation.PlainText(journal.Redact(err.Error()), 512)
+		}
+		if send(host, final) {
+			<-ctx.Done()
+		}
 	})
 	status := C.arcana_run(host, C.bool(i18n.Language() == "en"))
 	cancel()
@@ -87,12 +100,17 @@ func Run(parent context.Context, s *store.Store, disk *journal.Log, options app.
 	return err
 }
 
-func (b *backend) serve(ctx context.Context, host *C.ArcanaHost) error {
+// 确认清除后停止接收命令，回收后台任务，留出最后一次回执的通道。
+func (b *backend) serve(ctx context.Context, host *C.ArcanaHost) (final *wire.Reply, err error) {
 	var tasks sync.WaitGroup
 	ctx, stop := context.WithCancel(ctx)
 	defer tasks.Wait()
 	defer stop()
-	defer C.arcana_close(host)
+	defer func() {
+		if final == nil {
+			C.arcana_close(host)
+		}
+	}()
 	emit := func(r *wire.Reply) bool { return send(host, r) }
 	b.feed.Report = func(err error, previewEnded bool) {
 		reply := &wire.Reply{Notice: journal.Redact(err.Error())}
@@ -131,7 +149,7 @@ func (b *backend) serve(ctx context.Context, host *C.ArcanaHost) error {
 	for {
 		r, err := next(host)
 		if r == nil || ctx.Err() != nil {
-			return err
+			return nil, err
 		}
 		if r.Action == wire.Action_SET_CHAT_VISIBLE {
 			b.chatView.set(r)
@@ -148,7 +166,18 @@ func (b *backend) serve(ctx context.Context, host *C.ArcanaHost) error {
 			<-done
 		}
 		if ctx.Err() != nil {
-			return nil
+			return nil, nil
+		}
+		if r.Action == wire.Action_CLEAR_DATA {
+			// 这里只校验当前代次和确认文字，不能让清理任务等待自身退出。
+			reply := b.handle(ctx, r)
+			if reply.Quit {
+				return reply, nil
+			}
+			if !emit(reply) {
+				return nil, nil
+			}
+			continue
 		}
 		budget := 45 * time.Second
 		if r.Action == wire.Action_INSTALL_VOICE_MODEL || r.Action == wire.Action_VERIFY_VOICE_MODEL {

@@ -194,6 +194,7 @@ struct Shell {
     pending: Option<(u64, Action)>,
     busy_delay: Option<Task<()>>,
     canceling: bool,
+    erase_error: Option<SharedString>,
     generation: u64,
     identity: Identity,
     room: Option<Room>,
@@ -262,6 +263,7 @@ impl Shell {
             pending: None,
             busy_delay: None,
             canceling: false,
+            erase_error: None,
             generation: 0,
             identity: Identity::default(),
             room: None,
@@ -284,8 +286,15 @@ impl Shell {
         shell
     }
 
+    fn erasing(&self) -> bool {
+        matches!(self.pending, Some((_, Action::ClearData)))
+    }
+
     fn can_quit(&self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if !self.controlled_live && self.pending.is_none() {
+        if self.erasing() {
+            return false;
+        }
+        if self.erase_error.is_some() || (!self.controlled_live && self.pending.is_none()) {
             return true;
         }
         if !window.has_active_dialog(cx) {
@@ -328,6 +337,9 @@ impl Shell {
     }
 
     fn submit(&mut self, mut req: Request, cx: &mut Context<Self>) -> bool {
+        if self.erasing() || self.erase_error.is_some() {
+            return false;
+        }
         let mut action = req.action();
         if let Some((id, active)) = self.pending {
             if action == Action::Cancel && active == Action::Login {
@@ -386,6 +398,10 @@ impl Shell {
             Ok(id) => {
                 self.pending = Some((id, action));
                 self.canceling = false;
+                if action == Action::ClearData {
+                    cx.notify();
+                    return true;
+                }
                 self.busy_delay = (action != Action::PollLogin).then(|| {
                     cx.spawn(async move |view, cx| {
                         cx.background_executor()
@@ -420,6 +436,9 @@ impl Shell {
     }
 
     fn receive(&mut self, mut reply: Reply, window: &mut Window, cx: &mut Context<Self>) {
+        if self.erase_error.is_some() || (reply.id == 0 && self.erasing()) {
+            return;
+        }
         if reply.id == 0 {
             if reply.generation != 0 && self.generation != reply.generation {
                 return;
@@ -468,7 +487,12 @@ impl Shell {
         self.busy_delay = None;
         self.canceling = false;
         if reply.quit {
-            cx.quit();
+            if reply.error.is_empty() {
+                cx.quit();
+            } else {
+                self.erase_error = Some(reply.error.into());
+                cx.notify();
+            }
             return;
         }
         let changed = self.generation != 0 && self.generation != reply.generation;

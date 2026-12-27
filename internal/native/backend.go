@@ -35,7 +35,6 @@ type backend struct {
 	obs            *obs.Client
 	room           *domain.Room
 	generation     uint64
-	clearData      bool
 	controlledLive bool
 	initialized    bool
 	history        *danmaku.History
@@ -80,7 +79,7 @@ func (v *chatSubscription) set(r *wire.Request) {
 	}
 }
 
-func (b *backend) close(disk *journal.Log) error {
+func (b *backend) close(disk *journal.Log, clearData bool) error {
 	b.session.BeginClose()
 	err := b.feed.Close()
 	// 窗口创建失败，或仅浏览配置时，不控制其他应用已开启的直播。
@@ -99,8 +98,8 @@ func (b *backend) close(disk *journal.Log) error {
 		err = errors.Join(err, b.history.Close())
 	}
 	err = errors.Join(err, b.obs.Close())
-	logger.Info("application exited", "err", err, "clear_data", b.clearData)
-	return b.store.FinishShutdown(disk, err, b.clearData)
+	logger.Info("application exited", "err", err, "clear_data", clearData)
+	return b.store.FinishShutdown(disk, err, clearData)
 }
 
 func (b *backend) obsSnapshot() *wire.Obs {
@@ -159,7 +158,7 @@ func (b *backend) dispatch(ctx context.Context, r *wire.Request, out *wire.Reply
 		if r.Confirmation != "arcanaworldclear" {
 			return errors.New(i18n.T(i18n.TUISettingsClearDataMismatch))
 		}
-		b.clearData, out.Quit = true, true
+		out.Quit = true
 		return nil
 	case wire.Action_CHECK_UPDATE:
 		update, err := b.options.CheckUpdate(ctx, b.store.Config().Proxy)

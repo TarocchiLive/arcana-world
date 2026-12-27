@@ -83,7 +83,7 @@ func TestNativeExitFollowsConfirmedStart(t *testing.T) {
 					t.Fatal("confirmed platform start was lost after stream information failed")
 				}
 			}
-			if err := b.close(log); err != nil {
+			if err := b.close(log, false); err != nil {
 				t.Fatal(err)
 			}
 			if stops.Load() != starts.Load() {
