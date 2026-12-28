@@ -44,12 +44,15 @@ func (m *Model) checkUpdate(manual bool) tea.Cmd {
 	}
 }
 
-// handleUpdateCheckResult 记录检查结果；失败只写日志，不打扰界面。
+// 启动检查失败时保持安静；手动请求（含复用在途检查）始终反馈结果。
 func (m *Model) handleUpdateCheckResult(msg updateCheckResultMsg) {
 	manual := m.updateCheckManual
 	m.updateChecking, m.updateCheckManual = false, false
 	if msg.err != nil {
 		logger.Info("update check failed", "manual", manual, "err", msg.err)
+		if manual {
+			m.warn(msg.err.Error())
+		}
 		return
 	}
 	if msg.result.Newer {
@@ -60,6 +63,7 @@ func (m *Model) handleUpdateCheckResult(msg updateCheckResultMsg) {
 		}
 		return
 	}
+	m.newRelease = app.UpdateResult{}
 	if manual {
 		m.logStatus(fmt.Sprintf(i18n.T(i18n.TUIUpdateLatest), m.updateVersion, msg.result.Latest), false)
 	}

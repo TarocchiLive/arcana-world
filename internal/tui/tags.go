@@ -35,7 +35,8 @@ func roomTagsRules() string {
 
 // showTags 打开或刷新标签列表，并保留可用的选中位置。
 func (m *Model) showTags() tea.Cmd {
-	if m.room == nil {
+	if m.room.Tags == nil {
+		m.warnStatus(i18n.T(i18n.RoomTagsUnavailable))
 		return nil
 	}
 	selected := m.selected
@@ -130,12 +131,8 @@ func (m *Model) submitTags(value string) tea.Cmd {
 
 // updateTags 立即保存到直播间；部分失败时仍以重新读取的列表更新界面。
 func (m *Model) updateTags(remove []domain.RoomTag, add []string) tea.Cmd {
-	return work(m, tagsOperation(), func(ctx context.Context) (*[]domain.RoomTag, error) {
-		tags, err := m.client.UpdateRoomTags(ctx, remove, add)
-		if tags == nil {
-			return nil, err
-		}
-		return &tags, err
+	return work(m, tagsOperation(), func(ctx context.Context) ([]domain.RoomTag, error) {
+		return m.client.UpdateRoomTags(ctx, remove, add)
 	})
 }
 

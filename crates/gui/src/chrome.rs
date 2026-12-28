@@ -361,7 +361,7 @@ impl Shell {
             .identity
             .accounts
             .iter()
-            .find(|a| a.uid == self.identity.active_uid);
+            .find(|a| self.identity.verified && a.uid == self.identity.active_uid);
         let initial = account
             .and_then(|a| a.name.chars().next())
             .unwrap_or('?')
@@ -509,7 +509,7 @@ impl Shell {
         let connected = self.obs.connected;
         let busy = self.show_busy();
         let connecting = busy && self.pending.is_some_and(|(_, a)| a == Action::ConnectObs);
-        let (label, action) = if self.identity.active_uid.is_empty() {
+        let (label, action) = if !self.identity.verified {
             (crate::tr("登录账号", "Sign in"), None)
         } else if self.room.is_none() {
             (
@@ -590,9 +590,9 @@ impl Shell {
                     .child(pill(obs_text, obs_tone, cx))
                     .child(pill(
                         if self.chat.connected {
-                            crate::tr("弹幕已连接", "Chat connected")
+                            crate::tr("弹幕接收中", "Receiving chat")
                         } else {
-                            crate::tr("弹幕未连接", "Chat offline")
+                            crate::tr("未接收弹幕", "Feed offline")
                         },
                         if self.chat.connected {
                             Tone::Good

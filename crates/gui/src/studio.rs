@@ -138,7 +138,7 @@ impl Shell {
 
     fn room_summary(&self, narrow: bool, cx: &Context<Self>) -> Div {
         let Some(room) = &self.room else {
-            let signed_in = !self.identity.active_uid.is_empty();
+            let signed_in = self.identity.verified;
             return row()
                 .self_flex_start()
                 .max_w_full()
@@ -349,7 +349,7 @@ impl Shell {
 
     fn readiness(&self, cx: &Context<Self>) -> Div {
         let uid = &self.identity.active_uid;
-        let signed_in = !uid.is_empty();
+        let signed_in = self.identity.verified;
         let account = self
             .identity
             .accounts

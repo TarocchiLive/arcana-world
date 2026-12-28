@@ -100,14 +100,7 @@ func (b *backend) close(disk *journal.Log) error {
 	}
 	err = errors.Join(err, b.obs.Close())
 	logger.Info("application exited", "err", err, "clear_data", b.clearData)
-	err = errors.Join(err, disk.Close())
-	if b.clearData {
-		if err != nil {
-			return fmt.Errorf(i18n.T(i18n.TUISettingsClearDataShutdownFailed), err)
-		}
-		return b.store.ClearData()
-	}
-	return err
+	return b.store.FinishShutdown(disk, err, b.clearData)
 }
 
 func (b *backend) obsSnapshot() *wire.Obs {

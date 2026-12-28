@@ -58,14 +58,7 @@ func (m *Model) Close() error {
 		closeErr := errors.Join(imageErr, ttsErr, stopErr, m.closeWebSocket(), m.closeOverlay(), m.closeChat(), m.obsClient.Close())
 		// 退出记录必须在日志关闭之前写入，并带上前面各步骤的错误。
 		logger.Info("application exited", "err", closeErr, "clear_data", m.clearDataOnExit)
-		m.closeErr = errors.Join(closeErr, m.journal.Close())
-		if m.clearDataOnExit {
-			if m.closeErr != nil {
-				m.closeErr = fmt.Errorf(i18n.T(i18n.TUISettingsClearDataShutdownFailed), m.closeErr)
-				return
-			}
-			m.closeErr = m.store.ClearData()
-		}
+		m.closeErr = m.store.FinishShutdown(m.journal, closeErr, m.clearDataOnExit)
 	})
 	return m.closeErr
 }

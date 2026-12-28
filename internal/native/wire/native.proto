@@ -125,7 +125,12 @@ message ChatMessage {
   bool mystery = 9; bool deleted = 10;
 }
 message Account { string uid = 1; string name = 2; }
-message Identity { repeated Account accounts = 1; string active_uid = 2; }
+message Identity {
+  repeated Account accounts = 1;
+  // 已选择的账号用于恢复和停播校验，只有当前客户端验证通过后才算登录。
+  string active_uid = 2;
+  bool verified = 3;
+}
 message Login { bytes qr_png = 1; string pending_name = 2; bool polling = 3; bool scanned = 4; bool verification = 5; string url = 6; }
 message Obs { bool connected = 1; bool active = 2; bool reconnecting = 3; }
 message Stream { string address = 1; string key = 2; string protocol = 3; }

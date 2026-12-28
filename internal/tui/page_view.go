@@ -49,7 +49,11 @@ func (m *Model) pageContent(width int) string {
 		if m.room != nil {
 			field(i18n.LumenTitle, clean(m.room.Title))
 			field(i18n.LumenAnnouncement, clean(m.room.Announcement))
-			field(i18n.RoomTagsField, clean(strings.Join(roomTagContents(m.room.Tags), "、")))
+			if m.room.Tags == nil {
+				field(i18n.RoomTagsField, i18n.T(i18n.RoomTagsNotLoaded))
+			} else {
+				field(i18n.RoomTagsField, clean(strings.Join(roomTagContents(m.room.Tags), "、")))
+			}
 			field(i18n.LumenCover, clean(m.room.CoverURL))
 			field(i18n.LumenReview, clean(m.room.CoverStatus))
 		} else {

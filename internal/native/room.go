@@ -126,15 +126,16 @@ func (b *backend) roomSnapshot() *wire.Room {
 
 func (b *backend) queryRoom(ctx context.Context, initial bool, out *wire.Reply) error {
 	if b.verified == nil {
-		out.Identity = b.identity()
+		uid := b.store.Config().ActiveUID
+		defer func() { out.Identity = b.identity() }()
 		out.RoomCleared = b.room == nil
-		if out.Identity.ActiveUid == "" {
+		if uid == "" {
 			if initial {
 				return nil
 			}
 			return errors.New(i18n.T(i18n.TUIStatusSignInRequired))
 		}
-		account, err := b.session.RestoreAccount(ctx, b.client, out.Identity.ActiveUid)
+		account, err := b.session.RestoreAccount(ctx, b.client, uid)
 		if err != nil {
 			return err
 		}

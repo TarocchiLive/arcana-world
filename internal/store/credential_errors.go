@@ -32,7 +32,7 @@ func secretError(action string, err error) error {
 	case errors.Is(err, os.ErrPermission), errors.Is(err, ErrCredentialPermission):
 		category = ErrCredentialPermission
 	case errors.Is(err, ErrCredentialCorrupt):
-		category = ErrCredentialCorrupt
+		return &credentialError{message: i18n.T(i18n.StoreCredentialFileCorrupt), category: ErrCredentialCorrupt}
 	}
 	return &credentialError{
 		message:  fmt.Sprintf(i18n.T(i18n.StoreCredentialStoreUnavailable), action),

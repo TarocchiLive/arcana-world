@@ -20,8 +20,15 @@ import (
 
 func (b *backend) identity() *wire.Identity {
 	cfg := b.store.Config()
-	identity := &wire.Identity{ActiveUid: cfg.ActiveUID, Accounts: make([]*wire.Account, len(cfg.Accounts))}
+	identity := &wire.Identity{
+		ActiveUid: cfg.ActiveUID,
+		Verified:  b.verified != nil && b.verified.UID == cfg.ActiveUID,
+		Accounts:  make([]*wire.Account, len(cfg.Accounts)),
+	}
 	for i, account := range cfg.Accounts {
+		if identity.Verified && account.UID == cfg.ActiveUID {
+			account.Name = b.verified.Name
+		}
 		identity.Accounts[i] = &wire.Account{Uid: account.UID, Name: presentation.PlainText(journal.Redact(account.Name), 128)}
 	}
 	return identity
@@ -156,8 +163,8 @@ func (b *backend) changeAccount(ctx context.Context, req *wire.Request, out *wir
 	case wire.Action_SWITCH_ACCOUNT:
 		result, err = b.session.Switch(ctx, b.client, req.Uid, nil)
 	}
-	// 即使切换失败，凭据索引也可能已更新，旧账号的直播也可能已停止。
-	out.Identity = b.identity()
+	// 返回时再投影身份，包含验证结果和失败时仍然有效的旧账号。
+	defer func() { out.Identity = b.identity() }()
 	if err != nil {
 		if result.OldRoom != nil {
 			if b.room != nil && b.room.ID == result.OldRoom.ID {
@@ -176,7 +183,7 @@ func (b *backend) changeAccount(ctx context.Context, req *wire.Request, out *wir
 	}
 	b.session.Release(b.client)
 	b.client = result.Client
-	if previous != out.Identity.ActiveUid {
+	if previous != result.Account.UID {
 		b.generation++
 		b.invalidateRoom()
 		b.room = nil

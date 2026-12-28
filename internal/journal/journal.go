@@ -20,13 +20,14 @@ import (
 
 // Log 串行处理记录写入和关闭；同一进程内最近打开的 Log 接收 Logger 输出。
 type Log struct {
-	mu       sync.Mutex
-	file     *os.File
-	path     string
-	closeErr error
-	writeErr error
-	lock     io.Closer
-	stop     chan struct{}
+	mu        sync.Mutex
+	file      *os.File
+	path      string
+	closeOnce sync.Once
+	closeErr  error
+	writeErr  error
+	lock      io.Closer
+	stop      chan struct{}
 }
 
 // active 指向当前接收调试记录的日志；为空时 Logger 直接丢弃记录。
@@ -191,14 +192,26 @@ func (l *Log) writeRecord(record []byte) {
 
 // Close 只同步并关闭日志一次，重复调用时保留此前的错误。
 func (l *Log) Close() error {
-	active.CompareAndSwap(l, nil)
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.file != nil {
+	return l.CloseWithFinalizer(nil)
+}
+
+// CloseWithFinalizer 关闭日志文件后、目录解锁前执行一次收尾。
+// 收尾函数接收日志错误，返回合并后的退出结果；失败时同样释放目录锁。
+func (l *Log) CloseWithFinalizer(finish func(error) error) error {
+	l.closeOnce.Do(func() {
+		active.CompareAndSwap(l, nil)
 		close(l.stop)
-		l.closeErr = errors.Join(l.closeErr, l.writeErr, l.file.Sync(), l.file.Close(), l.lock.Close())
+		l.mu.Lock()
+		l.closeErr = errors.Join(l.closeErr, l.writeErr, l.file.Sync(), l.file.Close())
 		l.file = nil
-	}
+		l.mu.Unlock()
+
+		// 收尾可能要获取存储锁，不能阻塞正在写最后一条日志的任务。
+		if finish != nil {
+			l.closeErr = finish(l.closeErr)
+		}
+		l.closeErr = errors.Join(l.closeErr, l.lock.Close())
+	})
 	return l.closeErr
 }
 

@@ -1,5 +1,7 @@
 {
   "tags.field": "标签",
+  "tags.not_loaded": "未载入 · 按 r 重试",
+  "tags.unavailable": "标签未载入，请在直播间页按 r 重试",
   "tags.menu": "管理标签",
   "tags.title": "直播间标签",
   "tags.add": "＋ 添加标签…",

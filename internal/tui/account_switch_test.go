@@ -76,6 +76,34 @@ func switchModel(t *testing.T, failure string) (*Model, domain.Account, *atomic.
 	return m, target, &stops, secrets
 }
 
+func TestRestoreAccountKeepsSavedIdentityReadOnly(t *testing.T) {
+	m := lifecycleModel(t, t.Context())
+	saved := exitAccount()
+	persistExitAccount(t, m, saved)
+	cfg := m.store.Config()
+	cfg.DanmakuDisabled, cfg.ExitLiveStopDisabled = true, true
+	if err := m.store.SaveConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	m.config = cfg
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/x/web-interface/nav" {
+			t.Errorf("unexpected request %s", r.URL.Path)
+		}
+		fmt.Fprint(w, `{"code":0,"data":{"isLogin":true,"mid":42,"uname":"renamed"}}`)
+	}))
+	defer api.Close()
+	m.client.APIBase = api.URL
+	m.Update(m.loadAccount(saved.UID)())
+	if m.account == nil || m.account.UID != saved.UID || m.account.Name != "renamed" {
+		t.Fatal("saved identity was not restored with the verified display name")
+	}
+	stored, err := m.store.Load(saved.UID)
+	if err != nil || stored.Name != saved.Name || stored.Cookies["SESSDATA"] != saved.Cookies["SESSDATA"] {
+		t.Fatal("restoration changed the saved account")
+	}
+}
+
 func TestAccountSwitchConfirmationCoversSavedAndQRAccounts(t *testing.T) {
 	m, target, stops, _ := switchModel(t, "")
 	state := &lifecycleOBS{}
@@ -84,12 +112,16 @@ func TestAccountSwitchConfirmationCoversSavedAndQRAccounts(t *testing.T) {
 	if err := m.obsClient.Connect(context.Background(), endpoint, ""); err != nil {
 		t.Fatal(err)
 	}
+	m.chatInput.SetValue("message for the old account")
 	if cmd := m.perform("account:" + target.UID); cmd != nil || m.mode != "confirm" {
 		t.Fatal("saved account switched without confirmation")
 	}
 	m.modalKey(tea.KeyPressMsg{Code: tea.KeyEnter}) // 默认取消。
 	if m.store.Config().ActiveUID != "42" || stops.Load() != 0 || !state.active.Load() || state.stops.Load() != 0 {
 		t.Fatal("cancel changed identity or broadcast")
+	}
+	if m.chatInput.Value() != "message for the old account" {
+		t.Fatal("cancel lost the current account's draft")
 	}
 	m.mode = "qr"
 	cmd := (taskResult[domain.LoginPoll]{operation: pollOperation(), value: domain.LoginPoll{Code: 0, Account: &target}}).apply(m)
@@ -109,6 +141,9 @@ func TestAccountSwitchConfirmationCoversSavedAndQRAccounts(t *testing.T) {
 	result.apply(m)
 	if m.account.UID != "7" || m.store.Config().ActiveUID != "7" || stops.Load() != 1 || state.active.Load() || state.stops.Load() != 1 {
 		t.Fatal("confirmed switch did not stop old live/OBS streams and commit new identity")
+	}
+	if m.chatInput.Value() != "" {
+		t.Fatal("new account inherited the previous account's draft")
 	}
 }
 

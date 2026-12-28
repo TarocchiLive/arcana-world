@@ -3,6 +3,8 @@ package i18n
 // 直播间个人标签。
 const (
 	RoomTagsField         Key = "tags.field"
+	RoomTagsNotLoaded     Key = "tags.not_loaded"
+	RoomTagsUnavailable   Key = "tags.unavailable"
 	RoomTagsMenu          Key = "tags.menu"
 	RoomTagsTitle         Key = "tags.title"
 	RoomTagsAdd           Key = "tags.add"

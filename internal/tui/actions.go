@@ -368,6 +368,13 @@ func (m *Model) refresh() tea.Cmd {
 }
 func (m *Model) loadAccount(uid string) tea.Cmd {
 	client := m.client
+	// 启动和首次恢复失败后的重试只验证已保存的身份，不重新提交凭据。
+	if m.account == nil && uid == m.config.ActiveUID {
+		op := operation[*domain.Account]{label: i18n.TUIOperationLoadAccount, handle: (*Model).handleRestoreResult}
+		return work(m, op, func(ctx context.Context) (*domain.Account, error) {
+			return m.session.RestoreAccount(ctx, client, uid)
+		})
+	}
 	return work(m, accountOperation(), func(ctx context.Context) (app.AccountOutcome, error) { return m.session.Switch(ctx, client, uid, nil) })
 }
 func (m *Model) saveLogin(a domain.Account) tea.Cmd {
