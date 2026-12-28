@@ -52,7 +52,7 @@ Overlay and speech events are selected separately. [Global block words](../../do
 
 ### Appearance
 
-- With the overlay on, use Sample preview to check its appearance without signing in or waiting for messages. Samples are not saved to history or read aloud. Turn off preview or leave the page to restore actual content.
+- With the overlay on, use Sample preview to check its appearance without signing in or waiting for messages. As you increase the Elegant overlay's height, the preview cycles through samples to fill the panel up to the visible message limit. Samples are not saved to history or read aloud. Turn off preview or leave the page to restore actual content.
 - In the GUI, use Overlay to adjust position, size, padding, typography, and colors. In the terminal, use Overlay content and appearance. Valid input previews live; `Enter` saves, `Esc` reverts, and `↑` / `↓` step through numeric values.
 - To match the Elegant overlay in the project screenshot, set Background color to `#FFFFFF`, Background opacity to `1`, and Text color to `#1F2430`, then turn off Text outline. These settings are optional; your current colors do not change automatically.
 - The Elegant overlay adds layout and motion controls. With Hide when no new messages on, the panel fades out after the text stays unchanged for the set time and fades back in when it changes.
