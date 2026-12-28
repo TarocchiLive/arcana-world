@@ -19,8 +19,9 @@ import (
 // LiveOutput 从历史库按修订读取，浮层和播报共享一次查询。
 // 命令协程负责配置和关闭；轮询只使用当前代次的输出和筛选条件。
 type LiveOutput struct {
-	Report  func(err error, previewEnded bool)
-	Preview bool
+	Report       func(err error, previewEnded bool)
+	OverlayMoved func(id uint64, x, y float64)
+	Preview      bool
 
 	stop        context.CancelFunc
 	done        chan struct{}
@@ -74,6 +75,14 @@ func (f *LiveOutput) panelRunning() bool {
 
 // Previewing 区分命令请求的预览与依然在运行的预览，不让轮询协程改写 Preview。
 func (f *LiveOutput) Previewing() bool { return f.Preview && f.panelRunning() }
+
+// UnlockOverlay 只向正在运行的精美浮层发送一次拖动请求。
+func (f *LiveOutput) UnlockOverlay(id uint64) error {
+	if !f.panelRunning() {
+		return errors.New(i18n.T(i18n.TUIOverlayPreviewNeedsRunning))
+	}
+	return f.panel.Unlock(id)
+}
 
 // ClearVoiceQueue 中断当前播报并丢弃排队的消息，保留已经加载的音色和模型。
 func (f *LiveOutput) ClearVoiceQueue() error {
@@ -191,7 +200,7 @@ func (f *LiveOutput) configurePanel(ctx context.Context, settings overlay.Settin
 	}
 	var err error
 	if f.panel == nil {
-		f.panel, err = overlay.Start(ctx, overlay.Options{Executable: executable, Config: base})
+		f.panel, err = overlay.Start(ctx, overlay.Options{Executable: executable, Config: base, Moved: f.OverlayMoved})
 	} else if err = f.panel.SetConfig(base); err != nil {
 		// 配置被拒绝时不能继续展示上一账号的内容。
 		err = errors.Join(err, f.panel.Close())

@@ -21,7 +21,7 @@ check:
 
 .PHONY: proto
 proto:
-	protoc -I internal/native/wire --go_out=paths=source_relative:internal/native/wire --prost_out=crates/engine/src native.proto
+	protoc -I internal/native/wire --go_out=paths=source_relative:internal/native/wire --prost_out=crates/bridge/src native.proto
 
 check-rust:
 	cargo fmt --all -- --check

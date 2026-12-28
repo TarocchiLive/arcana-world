@@ -11,7 +11,7 @@ Arcana World 的账号、直播间、OBS、弹幕和配置由 Go 管理。一次
 | `cmd/arcana-world` | 解析参数、选择语言和界面、接收退出信号；也提供独立的 `--doctor` 和 `--check-update` |
 | `internal/tui` | 终端输入、视图和异步命令结果；`internal/termimage` 负责内联图片 |
 | `crates/gui` | 原生窗口、导航、表单草稿、弹窗和消息列表 |
-| `crates/engine`、`crates/ffi`、`internal/native` | 进程内通信与原生窗口的 Go 适配层，负责请求、回执、取消和后台通知 |
+| `crates/bridge`、`crates/ffi`、`internal/native` | 进程内通信与原生窗口的 Go 适配层，负责请求、回执、取消和后台通知 |
 | `internal/app` | 两个界面共用的账号和直播会话、房间编辑、设置保存、广播过滤与输出服务 |
 | `internal/bili`、`internal/obs`、`internal/rtmpsrt` | 平台 API 与弹幕连接、OBS WebSocket v5、可选的本地推流转发 |
 | `internal/domain`、`internal/config`、`internal/store`、`internal/journal` | 领域数据、偏好结构、持久化与凭据、诊断日志与目录锁 |

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/engine", "crates/ffi", "crates/gui", "crates/overlay"]
+members = ["crates/bridge", "crates/ffi", "crates/gui", "crates/overlay"]
 
 [workspace.package]
 version = "0.1.0"
@@ -10,7 +10,7 @@ license = "GPL-3.0-only"
 publish = false
 
 [workspace.dependencies]
-arcana-engine = { path = "crates/engine" }
+arcana-bridge = { path = "crates/bridge" }
 arcana-gui = { path = "crates/gui" }
 async-channel = "2.5"
 gpui-kit = { version = "1.1.0", default-features = false }

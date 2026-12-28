@@ -5,6 +5,14 @@ use gpui_kit::component::WindowExt;
 const CONTENT: [&str; 3] = ["danmaku", "status", "combined"];
 const ALIGN: [&str; 3] = ["left", "center", "right"];
 
+pub(super) fn horizontal_offset() -> &'static str {
+    tr("水平偏移（逻辑点）", "Horizontal offset (points)")
+}
+
+pub(super) fn vertical_offset() -> &'static str {
+    tr("垂直偏移（逻辑点）", "Vertical offset (points)")
+}
+
 impl Form {
     pub(super) fn overlay(
         &mut self,
@@ -109,19 +117,21 @@ impl Form {
                             shell.change_overlay(cx, move |s| s.anchor = index as i32)
                         },
                     ))
-                    .child(number!(
-                        "水平偏移（逻辑点）",
-                        "Horizontal offset (points)",
-                        x,
-                        -32768.,
-                        32768.
+                    .child(self.number(
+                        horizontal_offset(),
+                        s.x,
+                        (-32768., 32768., false),
+                        window,
+                        cx,
+                        |s, x| s.x = x,
                     ))
-                    .child(number!(
-                        "垂直偏移（逻辑点）",
-                        "Vertical offset (points)",
-                        y,
-                        -32768.,
-                        32768.
+                    .child(self.number(
+                        vertical_offset(),
+                        s.y,
+                        (-32768., 32768., false),
+                        window,
+                        cx,
+                        |s, y| s.y = y,
                     ))
                     .child(number!(
                         "宽度（逻辑点）",
@@ -193,6 +203,18 @@ impl Form {
                 return column().child(grid).child(
                     row()
                         .flex_wrap()
+                        .when(s.elegant, |row| {
+                            row.child(
+                                button("unlock-overlay", tr("解锁浮层", "Unlock overlay"))
+                                    .disabled(
+                                        !s.enabled
+                                            || (s.explicit_displays && s.displays.is_empty()),
+                                    )
+                                    .on_click(cx.listener(|shell, _, _, cx| {
+                                        shell.request(Action::UnlockOverlay, cx)
+                                    })),
+                            )
+                        })
                         .child(
                             button("outputs-displays", tr("选择显示器", "Choose displays"))
                                 .on_click(cx.listener(|shell, _, _, cx| shell.choose_displays(cx))),

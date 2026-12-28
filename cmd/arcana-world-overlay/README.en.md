@@ -55,6 +55,8 @@ Overlay and speech events are selected separately. [Global block words](../../do
 - With the overlay on, use Sample preview to check its appearance without signing in or waiting for messages. As you increase the Elegant overlay's height, the preview cycles through samples to fill the panel up to the visible message limit. Samples are not saved to history or read aloud. Turn off preview or leave the page to restore actual content.
 - In the GUI, use Overlay to adjust position, size, padding, typography, and colors. In the terminal, use Overlay content and appearance. Valid input previews live; `Enter` saves, `Esc` reverts, and `↑` / `↓` step through numeric values.
 - To match the Elegant overlay in the project screenshot, set Background color to `#FFFFFF`, Background opacity to `1`, and Text color to `#1F2430`, then turn off Text outline. These settings are optional; your current colors do not change automatically.
+- In Overlay → Position & size, click Unlock overlay. Start dragging the Elegant overlay within 10 seconds. Releasing locks and saves its position. If you don't drag it, click-through resumes after 10 seconds.
+- By default, the Elegant overlay fits as many recent messages as its height allows, up to 100. Lower Visible messages under Typography to limit the count.
 - The Elegant overlay adds layout and motion controls. With Hide when no new messages on, the panel fades out after the text stays unchanged for the set time and fades back in when it changes.
 - On macOS or Windows, enable Show in Dock or Show in taskbar for the Elegant overlay to help OBS find it. Capture still depends on system permissions and the capture method.
 

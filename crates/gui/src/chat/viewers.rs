@@ -2,7 +2,7 @@ mod panel;
 
 use super::*;
 use ViewerGroup::{Admins, Audience, Blocks, Fleet, Mutes};
-use arcana_engine::{ChatMessage, Viewer, ViewerList};
+use arcana_bridge::{ChatMessage, Viewer, ViewerList};
 use gpui_kit::component::{
     dialog::DialogId,
     input::{Input, InputState},

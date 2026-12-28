@@ -1,6 +1,6 @@
 use super::{Content, Panel};
 use crate::{Action, Shell, ui::*};
-use arcana_engine::{Framing, Reply, Request};
+use arcana_bridge::{Framing, Reply, Request};
 use gpui_kit::{
     component::{
         ActiveTheme, Disableable,

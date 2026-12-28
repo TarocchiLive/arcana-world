@@ -1,4 +1,5 @@
-use crate::{Action, Page, Reply, Request, Shell, ui::*};
+use crate::{Action, Page, Shell, commands::action_label, ui::*};
+use arcana_bridge::{Reply, Request};
 use gpui_kit::{
     component::{
         ActiveTheme, Disableable, Selectable, Theme, ThemeMode,
@@ -619,7 +620,7 @@ impl Shell {
                             if connecting {
                                 crate::tr("连接中…", "Connecting…")
                             } else {
-                                crate::action_label(obs_action)
+                                action_label(obs_action)
                             },
                         )
                         .when(narrow, |b| b.flex_1().px_1())

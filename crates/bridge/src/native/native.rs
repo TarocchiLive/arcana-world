@@ -107,6 +107,8 @@ pub struct Reply {
     pub thumbnail: ::prost::alloc::vec::Vec<u8>,
     #[prost(string, tag="27")]
     pub progress: ::prost::alloc::string::String,
+    #[prost(message, optional, tag="28")]
+    pub overlay_offset: ::core::option::Option<OverlayOffset>,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Viewer {
@@ -341,6 +343,13 @@ pub struct Display {
     #[prost(bool, tag="3")]
     pub selected: bool,
 }
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct OverlayOffset {
+    #[prost(double, tag="1")]
+    pub x: f64,
+    #[prost(double, tag="2")]
+    pub y: f64,
+}
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Outputs {
     #[prost(message, optional, tag="1")]
@@ -533,6 +542,7 @@ pub enum Action {
     LoginLink = 45,
     /// 页面订阅独立于业务命令；推送用 operation_id 回传本次进入的请求号。
     SetChatVisible = 46,
+    UnlockOverlay = 47,
 }
 impl Action {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -587,6 +597,7 @@ impl Action {
             Self::SaveTheme => "SAVE_THEME",
             Self::LoginLink => "LOGIN_LINK",
             Self::SetChatVisible => "SET_CHAT_VISIBLE",
+            Self::UnlockOverlay => "UNLOCK_OVERLAY",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -638,6 +649,7 @@ impl Action {
             "SAVE_THEME" => Some(Self::SaveTheme),
             "LOGIN_LINK" => Some(Self::LoginLink),
             "SET_CHAT_VISIBLE" => Some(Self::SetChatVisible),
+            "UNLOCK_OVERLAY" => Some(Self::UnlockOverlay),
             _ => None,
         }
     }

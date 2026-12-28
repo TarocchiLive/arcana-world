@@ -94,6 +94,9 @@ func (b *backend) serve(ctx context.Context, host *C.ArcanaHost) error {
 	defer stop()
 	defer C.arcana_close(host)
 	emit := func(r *wire.Reply) bool { return send(host, r) }
+	b.feed.OverlayMoved = func(id uint64, x, y float64) {
+		emit(&wire.Reply{OperationId: id, OverlayOffset: &wire.OverlayOffset{X: x, Y: y}})
+	}
 	b.feed.Report = func(err error, previewEnded bool) {
 		reply := &wire.Reply{Notice: journal.Redact(err.Error())}
 		if previewEnded {

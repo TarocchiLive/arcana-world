@@ -177,6 +177,8 @@ func (b *backend) dispatch(ctx context.Context, r *wire.Request, out *wire.Reply
 		return b.connectOBS(ctx, r.Action, out)
 	case wire.Action_SEND_CHAT, wire.Action_LIST_VIEWERS, wire.Action_SEARCH_VIEWERS, wire.Action_MODERATE:
 		return b.chatCommand(ctx, r, out)
+	case wire.Action_UNLOCK_OVERLAY:
+		return b.feed.UnlockOverlay(r.Id)
 	case wire.Action_PREVIEW_OVERLAY:
 		previous := b.feed.Previewing()
 		b.feed.Preview = r.Preview

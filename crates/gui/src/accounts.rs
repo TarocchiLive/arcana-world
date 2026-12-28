@@ -1,5 +1,5 @@
-use crate::{Action, Shell, preferences::confirm, ui::*};
-use arcana_engine::Request;
+use crate::{Action, Shell, dialogs::confirm, ui::*};
+use arcana_bridge::Request;
 use gpui_kit::{
     component::{
         ActiveTheme, Disableable,

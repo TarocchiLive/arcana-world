@@ -2,7 +2,7 @@ mod editor;
 mod panel;
 
 use crate::{Action, Page, Shell, ui::*};
-use arcana_engine::{Area, Reply};
+use arcana_bridge::{Area, Reply};
 use editor::RoomEditor;
 use gpui_kit::{
     component::{ActiveTheme, Disableable, button::Button},

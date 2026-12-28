@@ -3,8 +3,8 @@ mod guide;
 
 use std::rc::Rc;
 
-use crate::{Action, Page, Shell, ui::*};
-use arcana_engine::{Reply, Request};
+use crate::{Action, Page, Shell, dialogs::confirm, ui::*};
+use arcana_bridge::{Reply, Request};
 use form::Draft;
 use gpui_kit::{
     component::{
@@ -31,33 +31,6 @@ impl Preferences {
     pub(super) fn update_url(&self) -> &str {
         &self.update_url
     }
-}
-
-pub(super) fn confirm(
-    title: &'static str,
-    message: impl Into<SharedString>,
-    ok: &'static str,
-    window: &mut Window,
-    cx: &mut Context<Shell>,
-    submit: impl Fn(&mut Shell, &mut Context<Shell>) -> bool + 'static,
-) {
-    let shell = cx.entity();
-    let message = message.into();
-    let submit = Rc::new(submit);
-    window.open_alert_dialog(cx, move |dialog, _, _| {
-        let shell = shell.clone();
-        let submit = submit.clone();
-        dialog
-            .confirm()
-            .entrance(gpui_kit::component::dialog::DialogEntrance::Fade)
-            .centered()
-            .title(title)
-            .description(message.clone())
-            .cancel_text(crate::tr("取消", "Cancel"))
-            .ok_text(ok)
-            .ok_variant(ButtonVariant::Danger)
-            .on_ok(move |_, _, cx| shell.update(cx, |shell, cx| submit(shell, cx)))
-    });
 }
 
 impl Shell {

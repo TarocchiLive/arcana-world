@@ -157,6 +157,21 @@ impl Form {
         self.selects.remove("voice");
     }
 
+    pub(super) fn refresh_offsets(&mut self, saved: &api::Overlay) {
+        for (label, value) in [
+            (overlay::horizontal_offset(), saved.x),
+            (overlay::vertical_offset(), saved.y),
+        ] {
+            if self
+                .numbers
+                .get(label)
+                .is_some_and(|field| field.committed.get() != value)
+            {
+                self.numbers.remove(label);
+            }
+        }
+    }
+
     pub(super) fn revert_controls(&mut self) {
         self.saving = None;
         self.clear_controls();

@@ -2,7 +2,7 @@ mod areas;
 mod cover;
 
 use crate::{Action, Shell, ui::*};
-use arcana_engine::{Reply, Request, RoomChanges, Stream};
+use arcana_bridge::{Reply, Request, RoomChanges, Stream};
 use areas::{AreaPicker, Selected};
 use cover::Crop;
 use gpui_kit::{

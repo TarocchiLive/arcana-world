@@ -1,5 +1,5 @@
 use super::*;
-use arcana_engine::Settings;
+use arcana_bridge::Settings;
 use gpui_kit::component::{
     IndexPath, Rope,
     input::{InputContentType, NumberInput},

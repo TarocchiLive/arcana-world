@@ -10,7 +10,7 @@ publish.workspace = true
 driver = ["gpui-kit/driver"]
 
 [dependencies]
-arcana-engine.workspace = true
+arcana-bridge.workspace = true
 jiff = "1.1"
 # GPUI Kit 在调试构建中也要内嵌图标，避免运行时依赖 Cargo 源码目录。
 rust-embed = { version = "8", features = ["debug-embed"] }

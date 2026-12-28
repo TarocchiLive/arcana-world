@@ -13,5 +13,5 @@ crate-type = ["staticlib"]
 driver = ["arcana-gui/driver"]
 
 [dependencies]
-arcana-engine.workspace = true
+arcana-bridge.workspace = true
 arcana-gui.workspace = true

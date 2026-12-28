@@ -2,7 +2,7 @@ mod menu;
 mod message;
 
 use super::*;
-use arcana_engine::ChatMessage;
+use arcana_bridge::ChatMessage;
 use menu::MessageMenu;
 use std::{collections::VecDeque, rc::Rc};
 

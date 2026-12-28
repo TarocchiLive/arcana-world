@@ -1,6 +1,6 @@
 //! 仅在这里解引用调用方指针。Go 持有会话，停止所有调用后才释放。
 
-use arcana_engine::{Client, Host, MAX_FRAME, queues};
+use arcana_bridge::{Client, Host, MAX_FRAME, queues};
 use std::{panic::catch_unwind, ptr, slice, sync::Mutex};
 
 pub struct ArcanaHost {

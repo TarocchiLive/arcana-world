@@ -1,5 +1,5 @@
 use crate::{Action, Shell, ui::*};
-use arcana_engine::{Blocklist, Reply, Request, Room, RoomChanges};
+use arcana_bridge::{Blocklist, Reply, Request, Room, RoomChanges};
 use gpui_kit::{
     base::input::Rope,
     component::{

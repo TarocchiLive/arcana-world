@@ -2,7 +2,7 @@ mod feed;
 mod viewers;
 
 use crate::{Action, Page, Shell, ui::*};
-use arcana_engine::{Reply, Request, ViewerGroup};
+use arcana_bridge::{Reply, Request, ViewerGroup};
 use feed::Feed;
 use gpui_kit::{
     component::{

@@ -52,6 +52,7 @@ enum Action {
   LOGIN_LINK = 45;
   // 页面订阅独立于业务命令；推送用 operation_id 回传本次进入的请求号。
   SET_CHAT_VISIBLE = 46;
+  UNLOCK_OVERLAY = 47;
 }
 message Request {
   uint64 id = 1;
@@ -107,6 +108,7 @@ message Reply {
   optional bool overlay_preview = 25;
   bytes thumbnail = 26;
   string progress = 27;
+  OverlayOffset overlay_offset = 28;
 }
 enum ViewerGroup { AUDIENCE = 0; FLEET = 1; ADMINS = 2; BLOCKS = 3; MUTES = 4; }
 message Viewer {
@@ -158,6 +160,7 @@ message Settings {
   string theme = 20;
 }
 message Display { string id = 1; string label = 2; bool selected = 3; }
+message OverlayOffset { double x = 1; double y = 2; }
 message Outputs {
   Overlay overlay = 1; Voice voice = 2;
   repeated string overlay_disabled = 3; repeated string voice_disabled = 4;

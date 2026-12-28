@@ -4,7 +4,7 @@ mod overlay;
 mod voice;
 
 use crate::{Action, Page, Shell, tr, ui::*};
-use arcana_engine::{self as api, Request};
+use arcana_bridge::{self as api, Request};
 use form::Form;
 use gpui_kit::{
     assets::IconName as I,
@@ -38,6 +38,8 @@ pub(super) struct Outputs {
     form: Form,
     preview: bool,
     close_preview: bool,
+    unlock_id: Option<u64>,
+    dropped: Option<api::OverlayOffset>,
     refresh_controls: bool,
     queued: VecDeque<Edit>,
 }
@@ -206,6 +208,12 @@ impl Shell {
         }
         if let Some(edit) = self.outputs.queued.pop_front() {
             self.change_outputs(cx, edit);
+        } else if let Some(offset) = self.outputs.dropped.take() {
+            self.outputs.unlock_id = None;
+            self.change_overlay(cx, move |overlay| {
+                overlay.x = offset.x;
+                overlay.y = offset.y;
+            });
         }
     }
 
@@ -216,6 +224,24 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if action == Action::UnlockOverlay && reply.error.is_empty() {
+            self.outputs.unlock_id = Some(reply.id);
+            self.outputs.dropped = None;
+            self.feedback(
+                tr(
+                    "请在 10 秒内拖动浮层，松手即固定。",
+                    "Drag the overlay within 10 seconds. Release to lock.",
+                )
+                .into(),
+                false,
+                cx,
+            );
+        }
+        if let Some(offset) = reply.overlay_offset.take()
+            && self.outputs.unlock_id == Some(reply.operation_id)
+        {
+            self.outputs.dropped = Some(offset);
+        }
         if let Some(preview) = reply.overlay_preview {
             self.outputs.preview = preview;
         }
@@ -236,6 +262,21 @@ impl Shell {
             }
             if action == Action::SaveOutputs {
                 state.form.accept_text(&state.data, &data, window, cx);
+            }
+            if let (Some(old), Some(new)) = (&state.data.overlay, &data.overlay)
+                && (!new.enabled
+                    || !new.elegant
+                    || old.anchor != new.anchor
+                    || old.x != new.x
+                    || old.y != new.y
+                    || old.width != new.width
+                    || old.height != new.height
+                    || old.displays != new.displays
+                    || old.explicit_displays != new.explicit_displays)
+            {
+                state.unlock_id = None;
+                state.dropped = None;
+                state.form.refresh_offsets(new);
             }
             state.data = data;
         }

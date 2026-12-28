@@ -344,7 +344,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "arcana-engine"
+name = "arcana-bridge"
 version = "0.1.0"
 dependencies = [
  "async-channel",
@@ -355,7 +355,7 @@ dependencies = [
 name = "arcana-ffi"
 version = "0.1.0"
 dependencies = [
- "arcana-engine",
+ "arcana-bridge",
  "arcana-gui",
 ]
 
@@ -363,7 +363,7 @@ dependencies = [
 name = "arcana-gui"
 version = "0.1.0"
 dependencies = [
- "arcana-engine",
+ "arcana-bridge",
  "gpui-kit",
  "jiff 1.1.1",
  "rust-embed",

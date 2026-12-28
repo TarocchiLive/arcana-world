@@ -1,5 +1,5 @@
 use crate::{Shell, studio::area_name, ui::*};
-use arcana_engine::Area;
+use arcana_bridge::Area;
 use gpui_kit::{
     assets::IconName as I,
     component::{
