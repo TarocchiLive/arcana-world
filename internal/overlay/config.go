@@ -103,9 +103,11 @@ type Font struct {
 // Config 是可比较的完整展示快照，不含共享可变内存。
 // 显式显示器选择断开时保持隐藏，重连后恢复；空选择不创建窗口。
 type Config struct {
-	Backend Backend           `json:"backend"`
-	Elegant ElegantAppearance `json:"elegant"`
-	Text    string            `json:"text"`
+	// 仅托管期间有效。相同请求号的后续弹幕不会延长解锁时间。
+	UnlockID uint64            `json:"unlock_id,omitempty"`
+	Backend  Backend           `json:"backend"`
+	Elegant  ElegantAppearance `json:"elegant"`
+	Text     string            `json:"text"`
 	// 发言者附加信息使用 JSON 字符串保存，保持值快照可比较。
 	ChatMessages chatMessages `json:"chat_messages,omitempty"`
 	// TextRoles 为每个逻辑行指定一个角色：n/c/a/g/s；空值表示普通文本。

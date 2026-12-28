@@ -28,7 +28,7 @@ func testHost(socket string) error {
 			_ = os.WriteFile(path, []byte("entered"), 0600)
 		}
 	}
-	return Serve(context.Background(), socket, BackendNative, func(ctx context.Context, _ Config, updates <-chan Config, ready func()) error {
+	return Serve(context.Background(), socket, BackendNative, func(ctx context.Context, _ Config, updates <-chan Config, ready func(), _ func(Drop)) error {
 		marker()
 		if os.Getenv("ARCANA_OVERLAY_TEST_MODE") == "stall-ready" {
 			<-ctx.Done()

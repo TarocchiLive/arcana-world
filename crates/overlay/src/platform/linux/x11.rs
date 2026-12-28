@@ -1,4 +1,5 @@
 use super::Screen;
+use crate::platform::policy::WindowPolicy;
 use anyhow::{Context, Result, bail, ensure};
 use gpui_kit::gpui::{self, App, Bounds, Pixels, Window, WindowOptions, point, px, size};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -137,15 +138,14 @@ impl Platform {
 
     pub(super) fn options(
         &mut self,
-        _screen: &Screen,
-        mut frame: Bounds<Pixels>,
+        policy: WindowPolicy,
         mut options: WindowOptions,
-        _locked: bool,
     ) -> Result<WindowOptions> {
         // GPUI 的 PopUp 从创建起就是 override-redirect 通知窗口，不会由窗口管理器
         // 重新定位、加边框或激活。GPUI 会在返回句柄前映射，先放在屏幕外，
         // 等 apply 设置好输入区域后再移入桌面，避免启动瞬间拦截点击。
         options.kind = gpui::WindowKind::PopUp;
+        let mut frame = policy.frame;
         frame.origin.x = px(-f32::from(frame.size.width) - 4.0 / self.scale);
         options.window_bounds = Some(gpui::WindowBounds::Windowed(frame));
         Ok(options)
@@ -155,14 +155,13 @@ impl Platform {
         &mut self,
         window: &mut Window,
         screen: &Screen,
-        frame: Bounds<Pixels>,
-        locked: bool,
-        _taskbar: bool,
+        policy: WindowPolicy,
     ) -> Result<()> {
         let RawWindowHandle::Xcb(handle) = HasWindowHandle::window_handle(window)?.as_raw() else {
             bail!("expected an XCB window for the X11 overlay");
         };
         let xid = handle.window.get();
+        let locked = policy.locked();
         let previous = self.windows.get_mut(&screen.id).filter(|s| s.xid == xid);
         if previous.is_none() {
             let geometry = self.conn.get_geometry(xid)?.reply()?;
@@ -183,7 +182,7 @@ impl Platform {
                     .check()?;
             }
         }
-        let frame = frame.to_device_pixels(screen.scale);
+        let frame = policy.frame.to_device_pixels(screen.scale);
         let placement = ConfigureWindowAux::new()
             .x(frame.origin.x.0)
             .y(frame.origin.y.0)

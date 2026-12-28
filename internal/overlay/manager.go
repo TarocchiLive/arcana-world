@@ -49,6 +49,7 @@ type Options struct {
 	ShutdownTimeout time.Duration
 	UpdateInterval  time.Duration
 	RuntimeDir      string
+	Moved           func(id uint64, x, y float64)
 }
 
 // Manager 保存最新完整快照；设置成功不表示原生窗口已经绘制。
@@ -392,9 +393,23 @@ func (m *Manager) manage(ctx context.Context, options Options, listener *net.Uni
 	go func() { defer workers.Done(); failures <- m.writeUpdates(ctx, conn, options.UpdateInterval, initial) }()
 	go func() {
 		defer workers.Done()
-		next, err := readFrame(conn)
-		if err == nil {
+		for {
+			next, err := readFrame(conn)
+			if err != nil {
+				failures <- err
+				return
+			}
 			switch next.Type {
+			case "drop":
+				drop := next.Drop
+				if drop == nil || drop.ID == 0 || initial.Backend != BackendGPUI {
+					failures <- errors.New("overlay: unexpected drop")
+					return
+				}
+				if options.Moved != nil && drop.ID == m.Snapshot().UnlockID {
+					options.Moved(drop.ID, drop.X, drop.Y)
+				}
+				continue
 			case "error":
 				err = fmt.Errorf("overlay: renderer error: %s", next.Error)
 			case "stopped":
@@ -402,8 +417,9 @@ func (m *Manager) manage(ctx context.Context, options Options, listener *net.Uni
 			default:
 				err = fmt.Errorf("overlay: unexpected host message %q", next.Type)
 			}
+			failures <- err
+			return
 		}
-		failures <- err
 	}()
 	select {
 	case failure = <-failures:

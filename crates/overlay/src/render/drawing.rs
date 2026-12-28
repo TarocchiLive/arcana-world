@@ -1,9 +1,9 @@
 //! 屏幕和按需截图共用一套逻辑坐标。正常绘制只提交图元、字形和原始图片。
-use crate::{
+use super::{
     avatar::Image,
-    config::{Color, Style},
     layout::{Layout, Span, Text},
 };
+use crate::config::{Color, Style};
 use gpui_kit::gpui::{
     Bounds, ContentMask, FontId, GlyphId, Hsla, PathBuilder, Pixels, Point, Window, fill,
     linear_color_stop, linear_gradient, point, px, rgb, size,

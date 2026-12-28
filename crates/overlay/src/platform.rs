@@ -6,15 +6,20 @@ mod desktop;
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+pub(crate) mod policy;
 #[cfg(target_os = "windows")]
 mod windows;
 
 #[cfg(target_os = "linux")]
 pub(crate) use linux::Platform;
 #[cfg(target_os = "macos")]
-pub(crate) use macos::Platform;
+pub(crate) use macos::{Platform, stop_event_loop};
 #[cfg(target_os = "windows")]
 pub(crate) use windows::{Platform, dpi_context};
+
+pub(crate) fn requires_reopen(geometry: bool, lock_changed: bool) -> bool {
+    cfg!(target_os = "linux") && (geometry || lock_changed)
+}
 
 // 稳定 ID 用于配置；GPUI 的显示器编号仅在当前连接中有效。
 #[derive(Clone, Debug, PartialEq)]

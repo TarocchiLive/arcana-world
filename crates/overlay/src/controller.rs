@@ -1,33 +1,23 @@
+mod capture;
+
 use crate::{
     Update,
-    avatar::Images,
-    capture::Capture,
     config::{Config, Message},
-    panel::Panel,
-    platform::{Platform, Screen},
+    platform::{self, Platform, Screen, policy::WindowPolicy},
+    window::{Resources, panel::Panel, unlock::Unlock},
 };
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use async_channel::Receiver;
+use capture::Capture;
 use futures_lite::future;
-use gpui_kit::gpui::{
-    AppContext, AsyncApp, PlatformTextSystem, WindowBackgroundAppearance, WindowBounds,
-    WindowHandle, WindowOptions,
-};
+use gpui_kit::gpui::{AppContext, AsyncApp, PlatformTextSystem, WindowHandle};
 use serde::Serialize;
 use std::{
-    cell::{Cell, RefCell},
+    cell::RefCell,
     rc::Rc,
     sync::Arc,
     time::{Duration, Instant},
 };
-
-#[derive(Clone)]
-pub struct Resources {
-    pub platform: Rc<RefCell<Platform>>,
-    pub fonts: Arc<dyn PlatformTextSystem>,
-    pub images: Rc<RefCell<Images>>,
-    pub error: Rc<Cell<Option<anyhow::Error>>>,
-}
 
 #[derive(Serialize)]
 struct Display<'a> {
@@ -67,6 +57,7 @@ fn immediate(old: &Config, next: &Config) -> bool {
         || old.style != next.style
         || !old.same_geometry(next)
         || old.unlocked != next.unlocked
+        || old.unlock_id != next.unlock_id
         || old.reduced_motion != next.reduced_motion
         || old.displays != next.displays
         || old.display_id != next.display_id
@@ -186,12 +177,13 @@ impl Controller {
         &mut self,
         cx: &mut AsyncApp,
         previous: Option<&Config>,
+        lock_changed: bool,
         startup: bool,
     ) -> Result<()> {
         let cfg = self.cfg.clone();
         let geometry = previous.is_some_and(|prev| !cfg.same_geometry(prev));
-        let lock_changed = previous.is_some_and(|prev| prev.unlocked != cfg.unlocked);
-        let recreate = cfg!(target_os = "linux") && (geometry || lock_changed);
+        let unlocked = cfg.unlocked || self.resources.unlock.get().active();
+        let recreate = platform::requires_reopen(geometry, lock_changed);
         let mut positions = Vec::new();
         for index in (0..self.windows.len()).rev() {
             let (screen, handle) = &self.windows[index];
@@ -211,10 +203,11 @@ impl Controller {
             } else if let Some(prev) = previous {
                 let policy = geometry
                     || lock_changed
-                    || prev.style.elegant.show_in_taskbar != cfg.style.elegant.show_in_taskbar;
+                    || (cfg!(target_os = "windows")
+                        && prev.style.elegant.show_in_taskbar != cfg.style.elegant.show_in_taskbar);
                 handle.update(cx, |panel, window, cx| {
                     if geometry {
-                        panel.frame = cfg.frame(screen);
+                        panel.frame = cfg.frame(screen.bounds);
                     }
                     if policy {
                         panel.apply(window, &cfg)?;
@@ -235,29 +228,14 @@ impl Controller {
             let frame = positions
                 .iter()
                 .find(|(s, _)| s == screen)
-                .map_or_else(|| cfg.frame(screen), |(_, frame)| *frame);
-            let options = WindowOptions {
-                titlebar: None,
-                display_id: Some(screen.display_id),
-                window_bounds: Some(WindowBounds::Windowed(frame)),
-                window_background: WindowBackgroundAppearance::Transparent,
-                focus: false,
-                // 浮层始终不抢焦点，默认的后台 30 帧限制会让入场动画跳帧。
-                // 只放宽非活动窗口的限制，静止时不请求帧，仍服从省电与温控策略。
-                inactive_frame_interval: Some(Duration::from_micros(16_667)),
-                is_movable: false,
-                is_resizable: false,
-                is_minimizable: false,
-                app_id: Some("org.tarocchilive.arcana-world.overlay".into()),
-                ..Default::default()
-            };
-            let options = self.resources.platform.borrow_mut().options(
-                screen,
-                frame,
-                options,
-                #[cfg(target_os = "linux")]
-                !cfg.unlocked,
-            )?;
+                .map_or_else(|| cfg.frame(screen.bounds), |(_, frame)| *frame);
+            let policy = WindowPolicy::new(frame, &cfg, unlocked);
+            let options = self
+                .resources
+                .platform
+                .borrow_mut()
+                .options(screen, policy)
+                .with_context(|| format!("prepare overlay window on {}", screen.id))?;
             let set_title = options
                 .titlebar
                 .as_ref()
@@ -270,31 +248,42 @@ impl Controller {
                     if set_title {
                         window.set_window_title("Arcana World · 精美浮层 / Elegant overlay");
                     }
+                    #[cfg(target_os = "macos")]
+                    window.set_native_titlebar_visibility(false);
                     let panel = Panel::new(resources, target, frame, initial, startup);
                     // GPUI 在 open_window 返回前就会绘制；首次提交必须同时携带输入区。
                     panel.prepare(window);
                     cx.new(|_| panel)
                 })
-                .await?;
+                .await
+                .with_context(|| format!("open overlay window on {}", screen.id))
+                .inspect_err(|_| {
+                    // 打开前可能已登记图层或会话令牌；回滚失败不覆盖原始错误。
+                    let _ = self.resources.platform.borrow_mut().remove(screen);
+                })?;
             self.windows.push((screen.clone(), handle));
             if let Some(err) = self.resources.error.take() {
                 return Err(err);
             }
         }
-        self.resources
-            .platform
-            .borrow_mut()
-            .taskbar(!self.windows.is_empty() && cfg.style.elegant.show_in_taskbar)
+        let visible = !self.windows.is_empty() && cfg.style.elegant.show_in_taskbar;
+        cx.update(|cx| self.resources.platform.borrow_mut().taskbar(cx, visible))
     }
 
     fn idle_deadline(&self, now: Instant) -> Option<Instant> {
         let q = &self.cfg.style.elegant;
-        (q.idle_hide_enabled && !self.cfg.unlocked)
+        (q.idle_hide_enabled && !self.cfg.unlocked && !self.resources.unlock.get().active())
             .then(|| now + Duration::from_secs(q.idle_hide_seconds))
     }
 
-    async fn serve(&mut self, cx: &mut AsyncApp, ready: impl FnOnce()) -> Result<()> {
-        self.sync(cx, None, true).await?;
+    async fn serve(
+        &mut self,
+        cx: &mut AsyncApp,
+        ready: impl FnOnce(),
+        released: Receiver<()>,
+        moved: impl Fn(u64, f32, f32),
+    ) -> Result<()> {
+        self.sync(cx, None, false, true).await?;
         if self.updates.is_closed() {
             return Ok(());
         }
@@ -322,11 +311,23 @@ impl Controller {
                     || cx.update(|cx| self.windows.iter().any(|(_, w)| w.read(cx).is_err()))
                 {
                     self.screens = screens;
-                    self.sync(cx, None, ready.is_some()).await?;
+                    // 热插拔可能销毁正在拖动的窗口，后续将收不到它的松手事件。
+                    if self.resources.unlock.get() == Unlock::Dragging {
+                        self.resources.unlock.set(Unlock::Locked);
+                        let cfg = self.cfg.clone();
+                        self.sync(cx, Some(&cfg), true, ready.is_some()).await?;
+                    } else {
+                        self.sync(cx, None, false, ready.is_some()).await?;
+                    }
                     idle = self.idle_deadline(now);
                     can_scroll = None;
                 }
-                let placed = self.resources.platform.borrow_mut().ready()?;
+                let placed = self
+                    .resources
+                    .platform
+                    .borrow_mut()
+                    .ready()
+                    .context("wait for overlay placement")?;
                 if placed && let Some(notify) = ready.take() {
                     // GPUI 在窗口映射前就会预绘制。等首轮原生放置完成后再开始计时，
                     // 避免字体加载、Wayland configure 或 GPU 初始化耗尽首条动效。
@@ -342,7 +343,21 @@ impl Controller {
                 );
                 poll = now + Duration::from_millis(if placed { 500 } else { 16 });
             }
-            let mut next = poll;
+            let unlock = self.resources.unlock.get();
+            if unlock.finished(now) {
+                self.resources.unlock.set(Unlock::Locked);
+                let cfg = self.cfg.clone();
+                self.sync(cx, Some(&cfg), true, false).await?;
+                if let Unlock::Released(x, y) = unlock {
+                    moved(cfg.unlock_id, x, y);
+                }
+                idle = self.idle_deadline(now);
+                can_scroll = None;
+                continue;
+            }
+            let mut next = unlock
+                .deadline()
+                .map_or(poll, |deadline| poll.min(deadline));
             if let Some((_, deadline)) = &pending {
                 next = next.min(*deadline);
             } else if let Some(deadline) = idle {
@@ -373,7 +388,15 @@ impl Controller {
                     .timer(next.saturating_duration_since(Instant::now()));
             }
             let update = future::or(async { self.updates.recv().await.ok() }, async {
-                timer.await;
+                future::or(
+                    async {
+                        let _ = released.recv().await;
+                    },
+                    async {
+                        timer.await;
+                    },
+                )
+                .await;
                 None
             })
             .await;
@@ -421,6 +444,14 @@ impl Controller {
             };
             let old = std::mem::replace(&mut self.cfg, Rc::new(cfg));
             if urgent {
+                let unlock = &self.resources.unlock;
+                let was_unlocked = old.unlocked || unlock.get().active();
+                if self.cfg.unlock_id != old.unlock_id && self.cfg.unlock_id != 0 {
+                    unlock.set(Unlock::request(now));
+                } else if !old.same_geometry(&self.cfg) || old.displays != self.cfg.displays {
+                    unlock.set(Unlock::Locked);
+                }
+                let lock_changed = was_unlocked != (self.cfg.unlocked || unlock.get().active());
                 #[cfg(target_os = "windows")]
                 if old.displays != self.cfg.displays
                     || old.display_id != self.cfg.display_id
@@ -428,7 +459,7 @@ impl Controller {
                 {
                     self.resolve_monitor()?;
                 }
-                self.sync(cx, Some(&old), false).await?;
+                self.sync(cx, Some(&old), lock_changed, false).await?;
             } else {
                 // 普通消息不会改变位置、显示器或任务栏，无需重走原生窗口策略。
                 for (_, window) in &self.windows {
@@ -455,6 +486,7 @@ pub async fn run(
     updates: Receiver<Update>,
     list: bool,
     ready: impl FnOnce(),
+    moved: impl Fn(u64, f32, f32),
     fonts: Arc<dyn PlatformTextSystem>,
 ) -> Result<Option<String>> {
     if !list && updates.is_closed() {
@@ -462,12 +494,15 @@ pub async fn run(
     }
     let mut platform = cx.update(|cx| Platform::new(cx, list))?;
     let screens = cx.update(|cx| platform.screens(cx))?;
+    let (released, releases) = async_channel::bounded(1);
     let mut host = Controller {
         resources: Resources {
             platform: Rc::new(RefCell::new(platform)),
             fonts,
             images: Default::default(),
             error: Default::default(),
+            unlock: Default::default(),
+            released,
         },
         screens,
         updates,
@@ -491,10 +526,10 @@ pub async fn run(
         return Ok(Some(serde_json::to_string(&displays)?));
     }
     // 部分窗口初始化失败时仍须逐个清理；后续清理错误不能覆盖首个失败原因。
-    let mut outcome = host.serve(cx, ready).await;
+    let mut outcome = host.serve(cx, ready, releases, moved).await;
     while !host.windows.is_empty() {
         outcome = outcome.and(host.close(0, cx));
     }
-    outcome.and(host.resources.platform.borrow_mut().taskbar(false))?;
+    outcome.and(cx.update(|cx| host.resources.platform.borrow_mut().taskbar(cx, false)))?;
     Ok(None)
 }

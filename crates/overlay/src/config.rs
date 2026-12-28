@@ -1,4 +1,3 @@
-use crate::platform::Screen;
 use gpui_kit::gpui::{
     Bounds, Font, FontFallbacks, FontStyle, FontWeight, Pixels, SharedString, point, px, size,
 };
@@ -21,6 +20,8 @@ pub struct Config {
     #[serde(deserialize_with = "display_list")]
     pub displays: Option<Vec<String>>,
     pub unlocked: bool,
+    #[serde(default)]
+    pub unlock_id: u64,
     pub reduced_motion: bool,
     #[serde(flatten)]
     pub style: Style,
@@ -180,6 +181,7 @@ pub struct Appearance {
     pub line_spacing: f32,
     pub message_spacing: f32,
     pub history_alpha: f32,
+    #[serde(rename = "message_limit")]
     pub max_messages: usize,
     pub max_lines: usize,
     pub gradient: bool,
@@ -196,7 +198,7 @@ pub struct Appearance {
 }
 
 impl Config {
-    pub fn frame(&self, screen: &Screen) -> Bounds<Pixels> {
+    pub fn frame(&self, bounds: Bounds<Pixels>) -> Bounds<Pixels> {
         let anchor = &self.position.anchor;
         let axis = |available: Pixels, offset: f32, start: &str, end: &str| {
             let available = f32::from(available);
@@ -209,7 +211,6 @@ impl Config {
             };
             px(value.round().clamp(0., available))
         };
-        let bounds = screen.bounds;
         let width = px(self.width.round().max(1.)).min(bounds.size.width);
         let height = px(self.height.round().max(1.)).min(bounds.size.height);
         let offset = point(
@@ -222,6 +223,35 @@ impl Config {
             ),
         );
         Bounds::new(bounds.origin + offset, size(width, height))
+    }
+
+    // 反算相对于原锚点的偏移，保持右侧、底部锚点向内为正的约定。
+    pub fn offsets(&self, bounds: Bounds<Pixels>, frame: Bounds<Pixels>) -> (f32, f32) {
+        let axis = |position: Pixels, available: Pixels, start: &str, end: &str| {
+            if self.position.anchor.contains(start) {
+                position
+            } else if self.position.anchor.contains(end) {
+                available - position
+            } else {
+                position - available / 2.
+            }
+            .as_f32()
+        };
+        let origin = frame.origin - bounds.origin;
+        (
+            axis(
+                origin.x,
+                bounds.size.width - frame.size.width,
+                "left",
+                "right",
+            ),
+            axis(
+                origin.y,
+                bounds.size.height - frame.size.height,
+                "top",
+                "bottom",
+            ),
+        )
     }
 
     pub fn same_geometry(&self, other: &Self) -> bool {

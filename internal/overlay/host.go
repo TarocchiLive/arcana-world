@@ -14,7 +14,7 @@ import (
 const maxHostErrorBytes = 8 << 10
 
 // Serve 在当前线程运行原生入口；控制连接断开时取消原生生命周期。
-func Serve(ctx context.Context, socketPath string, backend Backend, run func(context.Context, Config, <-chan Config, func()) error) error {
+func Serve(ctx context.Context, socketPath string, backend Backend, run func(context.Context, Config, <-chan Config, func(), func(Drop)) error) error {
 	if backend != BackendNative && backend != BackendGPUI {
 		return errors.New("overlay: invalid host backend")
 	}
@@ -63,6 +63,7 @@ func Serve(ctx context.Context, socketPath string, backend Backend, run func(con
 	}
 	updates := make(chan Config, 1)
 	ready := make(chan struct{}, 1)
+	drops := make(chan Drop, 1)
 	finished := make(chan error, 1)
 	readDone := make(chan error, 1)
 	writeDone := make(chan error, 1)
@@ -116,14 +117,8 @@ func Serve(ctx context.Context, socketPath string, backend Backend, run func(con
 			case <-signal:
 				signal = nil
 				writeErr = writeFrame(conn, wireFrame{Type: "ready"})
-				if writeErr != nil {
-					if ctx.Err() != nil {
-						writeErr = nil
-					}
-					cancel()
-					writeDone <- writeErr
-					return
-				}
+			case drop := <-drops:
+				writeErr = writeFrame(conn, wireFrame{Type: "drop", Drop: &drop})
 			case runErr := <-finished:
 				if ctx.Err() == nil {
 					if runErr != nil {
@@ -141,10 +136,23 @@ func Serve(ctx context.Context, socketPath string, backend Backend, run func(con
 				writeDone <- nil
 				return
 			}
+			if writeErr != nil {
+				if ctx.Err() != nil {
+					writeErr = nil
+				}
+				cancel()
+				writeDone <- writeErr
+				return
+			}
 		}
 	}()
 	var once sync.Once
-	runErr := run(ctx, cfg, updates, func() { once.Do(func() { ready <- struct{}{} }) })
+	runErr := run(ctx, cfg, updates, func() { once.Do(func() { ready <- struct{}{} }) }, func(drop Drop) {
+		select {
+		case drops <- drop:
+		case <-ctx.Done():
+		}
+	})
 	finished <- runErr
 	writeErr := <-writeDone
 	cancel()

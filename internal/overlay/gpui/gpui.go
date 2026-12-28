@@ -9,6 +9,7 @@ package gpui
 #include <stddef.h>
 typedef struct Overlay Overlay;
 extern void arcana_overlay_ready(uintptr_t handle);
+extern void arcana_overlay_drop(uintptr_t handle, uint64_t id, double x, double y);
 Overlay *arcana_overlay_create(void);
 void arcana_overlay_destroy(Overlay *);
 char *arcana_overlay_run(Overlay *, const uint8_t *, size_t, uintptr_t, bool, bool *);
@@ -58,26 +59,36 @@ func (options Options) encode(cfg overlay.Config) ([]byte, error) {
 	}{cfg, options})
 }
 
+type callbacks struct {
+	ready func()
+	moved func(overlay.Drop)
+}
+
+//export arcana_overlay_drop
+func arcana_overlay_drop(handle C.uintptr_t, id C.uint64_t, x, y C.double) {
+	cgo.Handle(handle).Value().(callbacks).moved(overlay.Drop{ID: uint64(id), X: float64(x), Y: float64(y)})
+}
+
 //export arcana_overlay_ready
 func arcana_overlay_ready(handle C.uintptr_t) {
-	if ready := cgo.Handle(handle).Value().(func()); ready != nil {
+	if ready := cgo.Handle(handle).Value().(callbacks).ready; ready != nil {
 		ready()
 	}
 }
 
 // Run 在原生窗口完成首次绘制和放置后才通知托管连接。
-func (options Options) Run(ctx context.Context, cfg overlay.Config, updates <-chan overlay.Config, ready func()) error {
-	return options.run(ctx, cfg, updates, ready, nil)
+func (options Options) Run(ctx context.Context, cfg overlay.Config, updates <-chan overlay.Config, ready func(), moved func(overlay.Drop)) error {
+	return options.run(ctx, cfg, updates, callbacks{ready, moved}, nil)
 }
 
 // ListDisplays 和 Run 均独占本进程的事件循环。
 func ListDisplays(ctx context.Context, cfg overlay.Config) ([]overlay.Display, error) {
 	var displays []overlay.Display
-	err := (Options{}).run(ctx, cfg, nil, nil, &displays)
+	err := (Options{}).run(ctx, cfg, nil, callbacks{}, &displays)
 	return displays, err
 }
 
-func (options Options) run(ctx context.Context, cfg overlay.Config, updates <-chan overlay.Config, ready func(), displays *[]overlay.Display) error {
+func (options Options) run(ctx context.Context, cfg overlay.Config, updates <-chan overlay.Config, events callbacks, displays *[]overlay.Display) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -98,7 +109,7 @@ func (options Options) run(ctx context.Context, cfg overlay.Config, updates <-ch
 	}
 	host := C.arcana_overlay_create()
 	defer C.arcana_overlay_destroy(host)
-	handle := cgo.NewHandle(ready)
+	handle := cgo.NewHandle(events)
 	defer handle.Delete()
 	done := make(chan error, 1)
 	ctx, cancel := context.WithCancel(ctx)

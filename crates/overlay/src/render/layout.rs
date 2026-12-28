@@ -1,7 +1,5 @@
-use crate::{
-    avatar::Image,
-    config::{Author, Color, Config, Emote, Style},
-};
+use super::avatar::Image;
+use crate::config::{Author, Color, Config, Emote, Style};
 use gpui_kit::gpui::{Font, FontWeight, LineLayout, TextRun, WindowTextSystem, px};
 use std::{ops::Range, sync::Arc};
 use unicode_linebreak::linebreaks;

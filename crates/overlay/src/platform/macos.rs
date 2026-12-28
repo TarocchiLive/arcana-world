@@ -1,20 +1,31 @@
 use super::{Screen, desktop::Placements};
+use crate::platform::policy::WindowPolicy;
 use anyhow::{Context, Result, bail, ensure};
 use gpui_kit::gpui::{
-    App, Bounds, Pixels, Window, WindowBounds, WindowKind, WindowOptions, point, px, size,
+    ActivationPolicy, App, Bounds, Pixels, Point, Window, WindowBounds, WindowKind, WindowOptions,
+    point, px, size,
 };
-use objc2::{
-    MainThreadMarker, msg_send,
-    runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel},
-    sel,
-};
+use objc2::{MainThreadMarker, msg_send};
 use objc2_app_kit::{
-    NSApplication, NSApplicationActivationPolicy, NSColor, NSFloatingWindowLevel, NSPanel,
-    NSScreen, NSView, NSWindowAnimationBehavior, NSWindowCollectionBehavior, NSWindowStyleMask,
+    NSApplication, NSApplicationActivationPolicy, NSEvent, NSEventModifierFlags, NSEventType,
+    NSFloatingWindowLevel, NSPanel, NSScreen, NSTitlebarSeparatorStyle, NSView,
+    NSWindowAnimationBehavior, NSWindowCollectionBehavior,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, ns_string};
 use raw_window_handle::RawWindowHandle;
-use std::ffi::CStr;
+
+// GPUI 的 quit 会让 AppKit 直接终止进程，Go 来不及返回显示器列表或托管错误。
+// 控制器清理完毕后只停止事件循环，并唤醒正在等下一条事件的 run。
+pub(crate) fn stop_event_loop() {
+    let main = MainThreadMarker::new().expect("AppKit requires the main thread");
+    let app = NSApplication::sharedApplication(main);
+    app.stop(None);
+    let wake = NSEvent::otherEventWithType_location_modifierFlags_timestamp_windowNumber_context_subtype_data1_data2(
+        NSEventType::ApplicationDefined, NSPoint::default(), NSEventModifierFlags::empty(),
+        0., 0, None, 0, 0, 0,
+    ).expect("cannot create AppKit wake event");
+    app.postEvent_atStart(&wake, true);
+}
 
 pub(crate) struct Platform {
     main: MainThreadMarker,
@@ -23,24 +34,14 @@ pub(crate) struct Platform {
 }
 
 impl Platform {
-    pub fn new(cx: &mut App, list_only: bool) -> Result<Self> {
+    pub fn new(cx: &mut App, _list_only: bool) -> Result<Self> {
         let main = MainThreadMarker::new().context("AppKit requires the main thread")?;
         let mut platform = Self {
             main,
             primary_height: 0.,
             placements: Placements::new(cx),
         };
-        platform.taskbar(false)?;
-        if !list_only {
-            let delegate = NSApplication::sharedApplication(main)
-                .delegate()
-                .context("missing GPUI application delegate")?;
-            customize(
-                (*delegate).as_ref(),
-                c"ArcanaOverlayDelegate",
-                delegate_methods,
-            )?;
-        }
+        platform.taskbar(cx, false)?;
         Ok(platform)
     }
 
@@ -86,17 +87,22 @@ impl Platform {
         Ok(result)
     }
 
-    pub fn options(
-        &mut self,
-        screen: &Screen,
-        frame: Bounds<Pixels>,
-        mut options: WindowOptions,
-    ) -> Result<WindowOptions> {
+    // GPUI 会重放上一个拖动事件；移动窗口后不能再把旧的窗口内坐标加到新原点上。
+    pub fn drag_pointer(&self) -> Point<Pixels> {
+        let cursor = NSEvent::mouseLocation();
+        point(
+            px(cursor.x as f32),
+            px((self.primary_height - cursor.y) as f32),
+        )
+    }
+
+    pub fn options(&mut self, screen: &Screen, policy: WindowPolicy) -> Result<WindowOptions> {
+        let mut options = policy.options(screen);
         // PopUp 在构造 NSPanel 时就带 NonactivatingPanel；事后切换样式不能替代它。
         options.kind = WindowKind::PopUp;
         options.show = false;
         options.app_owns_titlebar_drag = true;
-        options.window_bounds = Some(WindowBounds::Windowed(frame - screen.bounds.origin));
+        options.window_bounds = Some(WindowBounds::Windowed(policy.frame - screen.bounds.origin));
         Ok(options)
     }
 
@@ -104,10 +110,9 @@ impl Platform {
         &mut self,
         window: &mut Window,
         screen: &Screen,
-        frame: Bounds<Pixels>,
-        locked: bool,
-        _taskbar: bool,
+        policy: WindowPolicy,
     ) -> Result<()> {
+        let frame = policy.frame;
         let rect = NSRect::new(
             NSPoint::new(
                 f64::from(frame.origin.x.as_f32()),
@@ -118,54 +123,71 @@ impl Platform {
                 f64::from(frame.size.height.as_f32()),
             ),
         );
-        self.placements.schedule(window, screen, move |handle| {
-            let RawWindowHandle::AppKit(raw) = handle else {
-                bail!("expected an AppKit overlay window");
-            };
-            // GPUI 的 AppKit 句柄指向当前窗口的 NSView，所有访问都在主线程。
-            let view = unsafe { raw.ns_view.cast::<NSView>().as_ref() };
-            let panel = view
-                .window()
-                .and_then(|window| window.downcast::<NSPanel>().ok())
-                .context("cannot access the Cocoa overlay panel")?;
-            if !panel.isVisible() {
-                customize(&panel, c"ArcanaOverlayPanel", panel_methods)?;
-                panel.setStyleMask(NSWindowStyleMask::NonactivatingPanel);
-                panel.setBecomesKeyOnlyIfNeeded(true);
-                panel.setFloatingPanel(true);
-                panel.setHidesOnDeactivate(false);
-                panel.setAnimationBehavior(NSWindowAnimationBehavior::None);
-                panel.setOpaque(false);
-                panel.setBackgroundColor(Some(&NSColor::clearColor()));
-                panel.setHasShadow(false);
-                panel.setLevel(NSFloatingWindowLevel);
-                panel.setCollectionBehavior(
-                    NSWindowCollectionBehavior::CanJoinAllSpaces
-                        | NSWindowCollectionBehavior::FullScreenAuxiliary
-                        | NSWindowCollectionBehavior::Stationary
-                        | NSWindowCollectionBehavior::IgnoresCycle,
-                );
-            }
-            panel.setIgnoresMouseEvents(locked);
-            if panel.frame() != rect {
-                panel.setFrame_display(rect, true);
-            }
-            if !panel.isVisible() {
-                panel.orderFrontRegardless();
-            }
-            Ok(())
-        })
+        self.placements
+            .schedule(window, screen, policy, move |handle, previous| {
+                let RawWindowHandle::AppKit(raw) = handle else {
+                    bail!("expected an AppKit overlay window");
+                };
+                // GPUI 的 AppKit 句柄指向当前窗口的 NSView，所有访问都在主线程。
+                let view = unsafe { raw.ns_view.cast::<NSView>().as_ref() };
+                let panel = view
+                    .window()
+                    .and_then(|window| window.downcast::<NSPanel>().ok())
+                    .context("cannot access the Cocoa overlay panel")?;
+                if previous.is_none() {
+                    panel.unregisterDraggedTypes();
+                    panel.setBecomesKeyOnlyIfNeeded(true);
+                    panel.setFloatingPanel(true);
+                    panel.setHidesOnDeactivate(false);
+                    panel.setAnimationBehavior(NSWindowAnimationBehavior::None);
+                    panel.setHasShadow(false);
+                    panel.setTitlebarSeparatorStyle(NSTitlebarSeparatorStyle::None);
+                    panel.setExcludedFromWindowsMenu(true);
+                    panel.setLevel(NSFloatingWindowLevel);
+                    let mut behavior = panel.collectionBehavior();
+                    behavior.remove(
+                        NSWindowCollectionBehavior::Managed
+                            | NSWindowCollectionBehavior::Transient
+                            | NSWindowCollectionBehavior::ParticipatesInCycle,
+                    );
+                    behavior.insert(
+                        NSWindowCollectionBehavior::Stationary
+                            | NSWindowCollectionBehavior::IgnoresCycle,
+                    );
+                    panel.setCollectionBehavior(behavior);
+                }
+                if previous.is_none_or(|old| old.interaction != policy.interaction) {
+                    panel.setIgnoresMouseEvents(policy.locked());
+                }
+                if panel.frame() != rect {
+                    panel.setFrame_display(rect, true);
+                }
+                if !panel.isVisible() {
+                    panel.orderFrontRegardless();
+                }
+                Ok(())
+            })
     }
 
-    pub fn taskbar(&mut self, visible: bool) -> Result<()> {
+    pub fn taskbar(&mut self, cx: &mut App, visible: bool) -> Result<()> {
         let app = NSApplication::sharedApplication(self.main);
-        let policy = if visible {
-            NSApplicationActivationPolicy::Regular
+        let (policy, native) = if visible {
+            (
+                ActivationPolicy::Regular,
+                NSApplicationActivationPolicy::Regular,
+            )
         } else {
-            NSApplicationActivationPolicy::Accessory
+            (
+                ActivationPolicy::Accessory,
+                NSApplicationActivationPolicy::Accessory,
+            )
         };
+        if app.activationPolicy() == native {
+            return Ok(());
+        }
+        cx.set_activation_policy(policy);
         ensure!(
-            app.activationPolicy() == policy || app.setActivationPolicy(policy),
+            app.activationPolicy() == native,
             "macOS refused the requested Dock activation policy"
         );
         Ok(())
@@ -177,63 +199,5 @@ impl Platform {
 
     pub fn ready(&mut self) -> Result<bool> {
         self.placements.ready()
-    }
-}
-
-// 只派生浮层自身的对象，不替换 GPUI 的代理、事件转发、显示器通知及析构逻辑。
-fn customize(object: &AnyObject, name: &CStr, methods: fn(&mut ClassBuilder)) -> Result<()> {
-    let base = object.class();
-    let class = match AnyClass::get(name) {
-        Some(class) if class == base => return Ok(()),
-        Some(class) => class,
-        None => {
-            let mut class =
-                ClassBuilder::new(name, base).context("cannot create Cocoa overlay class")?;
-            methods(&mut class);
-            class.register()
-        }
-    };
-    ensure!(
-        class.superclass() == Some(base) && class.instance_size() == base.instance_size(),
-        "incompatible Cocoa overlay class"
-    );
-    // 主线程独占，派生类不增加实例字段，方法签名与原选择器完全一致。
-    unsafe { AnyObject::set_class(object, class) };
-    Ok(())
-}
-
-fn panel_methods(class: &mut ClassBuilder) {
-    // GPUI 的面板默认允许成为主窗口和键盘焦点窗口，辅助浮层两者都不需要。
-    extern "C" fn no(_: &AnyObject, _: Sel) -> Bool {
-        Bool::NO
-    }
-    unsafe {
-        class.add_method(
-            sel!(canBecomeKeyWindow),
-            no as extern "C" fn(_, Sel) -> Bool,
-        );
-        class.add_method(
-            sel!(canBecomeMainWindow),
-            no as extern "C" fn(_, Sel) -> Bool,
-        );
-    }
-}
-
-fn delegate_methods(class: &mut ClassBuilder) {
-    extern "C-unwind" fn no(_: &AnyObject, _: Sel, _: *mut AnyObject) -> Bool {
-        Bool::NO
-    }
-    extern "C-unwind" fn no_reopen(_: &AnyObject, _: Sel, _: *mut AnyObject, _: Bool) -> Bool {
-        Bool::NO
-    }
-    // 点击 Dock 项不应走 AppKit 的空文档或重开激活流程。
-    unsafe {
-        let no = no as extern "C-unwind" fn(_, Sel, *mut AnyObject) -> Bool;
-        class.add_method(sel!(applicationShouldOpenUntitledFile:), no);
-        class.add_method(sel!(applicationOpenUntitledFile:), no);
-        class.add_method(
-            sel!(applicationShouldHandleReopen:hasVisibleWindows:),
-            no_reopen as extern "C-unwind" fn(_, Sel, *mut AnyObject, Bool) -> Bool,
-        );
     }
 }

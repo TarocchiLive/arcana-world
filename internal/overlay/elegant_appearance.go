@@ -17,7 +17,7 @@ type ElegantAppearance struct {
 	LineSpacing         float64 `json:"line_spacing"`
 	MessageSpacing      float64 `json:"message_spacing"`
 	HistoryAlpha        float64 `json:"history_alpha"`
-	MaxMessages         int     `json:"max_messages"`
+	MaxMessages         int     `json:"message_limit"`
 	MaxLines            int     `json:"max_lines"`
 	Gradient            bool    `json:"gradient"`
 	AccentStart         string  `json:"accent_start"`
@@ -36,7 +36,7 @@ type ElegantAppearance struct {
 func DefaultElegantAppearance() ElegantAppearance {
 	return ElegantAppearance{
 		Alignment: "left", HistoryScale: 1, LatestScale: 1,
-		LineSpacing: 3, MessageSpacing: 8, HistoryAlpha: .95, MaxMessages: 6, MaxLines: 4,
+		LineSpacing: 3, MessageSpacing: 8, HistoryAlpha: .95, MaxMessages: MaxChatMessages, MaxLines: 4,
 		Gradient: false, AccentStart: "#FF4FA3", AccentEnd: "#FF8FCB",
 		CornerRadius: 16, BorderAlpha: .18, ShadowStrength: .3,
 		AnimationEnabled: true, AnimationDurationMS: 320, AnimationDistance: 10,
@@ -51,8 +51,19 @@ func (appearance *ElegantAppearance) UnmarshalJSON(data []byte) error {
 	decoded := appearanceJSON(DefaultElegantAppearance())
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&decoded); err != nil {
+	// 旧默认值 6 会截掉高面板的历史消息。新键区分迁移前的默认值和重新指定的 6 条。
+	fields := struct {
+		*appearanceJSON
+		Limit  *int `json:"message_limit"`
+		Legacy *int `json:"max_messages"`
+	}{appearanceJSON: &decoded}
+	if err := decoder.Decode(&fields); err != nil {
 		return err
+	}
+	if fields.Limit != nil {
+		decoded.MaxMessages = *fields.Limit
+	} else if fields.Legacy != nil && *fields.Legacy != 6 {
+		decoded.MaxMessages = *fields.Legacy
 	}
 	*appearance = ElegantAppearance(decoded)
 	return nil
@@ -83,7 +94,7 @@ func (appearance ElegantAppearance) Normalize() (ElegantAppearance, error) {
 		}
 	}
 	if appearance.MaxMessages < 1 || appearance.MaxMessages > MaxChatMessages {
-		return ElegantAppearance{}, fmt.Errorf("overlay: Elegant overlay max_messages must be in 1..%d", MaxChatMessages)
+		return ElegantAppearance{}, fmt.Errorf("overlay: Elegant overlay message_limit must be in 1..%d", MaxChatMessages)
 	}
 	if appearance.MaxLines < 1 || appearance.MaxLines > 12 {
 		return ElegantAppearance{}, fmt.Errorf("overlay: Elegant overlay max_lines must be in 1..12")

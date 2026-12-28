@@ -1,6 +1,7 @@
 use super::{Screen, desktop::Placements};
+use crate::platform::policy::WindowPolicy;
 use anyhow::{Context, Result, bail, ensure};
-use gpui_kit::gpui::{App, Bounds, DevicePixels, Pixels, Window, WindowKind, WindowOptions};
+use gpui_kit::gpui::{App, Bounds, DevicePixels, Window, WindowKind, WindowOptions};
 use raw_window_handle::RawWindowHandle;
 use std::{io, ptr};
 use windows_sys::Win32::{
@@ -118,12 +119,8 @@ impl Platform {
         Ok(screens)
     }
 
-    pub fn options(
-        &mut self,
-        _screen: &Screen,
-        _frame: Bounds<Pixels>,
-        mut options: WindowOptions,
-    ) -> Result<WindowOptions> {
+    pub fn options(&mut self, screen: &Screen, policy: WindowPolicy) -> Result<WindowOptions> {
+        let mut options = policy.options(screen);
         // 在显示前先配置窗口，避免短暂出现标题栏、任务栏按钮或截获鼠标。
         options.kind = WindowKind::PopUp;
         options.show = false;
@@ -134,28 +131,27 @@ impl Platform {
         &mut self,
         window: &mut Window,
         screen: &Screen,
-        frame: Bounds<Pixels>,
-        locked: bool,
-        taskbar: bool,
+        policy: WindowPolicy,
     ) -> Result<()> {
         // 与 GPUI 的 WindowsDisplay 一致，包含负原点的全局坐标也按目标屏 DPI 换算。
-        let mut rect = frame.to_device_pixels(screen.scale);
+        let mut rect = policy.frame.to_device_pixels(screen.scale);
         let monitor = screen.bounds.to_device_pixels(screen.scale);
         rect.origin.x = rect.origin.x.min(monitor.right() - rect.size.width);
         rect.origin.y = rect.origin.y.min(monitor.bottom() - rect.size.height);
-        self.placements.schedule(window, screen, move |handle| {
-            let RawWindowHandle::Win32(raw) = handle else {
-                bail!("expected a Win32 overlay window");
-            };
-            configure(raw.hwnd.get() as HWND, rect, locked, taskbar)
-        })
+        self.placements
+            .schedule(window, screen, policy, move |handle, previous| {
+                let RawWindowHandle::Win32(raw) = handle else {
+                    bail!("expected a Win32 overlay window");
+                };
+                configure(raw.hwnd.get() as HWND, rect, policy, previous)
+            })
     }
 
     pub fn remove(&mut self, screen: &Screen) -> Result<()> {
         self.placements.remove(screen)
     }
 
-    pub fn taskbar(&mut self, _visible: bool) -> Result<()> {
+    pub fn taskbar(&mut self, _cx: &mut App, _visible: bool) -> Result<()> {
         // Windows 的任务栏样式属于各个 HWND，没有进程级开关。
         self.placements.check()
     }
@@ -279,47 +275,57 @@ fn set_style(hwnd: HWND, index: WINDOW_LONG_PTR_INDEX, value: u32) -> Result<()>
     Ok(())
 }
 
-fn configure(hwnd: HWND, rect: Bounds<DevicePixels>, locked: bool, taskbar: bool) -> Result<()> {
-    let style = read_style(hwnd, GWL_STYLE)?;
-    let popup = (style | WS_POPUP) & !WS_CAPTION;
-    let previous = read_style(hwnd, GWL_EXSTYLE)?;
-    ensure!(
-        previous & WS_EX_NOREDIRECTIONBITMAP != 0,
-        "transparent overlay requires GPUI DirectComposition"
-    );
-    let mut extended = (previous | WS_EX_NOACTIVATE) & !WS_EX_WINDOWEDGE;
-    if taskbar {
-        extended = (extended | WS_EX_APPWINDOW) & !WS_EX_TOOLWINDOW;
-    } else {
-        extended = (extended | WS_EX_TOOLWINDOW) & !WS_EX_APPWINDOW;
-    }
-    if locked {
-        // 分层窗口的透明命中测试可穿透到其他进程；普通 HTTRANSPARENT 只遍历同线程窗口。
-        extended |= WS_EX_LAYERED | WS_EX_TRANSPARENT;
-        if unsafe { GetCapture() } == hwnd && unsafe { ReleaseCapture() } == 0 {
-            return Err(io::Error::last_os_error()).context("ReleaseCapture");
-        }
-    } else {
-        extended &= !(WS_EX_LAYERED | WS_EX_TRANSPARENT);
-    }
-    // Shell 只在窗口重新显示时重新判断任务栏归属。隐藏不销毁 GPUI 的合成表面。
-    let shell_changed = (previous ^ extended) & (WS_EX_APPWINDOW | WS_EX_TOOLWINDOW) != 0;
-    if shell_changed && unsafe { IsWindowVisible(hwnd) } != 0 {
-        unsafe { ShowWindow(hwnd, SW_HIDE) };
-    }
-    if style != popup {
-        set_style(hwnd, GWL_STYLE, popup)?;
-    }
-    if previous != extended {
-        set_style(hwnd, GWL_EXSTYLE, extended)?;
-        // 初始化分层窗口的整体透明度；每像素预乘 alpha 仍由 GPUI 的交换链提供。
-        if locked && unsafe { SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA) } == 0 {
-            return Err(io::Error::last_os_error()).context("SetLayeredWindowAttributes");
-        }
-    }
+fn configure(
+    hwnd: HWND,
+    rect: Bounds<DevicePixels>,
+    policy: WindowPolicy,
+    previous_policy: Option<WindowPolicy>,
+) -> Result<()> {
     let mut flags = SWP_NOACTIVATE | SWP_SHOWWINDOW;
-    if style != popup || previous != extended {
-        flags |= SWP_FRAMECHANGED;
+    if previous_policy.is_none_or(|old| {
+        old.interaction != policy.interaction || old.show_in_taskbar != policy.show_in_taskbar
+    }) {
+        let locked = policy.locked();
+        let style = read_style(hwnd, GWL_STYLE)?;
+        let popup = (style | WS_POPUP) & !WS_CAPTION;
+        let previous = read_style(hwnd, GWL_EXSTYLE)?;
+        ensure!(
+            previous & WS_EX_NOREDIRECTIONBITMAP != 0,
+            "transparent overlay requires GPUI DirectComposition"
+        );
+        let mut extended = (previous | WS_EX_NOACTIVATE) & !WS_EX_WINDOWEDGE;
+        if policy.show_in_taskbar {
+            extended = (extended | WS_EX_APPWINDOW) & !WS_EX_TOOLWINDOW;
+        } else {
+            extended = (extended | WS_EX_TOOLWINDOW) & !WS_EX_APPWINDOW;
+        }
+        if locked {
+            // 分层窗口的透明命中测试可穿透到其他进程；普通 HTTRANSPARENT 只遍历同线程窗口。
+            extended |= WS_EX_LAYERED | WS_EX_TRANSPARENT;
+            if unsafe { GetCapture() } == hwnd && unsafe { ReleaseCapture() } == 0 {
+                return Err(io::Error::last_os_error()).context("ReleaseCapture");
+            }
+        } else {
+            extended &= !(WS_EX_LAYERED | WS_EX_TRANSPARENT);
+        }
+        // Shell 只在窗口重新显示时重新判断任务栏归属。隐藏不销毁 GPUI 的合成表面。
+        let shell_changed = (previous ^ extended) & (WS_EX_APPWINDOW | WS_EX_TOOLWINDOW) != 0;
+        if shell_changed && unsafe { IsWindowVisible(hwnd) } != 0 {
+            unsafe { ShowWindow(hwnd, SW_HIDE) };
+        }
+        if style != popup {
+            set_style(hwnd, GWL_STYLE, popup)?;
+        }
+        if previous != extended {
+            set_style(hwnd, GWL_EXSTYLE, extended)?;
+            // 初始化分层窗口的整体透明度；每像素预乘 alpha 仍由 GPUI 的交换链提供。
+            if locked && unsafe { SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA) } == 0 {
+                return Err(io::Error::last_os_error()).context("SetLayeredWindowAttributes");
+            }
+        }
+        if style != popup || previous != extended {
+            flags |= SWP_FRAMECHANGED;
+        }
     }
     let placed = unsafe {
         SetWindowPos(

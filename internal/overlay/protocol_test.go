@@ -35,7 +35,7 @@ func TestServeControlEOFCancelsNative(t *testing.T) {
 	defer stopListener()
 	hostDone := make(chan error, 1)
 	go func() {
-		hostDone <- Serve(ctx, socket, BackendNative, func(nativeCtx context.Context, cfg Config, updates <-chan Config, ready func()) error {
+		hostDone <- Serve(ctx, socket, BackendNative, func(nativeCtx context.Context, cfg Config, updates <-chan Config, ready func(), _ func(Drop)) error {
 			ready()
 			<-nativeCtx.Done()
 			return nil

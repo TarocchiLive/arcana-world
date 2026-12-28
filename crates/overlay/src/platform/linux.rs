@@ -3,6 +3,7 @@ mod outputs;
 mod x11;
 
 use super::Screen;
+use crate::platform::policy::WindowPolicy;
 use anyhow::{Result, bail, ensure};
 use gpui_kit::gpui::{
     App, Bounds, DisplayId, Pixels, Point, Window, WindowBounds, WindowDecorations, WindowKind,
@@ -78,15 +79,10 @@ impl Platform {
         }
     }
 
-    pub fn options(
-        &mut self,
-        screen: &Screen,
-        frame: Bounds<Pixels>,
-        mut options: WindowOptions,
-        locked: bool,
-    ) -> Result<WindowOptions> {
+    pub fn options(&mut self, screen: &Screen, policy: WindowPolicy) -> Result<WindowOptions> {
+        let mut options = policy.options(screen);
         let role = match &mut self.0 {
-            Backend::X11(x11) => return x11.options(screen, frame, options, locked),
+            Backend::X11(x11) => return x11.options(policy, options),
             Backend::Wayland { role, .. } => role,
         };
         options.window_decorations = Some(WindowDecorations::Client);
@@ -99,8 +95,9 @@ impl Platform {
                 // 由 GPUI 在首次提交前一次性分配图层角色并绑定 wl_output。
                 // 锁定时只分配面板大小的缓冲区。解锁期间原生边距不可变，
                 // 改在输出内移动绘制和输入区域，保留同一表面上的指针抓取。
+                let locked = policy.locked();
                 let offset = if locked {
-                    frame.origin - screen.bounds.origin
+                    policy.frame.origin - screen.bounds.origin
                 } else {
                     options.window_bounds = Some(WindowBounds::Windowed(screen.bounds));
                     Point::default()
@@ -149,14 +146,14 @@ impl Platform {
         &mut self,
         window: &mut Window,
         screen: &Screen,
-        frame: Bounds<Pixels>,
-        locked: bool,
-        taskbar: bool,
+        policy: WindowPolicy,
     ) -> Result<()> {
         let role = match &mut self.0 {
-            Backend::X11(x11) => return x11.apply(window, screen, frame, locked, taskbar),
+            Backend::X11(x11) => return x11.apply(window, screen, policy),
             Backend::Wayland { role, .. } => role,
         };
+        let locked = policy.locked();
+        let frame = policy.frame;
         match role {
             Role::List => bail!("cannot place a window while listing displays"),
             Role::Gnome(session) => {
@@ -197,7 +194,7 @@ impl Platform {
         }
     }
 
-    pub fn taskbar(&mut self, visible: bool) -> Result<()> {
+    pub fn taskbar(&mut self, _cx: &mut App, visible: bool) -> Result<()> {
         // Wayland 的窗口角色和 Shell 会话不随任务栏偏好改变。
         if let Backend::X11(x11) = &mut self.0 {
             x11.taskbar(visible)?;

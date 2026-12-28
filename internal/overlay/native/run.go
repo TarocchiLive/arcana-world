@@ -23,7 +23,7 @@ func ListDisplays(ctx context.Context, cfg overlay.Config) ([]overlay.Display, e
 // Run 每进程仅调用一次，且调用者必须锁定主 OS 线程。
 // updates 是完整状态快照；关闭通道保留最后状态，上下文取消则退出。
 // ready 在初始原生窗口/表面及首帧提交成功后通知，回调不得阻塞 UI 线程。
-func Run(ctx context.Context, cfg overlay.Config, updates <-chan overlay.Config, ready func()) error {
+func Run(ctx context.Context, cfg overlay.Config, updates <-chan overlay.Config, ready func(), _ func(overlay.Drop)) error {
 	cfg, err := cfg.Normalize()
 	if err != nil {
 		return err

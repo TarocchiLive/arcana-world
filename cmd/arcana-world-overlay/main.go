@@ -244,7 +244,7 @@ func run() error {
 			}
 		}()
 	}
-	err = runBackend(ctx, cfg, updates, func() { fmt.Fprintln(os.Stderr, "Arcana World Overlay: ready; Ctrl+C to close") })
+	err = runBackend(ctx, cfg, updates, func() { fmt.Fprintln(os.Stderr, "Arcana World Overlay: ready; Ctrl+C to close") }, nil)
 	select {
 	case inputErr := <-inputError:
 		return inputErr

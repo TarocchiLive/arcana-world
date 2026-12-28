@@ -12,18 +12,26 @@ import (
 
 // 每帧为四字节大端长度加 UTF-8 JSON；不依赖控制台编码，
 // 文本中的换行不会被误当作消息边界。接收前先限制长度，再解析内容。
-// 第六版在精美浮层行资料中加入表情区间、房间号和事件序号，旧版严格解码器无法读取。
-const protocolVersion = 6
+// 第七版加入一次性解锁请求和拖放后的偏移回执。
+const protocolVersion = 7
 const maxFrameBytes = 6*(MaxTextBytes+64*1024) + 16*1024
 const tokenEnvironment = "ARCANA_OVERLAY_TOKEN"
 const writeTimeout = 2 * time.Second
-const hostCapabilities = "config-v6,displays-v1"
+const hostCapabilities = "config-v7,displays-v1"
+
+// Drop 只在完成拖动后回传，坐标仍以原锚点为基准。
+type Drop struct {
+	ID uint64  `json:"id"`
+	X  float64 `json:"x"`
+	Y  float64 `json:"y"`
+}
 
 type wireFrame struct {
 	Version      int     `json:"version"`
 	Type         string  `json:"type"`
 	Token        string  `json:"token,omitempty"`
 	Config       *Config `json:"config,omitempty"`
+	Drop         *Drop   `json:"drop,omitempty"`
 	Error        string  `json:"error,omitempty"`
 	Backend      Backend `json:"backend,omitempty"`
 	Capabilities string  `json:"capabilities,omitempty"`
