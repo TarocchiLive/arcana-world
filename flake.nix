@@ -97,6 +97,7 @@
                 # 两端生成的协议代码随源码构建，不需要 protoc。
                 goSources ./internal/native ./scripts/build.sh ./scripts/deploy-gpui.py ./scripts/runtime_files.py
                 ./Cargo.toml ./Cargo.lock ./rust-toolchain.toml ./crates
+                ./assets/arcana-world-icon.webp
               ];
             };
             nativeBuildInputs = gui.nativeBuildInputs ++ [ pkgs.rustPlatform.cargoSetupHook pkgs.python3 ]

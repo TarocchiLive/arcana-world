@@ -108,7 +108,7 @@ impl Shell {
             chat_visible: visible,
             ..Default::default()
         };
-        match self.client.submit(request) {
+        match crate::Desktop::submit(request, cx) {
             Ok(id) => {
                 self.chat.visit = id;
                 if !visible {

@@ -20,14 +20,20 @@ mod activity;
 mod chat;
 mod chrome;
 mod commands;
+mod desktop;
 mod dialogs;
 mod events;
+#[cfg(target_os = "macos")]
+#[path = "../../macos.rs"]
+mod macos;
 mod outputs;
 mod preferences;
 mod studio;
+mod tray;
 mod ui;
 
 use arcana_bridge::{Action, Client, Identity, Obs, Room};
+use desktop::Desktop;
 use gpui_kit::{
     component::{self, WindowExt},
     *,
@@ -38,7 +44,7 @@ use ui::*;
 gpui_kit::actions!(arcana, [Quit]);
 
 // 仅补充组件默认图标集之外的显示器图标。
-assets::icon_assets!(ExtraIcons, [Monitor]);
+assets::icon_assets!(ExtraIcons, [Monitor, MonitorDown]);
 struct DesktopAssets;
 
 impl AssetSource for DesktopAssets {
@@ -73,7 +79,7 @@ pub fn run(client: Client, english: bool) -> Result<(), String> {
     let launch_error = error.clone();
     application()
         .with_assets(DesktopAssets)
-        .with_quit_mode(QuitMode::LastWindowClosed)
+        .with_quit_mode(QuitMode::Explicit)
         .run(move |cx| {
             gpui_kit::init(cx);
             component::set_locale(if english { "en" } else { "zh-CN" });
@@ -88,30 +94,7 @@ pub fn run(client: Client, english: bool) -> Result<(), String> {
                 tr("退出 Arcana World", "Quit Arcana World"),
                 Quit,
             )])]);
-            let bounds = Bounds::centered(None, size(px(1280.), px(864.)), cx);
-            let options = WindowOptions {
-                titlebar: Some(TitlebarOptions {
-                    title: Some("Arcana World".into()),
-                    ..Default::default()
-                }),
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                window_min_size: Some(size(px(800.), px(560.)).min(&bounds.size)),
-                ..Default::default()
-            };
-            let window = gpui_kit::open_window(options, cx, move |window, cx| {
-                cx.new(|cx| Shell::new(client, window, cx))
-            });
-            cx.spawn(async move |cx| match window.await {
-                Ok(_) => cx.update(|cx| cx.activate(true)),
-                Err(err) => {
-                    let message =
-                        tr_format!("无法打开窗口：{err:#}", "Cannot open window: {err:#}");
-                    eprintln!("{message}");
-                    *launch_error.borrow_mut() = Some(message);
-                    cx.update(|cx| cx.quit());
-                }
-            })
-            .detach();
+            Desktop::start(client, launch_error, cx);
         });
     error.take().map_or(Ok(()), Err)
 }
@@ -144,7 +127,6 @@ impl Page {
 }
 
 struct Shell {
-    client: Client,
     pending: Option<(u64, Action)>,
     busy_delay: Option<Task<()>>,
     canceling: bool,
@@ -152,7 +134,6 @@ struct Shell {
     identity: Identity,
     room: Option<Room>,
     obs: Obs,
-    controlled_live: bool,
     startup_obs: bool,
     activity: activity::Activity,
     status: SharedString,
@@ -168,59 +149,30 @@ struct Shell {
 }
 
 impl Shell {
-    fn new(client: Client, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let events = client.events();
+    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        cx.on_release(|shell, cx| shell.studio.release_view(cx))
+            .detach();
         cx.observe_window_appearance(window, |shell, window, cx| {
             shell.chrome.apply_theme(window, cx);
         })
         .detach();
-        cx.on_app_quit(|shell, _| {
-            shell.client.close();
-            std::future::ready(())
-        })
-        .detach();
-        let view = cx.weak_entity();
-        window.on_window_should_close(cx, move |window, cx| {
-            view.update(cx, |shell, cx| shell.can_quit(window, cx))
-                .unwrap_or(true)
-        });
-        let view = cx.weak_entity();
-        let handle = window.window_handle();
-        App::on_action(cx, move |_: &Quit, cx| {
-            let view = view.clone();
+        let id = window.window_handle().window_id();
+        window.on_window_should_close(cx, move |_, cx| {
             cx.defer(move |cx| {
-                let _ = handle.update(cx, |_, window, cx| {
-                    let _ = view.update(cx, |shell, cx| {
-                        if shell.can_quit(window, cx) {
-                            cx.quit()
-                        }
-                    });
-                });
-            });
-        });
-        // 仅在收到回执时唤醒前台，不轮询表单或业务快照。
-        cx.spawn_in(window, async move |view, cx| {
-            while let Ok(reply) = events.recv().await {
-                if view
-                    .update_in(cx, |shell, window, cx| shell.receive(*reply, window, cx))
-                    .is_err()
-                {
-                    return;
+                if Desktop::owns(id, cx) {
+                    Desktop::request_quit(cx);
                 }
-            }
-            let _ = cx.update(|_, cx| cx.quit());
-        })
-        .detach();
-        let mut shell = Self {
-            client,
+            });
+            false
+        });
+        Self {
             pending: None,
             busy_delay: None,
             canceling: false,
-            generation: 0,
+            generation: cx.global::<Desktop>().generation,
             identity: Identity::default(),
             room: None,
             obs: Obs::default(),
-            controlled_live: false,
             startup_obs: false,
             activity: activity::Activity::default(),
             status: tr("正在读取配置…", "Loading settings…").into(),
@@ -233,13 +185,11 @@ impl Shell {
             studio: studio::Studio::new(window, cx),
             outputs: outputs::Outputs::default(),
             preferences: preferences::Preferences::default(),
-        };
-        shell.request(Action::Initialize, cx);
-        shell
+        }
     }
 
     fn can_quit(&self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if !self.controlled_live && self.pending.is_none() {
+        if !cx.global::<Desktop>().controlled_live && self.pending.is_none() {
             return true;
         }
         if !window.has_active_dialog(cx) {
@@ -255,7 +205,7 @@ impl Shell {
                     .cancel_text(tr("返回", "Back"))
                     .ok_text(tr("退出", "Quit"))
                     .on_ok(|_, _, cx| {
-                        cx.quit();
+                        Desktop::quit(cx);
                         true
                     })
             });

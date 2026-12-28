@@ -31,6 +31,10 @@ impl Studio {
         }
     }
 
+    pub(super) fn release_view(&mut self, cx: &mut App) {
+        self.clear_thumbnail(cx);
+    }
+
     fn clear_thumbnail(&mut self, cx: &mut App) {
         self.thumbnail_id = 0;
         self.decoding = None;
@@ -112,7 +116,11 @@ impl Shell {
             self.decode_thumbnail(std::mem::take(&mut reply.thumbnail), cx);
         } else if matches!(
             action,
-            Action::QueryRoom | Action::RefreshRoom | Action::SwitchAccount | Action::ConfirmLogin
+            Action::RestoreWindow
+                | Action::QueryRoom
+                | Action::RefreshRoom
+                | Action::SwitchAccount
+                | Action::ConfirmLogin
         ) && reply.operation_id == reply.id
         {
             self.studio.clear_thumbnail(cx);

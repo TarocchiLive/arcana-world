@@ -153,6 +153,28 @@ func (b *backend) dispatch(ctx context.Context, r *wire.Request, out *wire.Reply
 	switch r.Action {
 	case wire.Action_INITIALIZE:
 		return b.initialize(out)
+	case wire.Action_RESTORE_WINDOW:
+		b.windowSnapshot(out)
+		out.Room = b.roomSnapshot()
+		if out.Room.GetHasCover() {
+			out.OperationId = out.Id
+		}
+		// 运行中的推送协程独占人数缓存，恢复只需要连接状态。
+		if c := b.chat; c != nil && out.Room != nil && c.room == out.Room.Id {
+			out.Chat = &wire.ChatFeed{RoomId: c.room, Connected: c.connected()}
+		}
+		return nil
+	case wire.Action_RELEASE_WINDOW:
+		b.cancelThumbnail()
+		b.viewers = viewerSelection{}
+		b.areas = nil
+		b.cover = coverOperation{}
+		b.login = loginOperation{}
+		if b.feed.Preview {
+			b.feed.Preview = false
+			return b.syncFeed()
+		}
+		return nil
 	case wire.Action_SAVE_SETTINGS, wire.Action_RESET_SETTINGS, wire.Action_SAVE_BLOCKLIST, wire.Action_SAVE_OBS_PASSWORD, wire.Action_SAVE_BROADCAST_TOKEN, wire.Action_SAVE_THEME:
 		return b.changeSettings(ctx, r, out)
 	case wire.Action_CLEAR_DATA:
@@ -216,16 +238,20 @@ func (b *backend) dispatch(ctx context.Context, r *wire.Request, out *wire.Reply
 	return err
 }
 
-func (b *backend) initialize(out *wire.Reply) error {
-	if b.initialized {
-		return errors.New(i18n.T(i18n.NativeInitialized))
-	}
-	b.initialized = true
+func (b *backend) windowSnapshot(out *wire.Reply) {
 	out.Version = b.options.Version
 	out.Identity = b.identity()
 	out.Settings = b.settingsSnapshot()
 	out.Blocklist = b.words()
 	out.Outputs = b.outputsSnapshot()
+}
+
+func (b *backend) initialize(out *wire.Reply) error {
+	if b.initialized {
+		return errors.New(i18n.T(i18n.NativeInitialized))
+	}
+	b.initialized = true
+	b.windowSnapshot(out)
 	switch b.store.CredentialStorage() {
 	case store.StorageFile:
 		out.Notice = i18n.T(i18n.StoreFileStorageFallback)

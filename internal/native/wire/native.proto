@@ -53,6 +53,8 @@ enum Action {
   // 页面订阅独立于业务命令；推送用 operation_id 回传本次进入的请求号。
   SET_CHAT_VISIBLE = 46;
   UNLOCK_OVERLAY = 47;
+  RESTORE_WINDOW = 48;
+  RELEASE_WINDOW = 49;
 }
 message Request {
   uint64 id = 1;

@@ -101,9 +101,13 @@ func (c *chatStream) snapshot() danmaku.Snapshot {
 	return danmaku.Snapshot{}
 }
 
-func (c *chatStream) status() *wire.ChatFeed {
+func (c *chatStream) connected() bool {
 	s := c.snapshot()
-	return &wire.ChatFeed{RoomId: c.room, Connected: s.Phase == danmaku.PhaseConnected && s.RoomID == c.room, Audience: c.audience, Limit: uint32(c.limit)}
+	return s.Phase == danmaku.PhaseConnected && s.RoomID == c.room
+}
+
+func (c *chatStream) status() *wire.ChatFeed {
+	return &wire.ChatFeed{RoomId: c.room, Connected: c.connected(), Audience: c.audience, Limit: uint32(c.limit)}
 }
 
 func (c *chatStream) start(ctx context.Context, tasks *sync.WaitGroup, emit func(*wire.Reply) bool) {

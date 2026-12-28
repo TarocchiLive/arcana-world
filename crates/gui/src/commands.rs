@@ -1,4 +1,4 @@
-use crate::{Action, Shell, tr};
+use crate::{Action, Desktop, Shell, tr};
 use arcana_bridge::{Request, SubmitError};
 use gpui_kit::Context;
 
@@ -6,6 +6,8 @@ pub(super) fn action_label(action: Action) -> &'static str {
     match action {
         Action::Invalid => tr("未知操作", "Unknown action"),
         Action::Initialize => tr("读取配置", "Load settings"),
+        Action::RestoreWindow => tr("恢复主窗口", "Restore Main Window"),
+        Action::ReleaseWindow => tr("进入轻量模式", "Enter Lite Mode"),
         Action::Login => tr("扫码登录", "Sign in with QR"),
         Action::PollLogin => tr("等待扫码", "Wait for QR scan"),
         Action::CancelLogin | Action::CancelCover | Action::Cancel => tr("取消", "Cancel"),
@@ -95,7 +97,7 @@ impl Shell {
                         operation_id: id,
                         ..Default::default()
                     };
-                    if self.client.submit(cancel).is_err() {
+                    if Desktop::submit(cancel, cx).is_err() {
                         return false;
                     }
                     self.canceling = true;
@@ -125,7 +127,7 @@ impl Shell {
         if req.room_id == 0 {
             req.room_id = self.room.as_ref().map_or(0, |room| room.id);
         }
-        match self.client.submit(req) {
+        match Desktop::submit(req, cx) {
             Ok(id) => {
                 self.pending = Some((id, action));
                 self.canceling = false;
@@ -149,16 +151,17 @@ impl Shell {
     }
 
     pub(super) fn submit_error(&mut self, error: SubmitError, cx: &mut Context<Self>) {
-        match error {
-            SubmitError::Full => self.notice(
-                tr(
-                    "操作较多，请稍后重试",
-                    "Too many operations. Try again shortly.",
-                ),
-                cx,
-            ),
-            SubmitError::Closed => self.notice(tr("窗口正在关闭", "Window is closing"), cx),
-            SubmitError::TooLarge => self.notice(tr("提交的内容过大", "Request is too large"), cx),
-        }
+        self.notice(submit_message(error), cx);
+    }
+}
+
+pub(crate) fn submit_message(error: SubmitError) -> &'static str {
+    match error {
+        SubmitError::Full => tr(
+            "操作较多，请稍后重试",
+            "Too many operations. Try again shortly.",
+        ),
+        SubmitError::Closed => tr("窗口正在关闭", "Window is closing"),
+        SubmitError::TooLarge => tr("提交的内容过大", "Request is too large"),
     }
 }

@@ -73,6 +73,8 @@ const (
 	// 页面订阅独立于业务命令；推送用 operation_id 回传本次进入的请求号。
 	Action_SET_CHAT_VISIBLE Action = 46
 	Action_UNLOCK_OVERLAY   Action = 47
+	Action_RESTORE_WINDOW   Action = 48
+	Action_RELEASE_WINDOW   Action = 49
 )
 
 // Enum value maps for Action.
@@ -125,6 +127,8 @@ var (
 		45: "LOGIN_LINK",
 		46: "SET_CHAT_VISIBLE",
 		47: "UNLOCK_OVERLAY",
+		48: "RESTORE_WINDOW",
+		49: "RELEASE_WINDOW",
 	}
 	Action_value = map[string]int32{
 		"INVALID":              0,
@@ -174,6 +178,8 @@ var (
 		"LOGIN_LINK":           45,
 		"SET_CHAT_VISIBLE":     46,
 		"UNLOCK_OVERLAY":       47,
+		"RESTORE_WINDOW":       48,
+		"RELEASE_WINDOW":       49,
 	}
 )
 
@@ -3058,7 +3064,7 @@ const file_native_proto_rawDesc = "" +
 	"\x05value\x18\x03 \x01(\tR\x05value\x12\x16\n" +
 	"\x06secret\x18\x04 \x01(\bR\x06secret\x12\x18\n" +
 	"\aoptions\x18\x05 \x03(\tR\aoptions\x12\x16\n" +
-	"\x06labels\x18\x06 \x03(\tR\x06labels*\xd2\x06\n" +
+	"\x06labels\x18\x06 \x03(\tR\x06labels*\xfa\x06\n" +
 	"\x06Action\x12\v\n" +
 	"\aINVALID\x10\x00\x12\x0e\n" +
 	"\n" +
@@ -3117,7 +3123,9 @@ const file_native_proto_rawDesc = "" +
 	"\n" +
 	"LOGIN_LINK\x10-\x12\x14\n" +
 	"\x10SET_CHAT_VISIBLE\x10.\x12\x12\n" +
-	"\x0eUNLOCK_OVERLAY\x10/\"\x04\b\x1e\x10\x1e*I\n" +
+	"\x0eUNLOCK_OVERLAY\x10/\x12\x12\n" +
+	"\x0eRESTORE_WINDOW\x100\x12\x12\n" +
+	"\x0eRELEASE_WINDOW\x101\"\x04\b\x1e\x10\x1e*I\n" +
 	"\vViewerGroup\x12\f\n" +
 	"\bAUDIENCE\x10\x00\x12\t\n" +
 	"\x05FLEET\x10\x01\x12\n" +

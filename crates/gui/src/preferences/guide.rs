@@ -234,7 +234,7 @@ static TOPICS: std::sync::LazyLock<[Topic; 8]> = std::sync::LazyLock::new(|| {
 
 4. Choose Go live in the top bar and review the confirmation. The top bar is available on every page and shows live, OBS, and chat status. Check the operation result and live state; an accepted request is not a confirmed success.
 
-Stopping also requires confirmation. Quitting applies the exit settings for a broadcast started in this window. Review both OBS and room settings in Settings › Streaming & exit."),
+Stopping also requires confirmation. Quitting applies the exit settings for a broadcast started in this session. Review both OBS and room settings in Settings › Streaming & exit."),
     },
     Topic {
         id: "obs",
@@ -418,6 +418,8 @@ Choose Stop playback and clear queue to stop the current message immediately. To
         summary: crate::tr("本机访问、账号切换和退出行为。", "Local access, switching accounts and quitting."),
         body: crate::tr("桌面界面直接在本机运行，无需打开浏览器，也不需要面板访问令牌。默认启动项和临时界面的命令用法见 --help。
 
+点窗口关闭按钮会退出程序。要保留直播和输出，请先保存修改，再点左上角 Arcana World 旁的「轻量模式」图标。主窗口关闭，未保存的编辑会丢弃。从系统托盘选择「恢复主窗口」可返回直播台。托盘不可用时，主窗口会保持打开。
+
 在「账号」中用哔哩哔哩手机客户端扫码并确认登录。核对昵称与 UID 后再使用该账号。二维码过期时重新发起登录；不要分享二维码、验证链接、登录凭据或推流密钥。登录失效时请重新扫码。
 
 界面不会显示已保存的登录 Cookie 或 OBS 密码。推流密钥只在主动查看时显示。切换或删除当前账号前，程序会检查并清理旧账号的直播状态，确认提示会说明影响。不要在身份切换进行中重复提交操作。移除只会删除本机登录信息，不会注销 B 站账号。
@@ -427,6 +429,8 @@ Choose Stop playback and clear queue to stop the current message immediately. To
 「设置 › WebSocket 广播」与控制 OBS 的 WebSocket 服务器不同。广播把弹幕、礼物等只读事件发给浏览器源或脚本。默认监听 127.0.0.1:7391，客户端使用 /ws 路径。建议先设置随机长令牌，不要在直播画面中展示带令牌的地址。
 
 备份前请完全退出程序，复制用户目录下的 .arcana/world 文件夹。使用 --config-dir 时请备份实际指定的目录。系统密码库中的登录信息不会随目录迁移，更换电脑后需重新扫码。请勿公开备份文件。", "The native window runs locally and needs no browser or panel access token. See --help for startup options.
+
+Closing the window quits the app. To keep the broadcast and outputs running, save your changes and select the Lite Mode icon next to Arcana World at the top left. This closes the window and discards unsaved edits. Choose Restore Main Window from the system tray to return to Studio. If the tray is unavailable, the window stays open.
 
 Scan with the Bilibili app under Accounts. Check the name and UID before signing in. If the QR code or session expires, scan again. Never share QR codes, verification links, credentials or stream keys.
 

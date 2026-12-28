@@ -52,6 +52,11 @@ pub(super) struct Activity {
 }
 
 impl Activity {
+    pub(super) fn detach_view(&mut self) {
+        self.paused = None;
+        self.list = None;
+    }
+
     pub(super) fn following(&self) -> bool {
         self.paused.is_none() && self.list.as_ref().is_none_or(ListState::is_following_tail)
     }

@@ -543,6 +543,8 @@ pub enum Action {
     /// 页面订阅独立于业务命令；推送用 operation_id 回传本次进入的请求号。
     SetChatVisible = 46,
     UnlockOverlay = 47,
+    RestoreWindow = 48,
+    ReleaseWindow = 49,
 }
 impl Action {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -598,6 +600,8 @@ impl Action {
             Self::LoginLink => "LOGIN_LINK",
             Self::SetChatVisible => "SET_CHAT_VISIBLE",
             Self::UnlockOverlay => "UNLOCK_OVERLAY",
+            Self::RestoreWindow => "RESTORE_WINDOW",
+            Self::ReleaseWindow => "RELEASE_WINDOW",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -650,6 +654,8 @@ impl Action {
             "LOGIN_LINK" => Some(Self::LoginLink),
             "SET_CHAT_VISIBLE" => Some(Self::SetChatVisible),
             "UNLOCK_OVERLAY" => Some(Self::UnlockOverlay),
+            "RESTORE_WINDOW" => Some(Self::RestoreWindow),
+            "RELEASE_WINDOW" => Some(Self::ReleaseWindow),
             _ => None,
         }
     }

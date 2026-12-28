@@ -103,7 +103,7 @@ impl Panel {
             },
         )
         .absolute()
-        .size_full();
+        .inset_0();
         panel.child(pointer).cursor(if self.drag.is_some() {
             CursorStyle::ClosedHand
         } else {

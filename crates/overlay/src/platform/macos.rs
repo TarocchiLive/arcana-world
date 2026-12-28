@@ -7,25 +7,12 @@ use gpui_kit::gpui::{
 };
 use objc2::{MainThreadMarker, msg_send};
 use objc2_app_kit::{
-    NSApplication, NSApplicationActivationPolicy, NSEvent, NSEventModifierFlags, NSEventType,
-    NSFloatingWindowLevel, NSPanel, NSScreen, NSTitlebarSeparatorStyle, NSView,
-    NSWindowAnimationBehavior, NSWindowCollectionBehavior,
+    NSApplication, NSApplicationActivationPolicy, NSEvent, NSFloatingWindowLevel, NSPanel,
+    NSScreen, NSTitlebarSeparatorStyle, NSView, NSWindowAnimationBehavior,
+    NSWindowCollectionBehavior,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize, ns_string};
 use raw_window_handle::RawWindowHandle;
-
-// GPUI 的 quit 会让 AppKit 直接终止进程，Go 来不及返回显示器列表或托管错误。
-// 控制器清理完毕后只停止事件循环，并唤醒正在等下一条事件的 run。
-pub(crate) fn stop_event_loop() {
-    let main = MainThreadMarker::new().expect("AppKit requires the main thread");
-    let app = NSApplication::sharedApplication(main);
-    app.stop(None);
-    let wake = NSEvent::otherEventWithType_location_modifierFlags_timestamp_windowNumber_context_subtype_data1_data2(
-        NSEventType::ApplicationDefined, NSPoint::default(), NSEventModifierFlags::empty(),
-        0., 0, None, 0, 0, 0,
-    ).expect("cannot create AppKit wake event");
-    app.postEvent_atStart(&wake, true);
-}
 
 pub(crate) struct Platform {
     main: MainThreadMarker,

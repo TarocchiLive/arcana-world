@@ -2,6 +2,9 @@
 mod config;
 mod controller;
 mod ffi;
+#[cfg(target_os = "macos")]
+#[path = "../../macos.rs"]
+mod macos;
 mod platform;
 mod render;
 mod window;
@@ -46,7 +49,7 @@ fn run(
         cx.spawn(async move |cx| {
             result.set(controller::run(cx, cfg, updates, list, ready, moved, fonts).await);
             #[cfg(target_os = "macos")]
-            platform::stop_event_loop();
+            macos::stop_event_loop();
             #[cfg(not(target_os = "macos"))]
             cx.update(|cx| cx.quit());
         })

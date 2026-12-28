@@ -172,7 +172,7 @@ func (b *backend) serve(ctx context.Context, host *C.ArcanaHost) error {
 				return
 			}
 			// 新代次和房间必须先由命令回执发布，随后才允许后台推送。
-			if reply.Chat != nil && reply.Chat.RoomId != 0 {
+			if r.Action != wire.Action_RESTORE_WINDOW && reply.Chat != nil && reply.Chat.RoomId != 0 {
 				b.chat.start(ctx, &tasks, emit)
 			}
 			b.publishThumbnail(ctx, &tasks, emit, reply)

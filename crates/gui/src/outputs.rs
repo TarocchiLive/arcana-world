@@ -44,7 +44,45 @@ pub(super) struct Outputs {
     queued: VecDeque<Edit>,
 }
 
+// 解锁只对确认时的几何配置有效。恢复前后也按同一规则丢弃旧拖动。
+pub(crate) fn same_unlock_geometry(old: &api::Outputs, new: &api::Outputs) -> bool {
+    let (Some(old), Some(new)) = (&old.overlay, &new.overlay) else {
+        return false;
+    };
+    new.enabled
+        && new.elegant
+        && old.anchor == new.anchor
+        && old.x == new.x
+        && old.y == new.y
+        && old.width == new.width
+        && old.height == new.height
+        && old.displays == new.displays
+        && old.explicit_displays == new.explicit_displays
+}
+
 impl Outputs {
+    pub(super) fn release_view(&mut self) {
+        self.form.leave();
+    }
+
+    pub(super) fn ready_for_lite(&self) -> bool {
+        self.queued.is_empty() && self.dropped.is_none() && !self.close_preview
+    }
+
+    pub(super) fn take_unlock(&mut self) -> Option<(u64, api::Outputs)> {
+        self.unlock_id.take().map(|id| (id, self.draft()))
+    }
+
+    pub(super) fn restore_unlock(&mut self, id: u64, offset: Option<api::OverlayOffset>) {
+        self.unlock_id = Some(id);
+        self.dropped = offset;
+    }
+
+    pub(super) fn clear_unlock(&mut self) {
+        self.unlock_id = None;
+        self.dropped = None;
+    }
+
     // 只提交已确认的字段；未按保存的字体、供应商参数和密钥一律不随其他操作发出。
     fn draft(&self) -> api::Outputs {
         let voice = self.data.voice.as_ref().unwrap();
@@ -176,6 +214,7 @@ impl Shell {
             cx,
         ) {
             self.outputs.form.revert_controls();
+            crate::Desktop::cancel_release(self, cx);
         }
     }
 
@@ -195,7 +234,7 @@ impl Shell {
         self.flush_outputs(cx);
     }
 
-    fn flush_outputs(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn flush_outputs(&mut self, cx: &mut Context<Self>) {
         if self.pending.is_some() {
             return;
         }
@@ -251,7 +290,10 @@ impl Shell {
         }
         let state = &mut self.outputs;
         if let Some(data) = reply.outputs.take() {
-            if matches!(action, Action::Initialize | Action::ResetSettings) {
+            if matches!(
+                action,
+                Action::Initialize | Action::RestoreWindow | Action::ResetSettings
+            ) {
                 state.form = Form::default();
                 state.queued.clear();
             } else if state.data.voice.as_ref().map(|s| &s.provider)
@@ -263,19 +305,11 @@ impl Shell {
             if action == Action::SaveOutputs {
                 state.form.accept_text(&state.data, &data, window, cx);
             }
-            if let (Some(old), Some(new)) = (&state.data.overlay, &data.overlay)
-                && (!new.enabled
-                    || !new.elegant
-                    || old.anchor != new.anchor
-                    || old.x != new.x
-                    || old.y != new.y
-                    || old.width != new.width
-                    || old.height != new.height
-                    || old.displays != new.displays
-                    || old.explicit_displays != new.explicit_displays)
+            if state.data.overlay.is_some()
+                && let Some(new) = &data.overlay
+                && !same_unlock_geometry(&state.data, &data)
             {
-                state.unlock_id = None;
-                state.dropped = None;
+                state.clear_unlock();
                 state.form.refresh_offsets(new);
             }
             state.data = data;

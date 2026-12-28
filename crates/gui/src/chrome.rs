@@ -1,4 +1,4 @@
-use crate::{Action, Page, Shell, commands::action_label, ui::*};
+use crate::{Action, Desktop, Page, Shell, commands::action_label, ui::*};
 use arcana_bridge::{Reply, Request};
 use gpui_kit::{
     component::{
@@ -72,12 +72,14 @@ impl Chrome {
         cx: &mut App,
     ) {
         let index = match action {
-            Action::Initialize | Action::ResetSettings => reply.settings.as_ref().map(|s| {
-                THEMES
-                    .iter()
-                    .position(|(id, _)| *id == s.theme)
-                    .unwrap_or(0)
-            }),
+            Action::Initialize | Action::RestoreWindow | Action::ResetSettings => {
+                reply.settings.as_ref().map(|s| {
+                    THEMES
+                        .iter()
+                        .position(|(id, _)| *id == s.theme)
+                        .unwrap_or(0)
+                })
+            }
             Action::SaveTheme => self.saving_theme.take().filter(|_| reply.error.is_empty()),
             _ => None,
         };
@@ -468,8 +470,32 @@ impl Shell {
             }))
     }
 
+    fn lite_button(&self, cx: &Context<Self>) -> Button {
+        let available = cx.global::<Desktop>().can_probe();
+        Button::new("lite-mode")
+            .ghost()
+            .icon(assets::IconName::MonitorDown)
+            .text_color(cx.theme().muted_foreground)
+            .accessibility_label(crate::tr("轻量模式", "Lite Mode"))
+            .disabled(!available)
+            .tooltip(if available {
+                crate::tr(
+                    "轻量模式：收起主窗口，直播和输出继续运行。",
+                    "Lite Mode: Close the main window and keep the broadcast and outputs running.",
+                )
+            } else {
+                Desktop::unavailable()
+            })
+            .on_click(|_, _, cx| cx.defer(Desktop::enter_lite))
+    }
+
     fn sidebar(&self, compact: bool, cx: &Context<Self>) -> Div {
         let theme = cx.theme();
+        let header = row()
+            .gap_1()
+            .when(!compact, |bar| bar.w_full().justify_between())
+            .child(self.brand(cx).min_w_0())
+            .child(self.lite_button(cx));
         if compact {
             return row()
                 .flex_none()
@@ -479,7 +505,7 @@ impl Shell {
                 .bg(theme.sidebar)
                 .border_b_1()
                 .border_color(theme.border)
-                .child(self.brand(cx))
+                .child(header)
                 .child(div().flex_1())
                 .child(self.account_link(true, cx))
                 .child(self.theme_switch(cx));
@@ -494,7 +520,7 @@ impl Shell {
             .border_r_1()
             .border_color(theme.border)
             .bg(theme.sidebar)
-            .child(self.brand(cx))
+            .child(header)
             .child(self.navigation(false, cx))
             .child(div().flex_1())
             .child(
@@ -554,6 +580,8 @@ impl Shell {
                 !matches!(
                     a,
                     Action::Initialize
+                        | Action::RestoreWindow
+                        | Action::ReleaseWindow
                         | Action::PollLogin
                         | Action::LoginLink
                         | Action::CancelLogin
@@ -667,6 +695,39 @@ impl Shell {
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let compact = window.viewport_size().width <= px(900.);
+        if cx.global::<Desktop>().releasing() {
+            return div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(cx.theme().background)
+                .text_color(cx.theme().foreground)
+                .child(action_label(Action::ReleaseWindow));
+        }
+        if cx.global::<Desktop>().restoring() {
+            return div()
+                .relative()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(cx.theme().background)
+                .text_color(cx.theme().foreground)
+                .when_else(
+                    self.pending.is_some(),
+                    |el| el.child(action_label(Action::RestoreWindow)),
+                    |el| {
+                        el.child(
+                            button("retry-restore", crate::tr("重试", "Retry"))
+                                .on_click(cx.listener(|s, _, _, cx| s.restore_snapshot(cx))),
+                        )
+                    },
+                )
+                .when(!self.chrome.notices.is_empty(), |el| {
+                    el.child(self.chrome.notifications(compact, cx))
+                });
+        }
         let chat = self.page == Page::Chat;
         let fixed = matches!(self.page, Page::Chat | Page::Activity);
         let page = match self.page {

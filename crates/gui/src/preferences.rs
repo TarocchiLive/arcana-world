@@ -21,15 +21,39 @@ const CLEAR_CONFIRMATION: &str = "arcanaworldclear";
 #[derive(Default)]
 pub(super) struct Preferences {
     draft: Option<Draft>,
-    update_url: String,
-    update_result: SharedString,
+    pub(crate) update: UpdateInfo,
     guide: Option<guide::Guide>,
     help_topic: Option<&'static str>,
 }
 
 impl Preferences {
     pub(super) fn update_url(&self) -> &str {
-        &self.update_url
+        &self.update.url
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct UpdateInfo {
+    url: String,
+    result: SharedString,
+}
+
+impl UpdateInfo {
+    pub(crate) fn accept(&mut self, reply: &mut Reply) {
+        self.result = if reply.error.is_empty() {
+            reply.notice.clone().into()
+        } else {
+            reply.error.clone().into()
+        };
+        // 顶栏和设置页共用已经核对来源的发布链接。
+        self.url = if reply
+            .update_url
+            .starts_with("https://github.com/TarocchiLive/arcana-world/releases/tag/")
+        {
+            std::mem::take(&mut reply.update_url)
+        } else {
+            String::new()
+        };
     }
 }
 
@@ -44,7 +68,7 @@ impl Shell {
         let state = &mut self.preferences;
         match action {
             // 启动监听失败时，已读取的设置仍有效。
-            Action::Initialize | Action::ResetSettings => {
+            Action::Initialize | Action::RestoreWindow | Action::ResetSettings => {
                 if let Some(settings) = reply.settings.take() {
                     state.draft = Some(Draft::new(settings, window, cx));
                 }
@@ -57,20 +81,7 @@ impl Shell {
             _ => {}
         }
         if action == Action::CheckUpdate || !reply.update_url.is_empty() {
-            state.update_result = if reply.error.is_empty() {
-                reply.notice.clone().into()
-            } else {
-                reply.error.clone().into()
-            };
-            // 顶栏和设置页共用已经核对来源的发布链接。
-            state.update_url = if reply
-                .update_url
-                .starts_with("https://github.com/TarocchiLive/arcana-world/releases/tag/")
-            {
-                std::mem::take(&mut reply.update_url)
-            } else {
-                String::new()
-            };
+            state.update.accept(reply);
         }
     }
 
@@ -193,7 +204,7 @@ impl Shell {
                                 shell.request(Action::CheckUpdate, cx);
                             })),
                     )
-                    .when(!state.update_url.is_empty(), |line| {
+                    .when(!state.update.url.is_empty(), |line| {
                         line.child(
                             button(
                                 "settings-update-release",
@@ -208,8 +219,8 @@ impl Shell {
                         )
                     }),
             )
-            .when(!state.update_result.is_empty(), |el| {
-                el.child(selectable_detail(state.update_result.clone()))
+            .when(!state.update.result.is_empty(), |el| {
+                el.child(selectable_detail(state.update.result.clone()))
             })
     }
 
