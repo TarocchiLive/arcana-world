@@ -50,7 +50,7 @@
   "tui.form.controls": "Enter 提交 · Esc 放弃",
   "tui.form.cover_controls": "\n\n720×540 · 4:3 · 非等比例图片居中裁剪\nEnter 处理并确认 · Esc 返回",
   "tui.form.cover_path": "封面图片路径（PNG / JPG / GIF）",
-  "tui.form.delay": "直播延时（秒）",
+  "tui.form.delay": "直播延时：%d–%d 秒，留空或输入 0 关闭",
   "tui.form.obs_password": "OBS WebSocket 密码（留空表示无密码）",
   "tui.form.protocol": "选择推流协议",
   "tui.form.proxy": "代理：留空=系统环境，direct=直连，或 http(s):// / socks5://",

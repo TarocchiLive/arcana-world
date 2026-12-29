@@ -272,7 +272,7 @@ Connected means the control channel is available, not that OBS is streaming. Rea
 
 点击「预览封面」后，裁剪结果会自动压缩为不超过 256 KiB 的 JPEG，透明区域使用白底。确认页展示最终上传图片及体积，最终确认后才会上传到 B 站。取消确认会返回裁剪并保留取景；关闭封面编辑或切换账号会清除草稿。平台审核状态与上传成功是两回事。
 
-延迟设置先读取平台当前值，再提交非负整数。账号权限或平台限制可能导致修改失败，失败原因会保留在操作结果和日志中。", "Check the active account at the bottom of the sidebar (top right on narrow screens) first. Edit the title and announcement directly in Studio, then save. The room updates only after saving succeeds.
+设置直播延时时，按提示范围输入秒数。留空或输入 0 后点击「应用」即可关闭延时。", "Check the active account at the bottom of the sidebar (top right on narrow screens) first. Edit the title and announcement directly in Studio, then save. The room updates only after saving succeeds.
 
 Add or remove tags one at a time in Studio; removing asks for confirmation, and changes save to the room immediately. Up to 20 tags, 20 characters each. New tags go through Bilibili review, and rejected tags are reported.
 
@@ -282,7 +282,7 @@ Choose or drop a PNG, JPEG or GIF, up to 20 MiB and 25 megapixels. Drag the prev
 
 Preview cover compresses the crop to a JPEG up to 256 KiB and flattens transparency onto white. The confirmation shows the actual upload image and size; only final confirmation uploads it to Bilibili. Cancel returns to editing with the crop preserved. Closing the editor or switching accounts clears the draft. Successful upload does not mean platform review has completed.
 
-Delay settings first load the platform's current value, then accept a nonnegative integer. Account permissions or platform restrictions may prevent an update; failures remain visible in the result and log."),
+Enter a stream delay in seconds within the displayed range. To turn it off, leave the field blank or enter 0, then click Apply."),
     },
     Topic {
         id: "chat",

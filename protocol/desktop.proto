@@ -159,6 +159,7 @@ message Room {
   string cover_status = 8; bool tags_loaded = 9;
   bool has_cover = 10; bool stream_available = 11;
   repeated string recent_titles = 12;
+  string delay_hint = 13;
 }
 message Framing { int32 zoom = 1; double x = 2; double y = 3; int32 source_width = 4; int32 source_height = 5; }
 message RoomChanges {

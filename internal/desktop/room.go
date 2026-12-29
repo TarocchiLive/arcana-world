@@ -27,6 +27,7 @@ type roomState struct {
 	login     loginOperation
 	areas     []domain.Area
 	delay     *int32
+	delayHint string
 	stream    *domain.Stream
 	cover     coverOperation
 	thumbnail thumbnailLoad
@@ -114,7 +115,7 @@ func (b *backend) adoptRoom(room *domain.Room) {
 		b.cancelThumbnail()
 	}
 	if b.room != nil && room.ID != b.room.ID {
-		b.areas, b.delay, b.stream = nil, nil, nil
+		b.areas, b.delay, b.delayHint, b.stream = nil, nil, "", nil
 		b.cover = coverOperation{}
 	}
 	if !room.Live {
@@ -135,7 +136,7 @@ func (b *backend) roomSnapshot() *wire.Room {
 	return &wire.Room{
 		Id: r.ID, Title: r.Title, Announcement: r.Announcement, Live: r.Live,
 		Area: &wire.Area{Id: r.AreaID, Name: r.AreaName, Parent: r.ParentName},
-		Tags: tags, TagsLoaded: r.Tags != nil, Delay: b.delay, CoverStatus: r.CoverStatus,
+		Tags: tags, TagsLoaded: r.Tags != nil, Delay: b.delay, DelayHint: b.delayHint, CoverStatus: r.CoverStatus,
 		HasCover: r.CoverURL != "", StreamAvailable: b.stream != nil,
 		RecentTitles: b.store.Config().RecentTitles,
 	}
@@ -172,13 +173,14 @@ func (b *backend) fetchRoom(ctx context.Context, out *wire.Reply) error {
 		return err
 	}
 	b.adoptRoom(&room)
-	b.delay = nil
-	shift, delayErr := b.client.TimeShift(ctx)
+	b.delay, b.delayHint = nil, ""
+	delay, delayErr := b.client.TimeShift(ctx)
 	if delayErr == nil {
-		if shift < 0 || shift > math.MaxInt32 {
+		if delay.Seconds > math.MaxInt32 {
 			delayErr = errors.New(i18n.T(i18n.BiliStreamDelayResponseInvalid))
 		} else {
-			b.delay = new(int32(shift))
+			b.delay = new(int32(delay.Seconds))
+			b.delayHint = fmt.Sprintf(i18n.T(i18n.TUIFormDelay), delay.Min, delay.Max)
 		}
 	}
 	out.RoomCleared = false

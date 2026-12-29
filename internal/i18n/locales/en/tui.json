@@ -50,7 +50,7 @@
   "tui.form.controls": "Enter Submit · Esc Discard",
   "tui.form.cover_controls": "\n\n720×540 · 4:3 · Images with other ratios are center-cropped\nEnter Process and review · Esc Back",
   "tui.form.cover_path": "Cover image path (PNG / JPG / GIF)",
-  "tui.form.delay": "Stream delay (seconds)",
+  "tui.form.delay": "Stream delay: %d–%d seconds. Leave blank or enter 0 to turn it off.",
   "tui.form.obs_password": "OBS WebSocket password (leave blank for no password)",
   "tui.form.protocol": "Select streaming protocol",
   "tui.form.proxy": "Proxy: blank=system environment, direct=no proxy, or http(s):// / socks5://",

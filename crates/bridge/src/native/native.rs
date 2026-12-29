@@ -334,6 +334,8 @@ pub struct Room {
     pub stream_available: bool,
     #[prost(string, repeated, tag="12")]
     pub recent_titles: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(string, tag="13")]
+    pub delay_hint: ::prost::alloc::string::String,
 }
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
 pub struct Framing {

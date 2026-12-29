@@ -2,6 +2,7 @@ package tui
 
 import (
 	"arcana-world/internal/app"
+	"arcana-world/internal/bili"
 	"arcana-world/internal/domain"
 	"arcana-world/internal/i18n"
 	tea "charm.land/bubbletea/v2"
@@ -116,15 +117,15 @@ func (m *Model) handleAreasResult(value app.AreaCatalog, err error, label i18n.K
 	return m.selection.Init()
 }
 
-func delayOperation() operation[int] {
-	return operation[int]{label: i18n.TUIOperationReadDelay, discardOnCancel: true, handle: (*Model).handleDelayResult}
+func delayOperation() operation[bili.StreamDelay] {
+	return operation[bili.StreamDelay]{label: i18n.TUIOperationReadDelay, discardOnCancel: true, handle: (*Model).handleDelayResult}
 }
 
-func (m *Model) handleDelayResult(value int, err error, label i18n.Key) tea.Cmd {
+func (m *Model) handleDelayResult(delay bili.StreamDelay, err error, label i18n.Key) tea.Cmd {
 	if cmd, failed := m.resultError(label, err); failed {
 		return cmd
 	}
-	return m.form("delay", i18n.T(i18n.TUIFormDelay), fmt.Sprint(value), false)
+	return m.form("delay", fmt.Sprintf(i18n.T(i18n.TUIFormDelay), delay.Min, delay.Max), fmt.Sprint(delay.Seconds), false)
 }
 
 func areaOperation() operation[*domain.Area] {

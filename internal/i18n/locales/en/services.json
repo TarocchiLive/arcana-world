@@ -72,7 +72,7 @@
   "bili.srt_fallback": "Bilibili did not provide SRT; fell back to RTMP",
   "bili.srt_url_missing": "The room is live, but Bilibili did not provide an SRT URL; choose RTMP or stop the live room manually",
   "bili.start_live_room": "Start live room",
-  "bili.stream_delay_out_of_range": "Stream delay is outside the range allowed by Bilibili",
+  "bili.stream_delay_out_of_range": "Enter %d–%d seconds, or 0 to turn off the delay",
   "bili.stream_delay_response_invalid": "Invalid stream delay response",
   "bili.stream_protocol_invalid": "Invalid streaming protocol",
   "bili.stream_url_missing": "The room is live, but the stream URL is missing; refresh the status or stop the live room manually",

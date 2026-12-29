@@ -1502,6 +1502,7 @@ type Room struct {
 	HasCover        bool                   `protobuf:"varint,10,opt,name=has_cover,json=hasCover,proto3" json:"has_cover,omitempty"`
 	StreamAvailable bool                   `protobuf:"varint,11,opt,name=stream_available,json=streamAvailable,proto3" json:"stream_available,omitempty"`
 	RecentTitles    []string               `protobuf:"bytes,12,rep,name=recent_titles,json=recentTitles,proto3" json:"recent_titles,omitempty"`
+	DelayHint       string                 `protobuf:"bytes,13,opt,name=delay_hint,json=delayHint,proto3" json:"delay_hint,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -1618,6 +1619,13 @@ func (x *Room) GetRecentTitles() []string {
 		return x.RecentTitles
 	}
 	return nil
+}
+
+func (x *Room) GetDelayHint() string {
+	if x != nil {
+		return x.DelayHint
+	}
+	return ""
 }
 
 type Framing struct {
@@ -2936,7 +2944,7 @@ const file_desktop_proto_rawDesc = "" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x16\n" +
 	"\x06parent\x18\x03 \x01(\tR\x06parent\x12\x16\n" +
-	"\x06recent\x18\x04 \x01(\bR\x06recent\"\xf0\x02\n" +
+	"\x06recent\x18\x04 \x01(\bR\x06recent\"\x8f\x03\n" +
 	"\x04Room\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x14\n" +
 	"\x05title\x18\x02 \x01(\tR\x05title\x12\"\n" +
@@ -2951,7 +2959,9 @@ const file_desktop_proto_rawDesc = "" +
 	"\thas_cover\x18\n" +
 	" \x01(\bR\bhasCover\x12)\n" +
 	"\x10stream_available\x18\v \x01(\bR\x0fstreamAvailable\x12#\n" +
-	"\rrecent_titles\x18\f \x03(\tR\frecentTitlesB\b\n" +
+	"\rrecent_titles\x18\f \x03(\tR\frecentTitles\x12\x1d\n" +
+	"\n" +
+	"delay_hint\x18\r \x01(\tR\tdelayHintB\b\n" +
 	"\x06_delay\"\x81\x01\n" +
 	"\aFraming\x12\x12\n" +
 	"\x04zoom\x18\x01 \x01(\x05R\x04zoom\x12\f\n" +

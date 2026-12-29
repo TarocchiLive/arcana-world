@@ -30,7 +30,7 @@ enum Content {
     Account(String),
     Verification(String),
     Cover(Box<Crop>),
-    Delay(Entity<InputState>),
+    Delay(Entity<InputState>, SharedString),
     CurrentCover,
     Stream { stream: Stream, revealed: bool },
     Areas(Entity<AreaPicker>),
@@ -182,8 +182,14 @@ impl Panel {
             Content::Account(_) => Action::ConfirmLogin,
             Content::Cover(crop) if crop.review => Action::UploadCover,
             Content::Cover(_) if self.operation_id == 0 => return self.pick_cover(cx),
-            Content::Delay(input) => {
-                let Ok(delay) = input.read(cx).value().parse::<i32>() else {
+            Content::Delay(input, _) => {
+                let value = input.read(cx).value();
+                let seconds = if value.is_empty() {
+                    "0"
+                } else {
+                    value.as_str()
+                };
+                let Ok(delay) = seconds.parse::<i32>() else {
                     self.error = crate::tr(
                         "直播延时须为非负整数，单位为秒",
                         "Enter the delay in whole seconds, zero or more.",
@@ -285,9 +291,10 @@ impl Render for Panel {
                 }
                 self.cover_body(crop, window, cx)
             }
-            Content::Delay(input) => {
+            Content::Delay(input, hint) => {
                 submit = Some(crate::tr("应用", "Apply"));
-                column().child(field(crate::tr("直播延时（秒）", "Stream delay (seconds)"), Input::new(input).aria_label(crate::tr("直播延时（秒）", "Stream delay (seconds)")).disabled(self.busy)))
+                column().child(muted(hint.clone()))
+                    .child(Input::new(input).aria_label(hint.clone()).disabled(self.busy))
             }
             Content::Stream { stream, revealed } => column()
                 .child(muted(tr_format!("协议 · {}", "Protocol · {}", stream.protocol)))
@@ -384,6 +391,15 @@ impl Shell {
 
     pub(super) fn open_delay(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(room) = &self.room else { return };
+        let hint = if room.delay_hint.is_empty() {
+            crate::tr(
+                "留空或输入 0 关闭延时",
+                "Leave blank or enter 0 to turn off the delay.",
+            )
+            .into()
+        } else {
+            room.delay_hint.clone().into()
+        };
         let value = room
             .delay
             .map(|delay| delay.to_string())
@@ -391,15 +407,12 @@ impl Shell {
         let input = cx.new(|cx| {
             InputState::new(window, cx)
                 .default_value(value)
-                .placeholder(crate::tr(
-                    "当前延时未知，请输入秒数",
-                    "Current delay unknown. Enter seconds.",
-                ))
+                .placeholder(crate::tr("输入延时秒数", "Enter seconds"))
                 .validate(|value, _| value.bytes().all(|c| c.is_ascii_digit()))
         });
         self.show_panel(
             crate::tr("直播延时（秒）", "Stream delay (seconds)"),
-            Content::Delay(input),
+            Content::Delay(input, hint),
             0,
             None,
             window,

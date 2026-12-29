@@ -7,6 +7,7 @@ import (
 
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -336,15 +337,21 @@ func (c *Client) SendDanmaku(ctx context.Context, roomID int64, text string) err
 	}
 	return nil
 }
-func (c *Client) timeShift(ctx context.Context) (int, int, int, error) {
+
+// StreamDelay 的范围只适用于开启延时，0 始终表示关闭。
+type StreamDelay struct {
+	Seconds, Min, Max int
+}
+
+func (c *Client) TimeShift(ctx context.Context) (StreamDelay, error) {
 	if c.roomID == 0 {
 		if _, err := c.Room(ctx); err != nil {
-			return 0, 0, 0, err
+			return StreamDelay{}, err
 		}
 	}
 	p, err := c.csrf(values("room_id", decimal(c.roomID)))
 	if err != nil {
-		return 0, 0, 0, err
+		return StreamDelay{}, err
 	}
 	var d struct {
 		Shift *int `json:"time_shift"`
@@ -352,25 +359,24 @@ func (c *Client) timeShift(ctx context.Context) (int, int, int, error) {
 		Max   *int `json:"max_time_shift"`
 	}
 	if err = c.call(ctx, http.MethodGet, c.LiveBase, "/xlive/app-blink/v1/upStreamConfig/GetAnchorSelfStreamTimeShift", signed(p), nil, false, false, &d); err != nil {
-		return 0, 0, 0, err
+		return StreamDelay{}, err
 	}
-	if d.Shift == nil || d.Min == nil || d.Max == nil || *d.Min > *d.Max {
+	if d.Shift == nil || d.Min == nil || d.Max == nil || *d.Shift < 0 || *d.Min < 0 || *d.Min > *d.Max {
 		logger.Error("time shift response invalid", "room", c.roomID)
-		return 0, 0, 0, errors.New(i18n.T(i18n.BiliStreamDelayResponseInvalid))
+		return StreamDelay{}, errors.New(i18n.T(i18n.BiliStreamDelayResponseInvalid))
 	}
-	return *d.Shift, *d.Min, *d.Max, nil
+	logger.Debug("stream delay read", "seconds", *d.Shift, "min", *d.Min, "max", *d.Max)
+	return StreamDelay{Seconds: *d.Shift, Min: *d.Min, Max: *d.Max}, nil
 }
-func (c *Client) TimeShift(ctx context.Context) (int, error) {
-	shift, _, _, err := c.timeShift(ctx)
-	return shift, err
-}
+
 func (c *Client) SetTimeShift(ctx context.Context, shift int) error {
-	_, min, max, err := c.timeShift(ctx)
+	delay, err := c.TimeShift(ctx)
 	if err != nil {
 		return err
 	}
-	if shift < min || shift > max {
-		return errors.New(i18n.T(i18n.BiliStreamDelayOutOfRange))
+	logger.Debug("stream delay requested", "seconds", shift)
+	if shift != 0 && (shift < delay.Min || shift > delay.Max) {
+		return fmt.Errorf(i18n.T(i18n.BiliStreamDelayOutOfRange), delay.Min, delay.Max)
 	}
 	p, err := c.csrf(values("room_id", decimal(c.roomID), "time_shift", decimal(int64(shift))))
 	if err != nil {

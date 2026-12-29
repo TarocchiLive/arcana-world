@@ -299,7 +299,7 @@ func (m *Model) perform(action string) tea.Cmd {
 		if !m.requireRoom() {
 			return nil
 		}
-		return work(m, delayOperation(), func(ctx context.Context) (int, error) { return m.client.TimeShift(ctx) })
+		return work(m, delayOperation(), m.client.TimeShift)
 	case "delete-pick":
 		m.choices = nil
 		for _, a := range m.store.Accounts() {
@@ -538,6 +538,7 @@ func (m *Model) submitForm() tea.Cmd {
 	if kind == "obs-password" {
 		value = m.input.Value()
 	}
+	var delay int
 	switch kind {
 	case "chat-limit":
 		n, err := strconv.Atoi(value)
@@ -557,10 +558,13 @@ func (m *Model) submitForm() tea.Cmd {
 			return nil
 		}
 	case "delay":
-		n, err := strconv.Atoi(value)
-		if err != nil || n < 0 {
-			m.warnStatus(i18n.T(i18n.TUIValidationDelay))
-			return nil
+		if value != "" {
+			var err error
+			delay, err = strconv.Atoi(value)
+			if err != nil || delay < 0 {
+				m.warnStatus(i18n.T(i18n.TUIValidationDelay))
+				return nil
+			}
 		}
 	case "obs-url":
 		if !app.ValidOBSURL(value) {
@@ -600,8 +604,7 @@ func (m *Model) submitForm() tea.Cmd {
 	case "cover-path":
 		return m.prepareCover(value)
 	case "delay":
-		n, _ := strconv.Atoi(value)
-		return work(m, delaySetOperation, func(ctx context.Context) (struct{}, error) { return struct{}{}, m.client.SetTimeShift(ctx, n) })
+		return work(m, delaySetOperation, func(ctx context.Context) (struct{}, error) { return struct{}{}, m.client.SetTimeShift(ctx, delay) })
 	case "websocket-token":
 		return m.saveWebSocketToken(value)
 	case "obs-password":
