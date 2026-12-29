@@ -120,7 +120,7 @@ Wayland 会话缺少精美浮层所需的协议或 GNOME 扩展时，不会自�
 
 | 浮层 | 程序 |
 | --- | --- |
-| 原生浮层 | `arcana-world-overlay-native` |
+| 原生浮层 | `arcana-world-overlay` |
 | 精美浮层（Linux、Windows） | `arcana-world-overlay-gpui` |
 | 精美浮层（macOS） | `Arcana World Elegant Overlay.app/Contents/MacOS/arcana-world-overlay-gpui` |
 
@@ -128,9 +128,9 @@ Windows 程序名加 `.exe`。以下以原生浮层为例：
 
 ```sh
 # 在左下角显示一段欢迎语
-./libexec/arcana-world-overlay-native -text '欢迎来到直播间' -anchor bottom-left -x 24 -y 24
+./libexec/arcana-world-overlay -text '欢迎来到直播间' -anchor bottom-left -x 24 -y 24
 # 显示时钟
-./libexec/arcana-world-overlay-native -text '当前时间' -clock
+./libexec/arcana-world-overlay -text '当前时间' -clock
 ```
 
 按 `Ctrl+C` 关闭，使用 `-help` 查看全部参数。

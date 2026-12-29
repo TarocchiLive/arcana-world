@@ -33,7 +33,7 @@ git ls-remote origin "refs/tags/$TAG" "refs/tags/$TAG^{}"
 
 每个平台与架构组合都提供完整包 `arcana-world-<goos>-<goarch>` 和最小包 `arcana-world-minimal-<goos>-<goarch>`，macOS 的 `goos` 是 `darwin`。另有 `checksums.txt`；以后工作流改变时，以实际矩阵为准。
 
-最小包只含纯 Go 主程序和 `LICENSE`。各架构的完整包还应包含 `libexec/arcana-world-overlay-native`、`libexec/arcana-world-tts` 和精美浮层。Linux、Windows 的精美浮层位于 `libexec/arcana-world-overlay-gpui`，Windows 可执行文件带 `.exe`；macOS 位于 `libexec/Arcana World Elegant Overlay.app/Contents/MacOS/arcana-world-overlay-gpui`。Linux 完整包另附 `extensions/gnome`，Windows 和 macOS 完整包的根目录另附双语 `看我.txt`。当前工作流还会提交 GitHub 构建来源证明，不要将其误算成必须存在的额外下载附件。
+最小包只含纯 Go 主程序和 `LICENSE`。各架构的完整包还应包含 `libexec/arcana-world-gui`、`libexec/arcana-world-overlay`、`libexec/arcana-world-tts` 和精美浮层。Linux、Windows 的精美浮层位于 `libexec/arcana-world-overlay-gpui`，Windows 可执行文件带 `.exe`；macOS 位于 `libexec/Arcana World Elegant Overlay.app/Contents/MacOS/arcana-world-overlay-gpui`。Linux 完整包另附 `extensions/gnome`，Windows 和 macOS 完整包的根目录另附双语 `看我.txt`。当前工作流还会提交 GitHub 构建来源证明，不要将其误算成必须存在的额外下载附件。
 
 ## 检查 Release 状态与正文
 

@@ -1,6 +1,6 @@
 # 架构概览
 
-Arcana World 的账号、直播间、OBS、弹幕和配置由 Go 管理。一次启动只运行一个界面：终端界面是 Go 的 Bubble Tea 模型；原生窗口是静态链接到主程序的 Rust/GPUI Kit 界面。浮层和语音是按需启动的子进程，不是打开原生窗口的前提。
+Arcana World 的账号、直播间、OBS、弹幕和配置由 Go 管理。一次启动只运行一个界面：终端界面是 Go 的 Bubble Tea 模型；原生窗口是独立的 Rust/GPUI Kit 进程。浮层和语音是按需启动的子进程，不是打开原生窗口的前提。
 
 [使用说明](../README.md) · [从源码构建](building.md) · [协作约定](../AGENTS.md)
 
@@ -11,7 +11,8 @@ Arcana World 的账号、直播间、OBS、弹幕和配置由 Go 管理。一次
 | `cmd/arcana-world` | 解析参数、选择语言和界面、接收退出信号；也提供独立的 `--doctor` 和 `--check-update` |
 | `internal/tui` | 终端输入、视图和异步命令结果；`internal/termimage` 负责内联图片 |
 | `crates/gui` | 原生窗口、导航、表单草稿、弹窗和消息列表 |
-| `crates/bridge`、`crates/ffi`、`internal/native` | 进程内通信与原生窗口的 Go 适配层，负责请求、回执、取消和后台通知 |
+| `internal/desktop`、`internal/tray`、`crates/tray` | 常驻桌面会话、窗口交接与系统托盘 |
+| `internal/process`、`internal/ipc`、`crates/bridge` | 辅助进程管理、管道分帧与协议绑定 |
 | `internal/app` | 两个界面共用的账号和直播会话、房间编辑、设置保存、广播过滤与输出服务 |
 | `internal/bili`、`internal/obs`、`internal/rtmpsrt` | 平台 API 与弹幕连接、OBS WebSocket v5、可选的本地推流转发 |
 | `internal/domain`、`internal/config`、`internal/store`、`internal/journal` | 领域数据、偏好结构、持久化与凭据、诊断日志与目录锁 |
@@ -39,12 +40,12 @@ Arcana World 的账号、直播间、OBS、弹幕和配置由 Go 管理。一次
 
 ## 原生窗口与 Go 的边界
 
-`nativegui` 构建在初始化时锁定初始线程，窗口事件循环在该线程运行，不创建终端模型。窗口和 Go 之间通过 C ABI 传递 [Protobuf 消息](../internal/native/wire/native.proto)，不需要本地 HTTP 服务。对外的 WebSocket 弹幕广播是另一项独立功能。
+`nativegui` 构建在宿主初始线程运行托盘事件循环，通过 C ABI 操作托盘句柄。窗口在独立进程的初始线程运行，通过匿名管道与 Go 交换 [Protobuf 消息](../protocol/desktop.proto)。对外的 WebSocket 弹幕广播是另一项独立功能。
 
 - **命令**：窗口非阻塞提交请求；命令和回执各用有界队列，单帧上限 8 MiB。Go 串行执行普通命令，接收循环仍可按操作号取消在途任务。界面按请求号匹配回执，以 Go 返回的状态更新已提交值，不用过期草稿覆盖新结果。
 - **通知**：请求号 `0` 留给弹幕、OBS 状态、封面缩略图、模型进度和更新提示等主动通知。涉及身份或房间的消息需核对代次和目标；切换时先发布新身份与房间，再开始相应的后台推送。账号代次与监听器代次不同，代理、凭据或监听开关变化也可能使旧连接失效。
 - **资源**：只在弹幕页打开时读取展示记录、分批推送并查询在线人数。离开时释放消息与暂停快照，顶栏仍接收连接状态。再次进入按当前房间和屏蔽规则重读，忽略上次访问的在途消息。后台监听、入库和输出不受切页影响。观众头像按已知身份读取；已保存的凭据不回填到表单。
-- **关闭**：关闭双向队列，唤醒阻塞的收发方；取消工作上下文，等待仍可能访问会话的任务退出，再释放跨语言句柄。修改协议时使用 `make proto` 同步生成两端代码，普通构建不需要重新生成。
+- **轻量模式**：确认托盘可用后，窗口交接快照并退出。宿主保留直播、OBS、弹幕和输出服务，从托盘恢复时重新启动窗口。窗口异常退出不会触发自动停播。
 
 ## 弹幕：实时广播与历史读取
 
@@ -80,13 +81,13 @@ flowchart LR
 
 主程序按需从自身解析符号链接后的目录查找 `libexec/`，不是从当前工作目录查找。浮层和语音各自管理进程，缺少其中之一不妨碍使用另一个。目录布局及平台依赖见[构建指南](building.md)。
 
-### 浮层：Unix 套接字 v7
+### 浮层：匿名管道与 Protobuf
 
 升级时请同时替换主程序和浮层辅助程序，使用同一版本。原生浮层用 AppKit、Wayland layer-shell 或 Win32；精美浮层是独立的 Rust/GPUI 程序，与主窗口使用同一工具链，也支持 Linux X11 会话，不从 Wayland 回退到 XWayland。[GNOME Wayland 扩展](gnome-overlay.md)仅协助精美浮层定位和置顶，不负责绘制。
 
-1. `overlay.Start` 按后端选择程序，`--overlay-executable` 可指定路径。主程序在私有临时目录创建套接字，用 `-socket` 传递路径、用 `ARCANA_OVERLAY_TOKEN` 传递随机令牌。
-2. 每帧为 4 字节大端长度和 UTF-8 JSON。辅助程序发送 `hello`，主程序核对令牌、版本、后端和能力（`config-v7`、`displays-v1`）后发送完整 `config`，收到 `ready` 才认为启动成功。精美浮层的后端 ID 为 `gpui`，专用配置字段为 `elegant`。`unlock_id` 标记一次解锁，拖动结束后 `drop` 回传请求号和锚点偏移。默认启动预算 10 秒，不自动切换后端。
-3. 运行中主程序合并更新，只发送变动后的完整快照，默认不超过每秒 60 次。精美浮层可读取弹幕关联的头像、粉丝牌和 B 站表情信息；表情图片不可用时保留正文，刷屏时可能跳过中间弹幕。辅助程序可返回 `error` 或 `stopped`。切换后端需要更换进程，关闭时断开套接字、等待退出，必要时强制终止并清理临时目录。
+1. `overlay.Start` 按后端选择程序，`--overlay-executable` 可指定路径。托管模式通过标准输入输出交换[浮层消息](../protocol/overlay.proto)，诊断写入标准错误。
+2. 每帧为 4 字节大端长度和 Protobuf 负载。主程序核对 `hello` 中的版本、后端和能力后发送完整 `config`，收到 `ready` 才认为启动成功。精美浮层用 `unlock_id` 标记一次解锁，拖动结束后 `drop` 回传请求号和锚点偏移。默认启动预算 10 秒，不自动切换后端。
+3. 运行中主程序合并更新，只发送变动后的完整快照，默认不超过每秒 60 次。精美浮层可读取弹幕关联的头像、粉丝牌和 B 站表情信息；表情图片不可用时保留正文，刷屏时可能跳过中间弹幕。辅助程序可返回 `error` 或 `stopped`。切换后端需要更换进程，关闭时结束输入、等待退出，必要时强制终止。
 4. 枚举显示器是一次独立调用：`-list-displays -display-config-stdin` 从 stdin 接收选择配置，向 stdout 输出 JSON。单独显示文本、时钟等用法见[浮层说明](../cmd/arcana-world-overlay/README.md)。
 
 ### 语音：标准输入输出
@@ -99,7 +100,7 @@ flowchart LR
 | `play-worker` | `audio-play-v1` | 音频（最多 16 MiB、120 秒）→ 播放完成后返回 `played` |
 | `play` | 无 | 从 stdin 读取一段未分帧音频并播放，然后退出 |
 
-常驻模式使用 4 字节小端长度加负载，一次处理一个请求。文本不放在命令行。交互失败、取消或超时会终止并回收相应进程；下次请求按需重建。空闲关闭先发送 EOF，等待两秒后仍未退出则强制结束。模型安装、设备选择与声音故障见[语音说明](../cmd/arcana-world-tts/README.md)。
+常驻模式使用 4 字节小端长度加负载，一次处理一个请求。托管模式先发送 [Hello](../protocol/common.proto) 声明版本和能力，再发送就绪帧。文本不放在命令行。交互失败、取消或超时会终止并回收相应进程；下次请求按需重建。空闲关闭先发送 EOF，等待两秒后仍未退出则强制结束。模型安装、设备选择与声音故障见[语音说明](../cmd/arcana-world-tts/README.md)。
 
 ## 配置、凭据与诊断
 

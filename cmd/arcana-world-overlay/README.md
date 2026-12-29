@@ -74,7 +74,7 @@ macOS 上浮层跨桌面空间显示，不需要辅助功能或屏幕录制权�
 
 | 浮层 | 程序 |
 | --- | --- |
-| 原生浮层 | `libexec/arcana-world-overlay-native` |
+| 原生浮层 | `libexec/arcana-world-overlay` |
 | 精美浮层（Linux、Windows） | `libexec/arcana-world-overlay-gpui` |
 | 精美浮层（macOS） | `libexec/Arcana World Elegant Overlay.app/Contents/MacOS/arcana-world-overlay-gpui` |
 
@@ -83,7 +83,7 @@ macOS 上浮层跨桌面空间显示，不需要辅助功能或屏幕录制权�
 ### 位置和外观
 
 ```sh
-./libexec/arcana-world-overlay-native -text '欢迎来到直播间' -anchor bottom-left -x 24 -y 24 -width 480 -height 200 -padding 20 -font-size 28 -background-alpha 0.25
+./libexec/arcana-world-overlay -text '欢迎来到直播间' -anchor bottom-left -x 24 -y 24 -width 480 -height 200 -padding 20 -font-size 28 -background-alpha 0.25
 ```
 
 | 参数 | 用途 |
@@ -113,11 +113,11 @@ macOS 上浮层跨桌面空间显示，不需要辅助功能或屏幕录制权�
 
 ```sh
 # 每秒更新时钟
-./libexec/arcana-world-overlay-native -text '当前时间' -clock
+./libexec/arcana-world-overlay -text '当前时间' -clock
 # 每读到一行就替换全部文字，输入结束后保留最后一行
-printf '%s\n' '新的提示' | ./libexec/arcana-world-overlay-native -stdin
+printf '%s\n' '新的提示' | ./libexec/arcana-world-overlay -stdin
 # 循环显示示例弹幕
-./libexec/arcana-world-overlay-native -demo
+./libexec/arcana-world-overlay -demo
 ```
 
 `-clock`、`-stdin`、`-demo` 只能选一个。`-stdin` 每行最多 1 MiB。

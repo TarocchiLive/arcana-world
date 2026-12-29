@@ -74,7 +74,7 @@ Overlay helpers are in the release package's `libexec` directory, or `bin/libexe
 
 | Overlay | Helper |
 | --- | --- |
-| Native overlay | `libexec/arcana-world-overlay-native` |
+| Native overlay | `libexec/arcana-world-overlay` |
 | Elegant overlay (Linux, Windows) | `libexec/arcana-world-overlay-gpui` |
 | Elegant overlay (macOS) | `libexec/Arcana World Elegant Overlay.app/Contents/MacOS/arcana-world-overlay-gpui` |
 
@@ -83,7 +83,7 @@ Press `Ctrl+C` in the terminal to close, or add `-duration 30s` to close after 3
 ### Position and appearance
 
 ```sh
-./libexec/arcana-world-overlay-native -text 'Welcome to the stream' -anchor bottom-left -x 24 -y 24 -width 480 -height 200 -padding 20 -font-size 28 -background-alpha 0.25
+./libexec/arcana-world-overlay -text 'Welcome to the stream' -anchor bottom-left -x 24 -y 24 -width 480 -height 200 -padding 20 -font-size 28 -background-alpha 0.25
 ```
 
 | Option | Purpose |
@@ -113,11 +113,11 @@ Text wraps, and newlines separate messages. The native overlay aligns text at th
 
 ```sh
 # Clock updated every second
-./libexec/arcana-world-overlay-native -text 'Current time' -clock
+./libexec/arcana-world-overlay -text 'Current time' -clock
 # Each line read replaces all text; the last line stays after input ends
-printf '%s\n' 'New notice' | ./libexec/arcana-world-overlay-native -stdin
+printf '%s\n' 'New notice' | ./libexec/arcana-world-overlay -stdin
 # Loop sample chat messages
-./libexec/arcana-world-overlay-native -demo
+./libexec/arcana-world-overlay -demo
 ```
 
 Use only one of `-clock`, `-stdin`, and `-demo`. Each `-stdin` line can be up to 1 MiB.

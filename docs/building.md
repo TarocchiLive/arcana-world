@@ -9,15 +9,17 @@
 | 命令 | 产物 | 说明 |
 | --- | --- | --- |
 | `make build`（默认） | `bin/arcana-world`（Windows 为 `bin/arcana-world.exe`） | 最小版本：纯 Go 终端主程序，`CGO_ENABLED=0`，不依赖辅助程序 |
-| `make gui` | `bin/arcana-world`（Windows 加 `.exe`） | 只构建同时支持 `--tui` 和 `--gui` 的主程序 |
-| `make overlay` | `bin/libexec/arcana-world-overlay-native` | 原生浮层 helper |
+| `make gui` | `bin/arcana-world` 和 `bin/libexec/arcana-world-gui`（Windows 加 `.exe`） | 支持 `--tui` 和 `--gui` 的主程序及独立窗口 |
+| `make gui-window` | `bin/libexec/arcana-world-gui` | 只构建窗口；macOS 入口指向同目录下的 `Arcana World.app` |
+| `make tray` | Cargo 发行目录中的 `libarcana_tray.a` | 只构建托盘静态库 |
+| `make overlay` | `bin/libexec/arcana-world-overlay` | 原生浮层 helper |
 | `make overlay-gpui` | Linux、Windows：`bin/libexec/arcana-world-overlay-gpui`；macOS：`bin/libexec/Arcana World Elegant Overlay.app/Contents/MacOS/arcana-world-overlay-gpui` | 精美浮层 helper |
 | `make tts` | `bin/libexec/arcana-world-tts` 及语音运行库 | 语音 helper |
 | `make desktop` | 带原生 GUI 的主程序、两种浮层、语音 helper | 完整版本，包括 Windows ARM64 |
 | `make desktop-native` | 带原生 GUI 的主程序、原生浮层、语音 helper | 不含精美浮层；会移除该输出目录中由构建脚本部署的精美浮层 |
 | `make run` | 临时终端程序 | 执行 `go run ./cmd/arcana-world`，不使用 `bin/` 下的主程序或辅助程序 |
 | `make check` | 无 | Go 竞态测试和 `go vet`，另检查 `ttssmoke` 标签下的语音代码；竞态检测需要 cgo |
-| `make check-gui` | 无发行包 | 按 GUI 构建方式链接 Rust 库，测试带 `nativegui` 标签的 `internal/native`，不打开窗口 |
+| `make check-gui` | 无发行包 | 链接托盘库，测试带 `nativegui` 标签的 `internal/desktop`，不打开窗口 |
 | `make check-rust` | 无发行包 | 检查工作区的 Rust 格式，运行 Clippy（所有目标，警告视为错误） |
 | `make proto` | Go 和 Rust 协议源文件 | 仅修改原生协议时需要；需 `protoc`、`protoc-gen-go` 和 `protoc-gen-prost` |
 | `make clean` | 无 | 见[清理](#清理) |
@@ -37,9 +39,9 @@ make desktop BUILD_JOBS=8
 make build GOOS=windows GOARCH=amd64 OUT_DIR=bin/minimal
 ```
 
-`gui`、`check-gui`、`overlay-gpui`、`desktop`、`desktop-native` 和 `tts` 需要在与目标一致的系统和架构上构建。`overlay` 在 Linux 上同样要求本机架构，并会收集运行库。
+`gui`、`gui-window`、`tray`、`check-gui`、`overlay-gpui`、`desktop`、`desktop-native` 和 `tts` 需要在与目标一致的系统和架构上构建。`overlay` 在 Linux 上同样要求本机架构，并会收集运行库。
 
-上述主程序目标默认写入同一个文件。`make build` 和 `make gui` 只替换主程序，不清理先前生成的 `libexec/`。要同时保留不同版本，或确认最小版本能独立使用，请分别指定 `OUT_DIR`。
+上述主程序目标默认写入同一个文件。`make build` 和 `make gui` 不清理先前生成的 `libexec/`。要同时保留不同版本，或确认最小版本能独立使用，请分别指定 `OUT_DIR`。
 
 完整参数和各平台工具链要求见 `bash scripts/build.sh --help`。该脚本还支持 `rtmpsrt`，见 [RTMPSRT 运行库](#rtmpsrt-运行库)。
 
@@ -56,7 +58,7 @@ go build -o bin/arcana-world.exe ./cmd/arcana-world
 
 ### 原生图形界面
 
-原生 GUI 和精美浮层使用同一套 Rust/GPUI 工具链。安装 C/C++ 工具链和 rustup，使用 `rust-toolchain.toml` 指定的 Rust。构建支持原生 GUI 的主程序时，脚本先构建 `arcana-ffi` 静态库，再用 cgo 将其链接进主程序。
+原生 GUI 和精美浮层使用同一套 Rust/GPUI 工具链。安装 Python 3、C/C++ 工具链和 rustup，使用 `rust-toolchain.toml` 指定的 Rust。Cargo 分别构建窗口和精美浮层程序，Go 主程序只链接 `arcana-tray` 托盘库。
 
 - macOS：安装 Xcode 和 Metal 工具链。
 - Windows：安装 Python 3、llvm-mingw（含 `llvm-ar`）、Windows SDK（含 `fxc.exe`）。`rustc --print host-tuple` 必须是 `x86_64-pc-windows-gnullvm` 或 `aarch64-pc-windows-gnullvm`，仅给 MSVC 工具链添加交叉编译目标不够。按 `scripts/ci-desktop.sh` 的方式安装对应宿主工具链并设置 `RUSTUP_TOOLCHAIN`。可用 `GUI_CC`、`GUI_CXX` 分别指定 llvm-mingw 的 `clang` 和 `clang++`。
@@ -67,7 +69,9 @@ make gui
 ./bin/arcana-world --gui
 ```
 
-`--gui` 打开原生窗口，`--tui` 进入终端界面。两个界面共用数据目录，切换前请先退出当前界面。普通构建使用仓库中的协议代码，无需额外安装 Protobuf 工具。修改 `internal/native/wire/native.proto` 后，在根目录运行 `make proto` 同步 Go 和 Rust 代码，再分别执行 `make check-gui` 和 `make check-rust`。
+`--gui` 打开原生窗口，`--tui` 进入终端界面。两个界面共用数据目录，切换前请先退出当前界面。普通构建使用仓库中的协议代码，无需额外安装 Protobuf 工具。修改 `protocol/` 下的 `.proto` 文件后，在根目录运行 `make proto` 同步 Go 和 Rust 代码，再分别执行 `make check-gui` 和 `make check-rust`。
+
+Linux 图形版本在输出目录的 `share/` 下提供桌面入口和图标。Wayland 桌面按已安装的入口匹配窗口图标。将 `arcana-world` 放在桌面会话的 `PATH` 中，再从输出目录运行 `mkdir -p ~/.local/share && cp -R share/applications share/icons ~/.local/share/`。桌面入口直接启动 `--gui`。
 
 ### 浮层
 
@@ -88,7 +92,7 @@ sudo apt-get install build-essential libwayland-dev libpango1.0-dev libcairo2-de
 Windows 可直接用 Go 构建：
 
 ```powershell
-go build -o bin/libexec/arcana-world-overlay-native.exe ./cmd/arcana-world-overlay
+go build -o bin/libexec/arcana-world-overlay.exe ./cmd/arcana-world-overlay
 ```
 
 #### 精美浮层
@@ -193,14 +197,14 @@ nix build
 | `default`、`arcana-world-desktop` | 完整版本：带原生 GUI 的主程序、原生浮层、精美浮层和语音 helper |
 | `arcana-world-desktop-native` | 带原生 GUI 的主程序、原生浮层和语音 helper，不含精美浮层 |
 | `arcana-world` | 最小版本：只含纯 Go 终端主程序 |
-| `arcana-world-gui` | 支持 `--tui` 和 `--gui` 的主程序，不含 helper |
+| `arcana-world-gui` | 支持 `--tui` 和 `--gui` 的主程序及独立窗口，不含浮层和语音 |
 | `arcana-world-overlay-native` | 原生浮层 helper |
 | `arcana-world-overlay-gpui` | 精美浮层 helper |
 | `arcana-world-tts` | 语音 helper |
 
 使用 `nix build .#<包名>` 构建指定的包。完整版本的 helper 位于 `result/bin/libexec`。
 
-`nix run` 和 `nix run .#arcana-world-desktop` 运行完整版本。用 `nix run . -- --gui` 打开原生窗口，或用 `nix run . -- --tui` 进入终端界面。`nix run .#arcana-world-gui` 则直接启动不含辅助程序的原生窗口。
+`nix run` 和 `nix run .#arcana-world-desktop` 运行完整版本。用 `nix run . -- --gui` 打开原生窗口，或用 `nix run . -- --tui` 进入终端界面。`nix run .#arcana-world-gui` 则直接启动原生窗口。
 
 本地语音模型安装在实际可执行文件旁的 `models/tts/`，不能写入只读的 Nix store。需要本地合成时，在 `nix develop` 中将程序构建到可写目录，或使用完整便携包。
 
@@ -237,6 +241,7 @@ make clean
 
 - `$(OUT_DIR)/arcana-world`、`arcana-world.exe`；
 - `$(OUT_DIR)/libexec`，即全部 helper 和随包部署的运行库；
+- `$(OUT_DIR)/share/` 中生成的 Linux 桌面入口和应用图标；
 - `$(OUT_DIR)/.tts-native-*`，包括已下载的源码包。
 
 `make clean` 不清理 Rust 的 `target/`、`$(OUT_DIR)/models/tts/`、RTMPSRT 运行库及许可。Rust 缓存可用 `cargo clean` 清理；要卸载脚本部署的 RTMPSRT 文件，用 `python3 scripts/deploy-srt.py --remove bin`（自定义输出目录时替换 `bin`）。
@@ -249,7 +254,7 @@ make clean
 
 Windows 为 `bin/arcana-world.exe`。主程序解析符号链接后，从实际安装目录的 `libexec/` 查找辅助程序（Windows 加 `.exe`），路径见上方构建目标表。运行库和 `.arcana-*-files.json` 清单由部署脚本维护，搬迁时整体移动。重复构建会清理不再使用的依赖，遇到无清单的旧文件应换用新的 `OUT_DIR`。
 
-macOS 的精美浮层位于独立的 `.app` 内。使用下载的完整发行包时，按包内「看我.txt」处理下载隔离标记；只允许主程序运行，语音和浮层仍可能被系统拦截。
+macOS 的主窗口和精美浮层分别位于独立的 `.app` 内。使用下载的完整发行包时，按包内「看我.txt」处理下载隔离标记；只允许主程序运行，语音和浮层仍可能被系统拦截。
 
 Linux 语音 helper 在初始化 GPU 时，通过 Vulkan Loader 的 [`VK_ADD_DRIVER_FILES`](https://github.com/KhronosGroup/Vulkan-Loader/blob/main/docs/LoaderDriverInterface.md#additional-driver-discovery) 追加存在的 `/run/opengl-driver/share/vulkan/icd.d`，使便携包也能发现 NixOS 系统驱动。标准驱动搜索和过滤规则保持不变；已有追加路径保留且优先，显式设置 `VK_DRIVER_FILES` 或 `VK_ICD_FILENAMES` 时完全沿用用户配置。设置仅作用于语音 helper，不改变主程序环境。显卡驱动仍由系统提供。
 
