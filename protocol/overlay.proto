@@ -1,0 +1,43 @@
+syntax = "proto3";
+package native;
+option go_package = "arcana-world/internal/ipc/wire";
+import "common.proto";
+
+// 子进程先发送 Hello，宿主发送快照，首次显示完成后子进程回复 ready。
+message OverlayFrame {
+  oneof body {
+    Hello hello = 1;
+    OverlaySnapshot config = 2;
+    bool ready = 3;
+    OverlayDrop drop = 4;
+    string error = 5;
+    bool stopped = 6;
+  }
+}
+message OverlayDrop { uint64 id = 1; double x = 2; double y = 3; }
+message OverlaySnapshot {
+  uint64 unlock_id = 1; string backend = 2; string text = 3; string text_roles = 4;
+  repeated OverlayMessage chat_messages = 5;
+  double width = 6; double height = 7; string anchor = 8; double x = 9; double y = 10;
+  double top = 11; double right = 12; double bottom = 13; double left = 14;
+  string family = 15; double size = 16; int32 weight = 17; bool italic = 18;
+  bool outline = 19; double text_alpha = 20; double background_alpha = 21;
+  uint32 display_id = 22; string output = 23; bool explicit_displays = 24; repeated string displays = 25;
+  string background = 26; string foreground = 27; string captain = 28; string admiral = 29;
+  string governor = 30; string super_chat = 31; Appearance elegant = 32;
+}
+message OverlayMessage {
+  int32 line = 1; string username = 2; string avatar_url = 3; string medal_name = 4;
+  int64 medal_level = 5; int32 name_start = 6; int32 name_end = 7; int64 room_id = 8;
+  uint64 sequence = 9; repeated OverlayEmote emotes = 10;
+}
+message OverlayEmote { int32 start = 1; int32 end = 2; string url = 3; }
+message Appearance {
+  bool show_in_taskbar = 1; string alignment = 2; double history_scale = 3; double latest_scale = 4;
+  double line_spacing = 5; double message_spacing = 6; double history_alpha = 7;
+  int32 max_messages = 8; int32 max_lines = 9; bool gradient = 10;
+  string accent_start = 11; string accent_end = 12; double corner_radius = 13;
+  double border_alpha = 14; double shadow_strength = 15; bool animation_enabled = 16;
+  int32 animation_duration_ms = 17; double animation_distance = 18; bool idle_hide_enabled = 19;
+  int32 idle_hide_seconds = 20;
+}
