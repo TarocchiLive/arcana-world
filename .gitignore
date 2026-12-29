@@ -24,6 +24,7 @@ config.json
 .AppleDouble/
 .LSOverride
 Icon?
+!/crates/icons/
 Thumbs.db
 Thumbs.db:encryptable
 ehthumbs.db
