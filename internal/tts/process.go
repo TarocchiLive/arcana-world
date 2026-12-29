@@ -5,80 +5,53 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"os"
 	"os/exec"
-	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
 
-	"arcana-world/internal/helperpath"
 	"arcana-world/internal/i18n"
+	"arcana-world/internal/ipc"
+	"arcana-world/internal/process"
 	"arcana-world/internal/tts/meloproto"
 )
 
 const (
 	maxHelperDiagnosticBytes = 8 << 10
 	helperWaitDelay          = 2 * time.Second
+	helperHelloTimeout       = 10 * time.Second
 )
 
-func resolveHelper(name, explicit string) (string, error) {
-	path := explicit
+func resolveHelper(explicit string) (string, error) {
+	path, err := process.Resolve(process.Speech, explicit)
+	if err == nil {
+		return path, nil
+	}
+	logger.Error("speech helper resolution failed", "executable", path, "err", err)
 	if path == "" {
-		executable, err := os.Executable()
-		if err != nil {
-			logger.Error("helper resolution failed", "helper", name, "stage", "application_path", "err", err)
-			return "", helperFailureError("")
-		}
-		path, err = helperpath.Installed(executable, name)
-		if err != nil {
-			logger.Error("helper resolution failed", "helper", name, "stage", "installed_path", "err", err)
-			return "", helperFailureError("")
-		}
-	} else {
-		var err error
-		path, err = filepath.Abs(path)
-		if err != nil {
-			logger.Error("helper resolution failed", "helper", name, "stage", "absolute_path", "err", err)
-			return "", helperFailureError("")
-		}
+		return "", helperError(i18n.TTSHelperStopped)
 	}
-	info, err := os.Stat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return "", fmt.Errorf(i18n.T(i18n.TTSHelperMissing), path)
-	}
-	if err != nil {
-		logger.Error("helper resolution failed", "helper", name, "executable", path, "stage", "stat", "err", err)
-		return "", fmt.Errorf(i18n.T(i18n.TTSHelperUnusable), path)
-	}
-	if !info.Mode().IsRegular() || runtime.GOOS != "windows" && info.Mode().Perm()&0111 == 0 {
-		return "", fmt.Errorf(i18n.T(i18n.TTSHelperUnusable), path)
-	}
-	return path, nil
+	return "", executableError(path, err)
 }
 
-// cappedDiagnostics 消费全部诊断信息，只保留最近的输出：常驻进程会长期运行，
-// 最终的失败类别总在最后，不能被早期输出挤掉。
-// 仅在 Wait 等待 os/exec 的 stderr 复制协程结束后读取它。
-type cappedDiagnostics struct{ data []byte }
+func executableError(path string, err error) error {
+	if errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf(i18n.T(i18n.TTSHelperMissing), path)
+	}
+	return fmt.Errorf(i18n.T(i18n.TTSHelperUnusable), path)
+}
 
-func (b *cappedDiagnostics) Write(p []byte) (int, error) {
-	n := len(p)
-	if len(p) >= maxHelperDiagnosticBytes {
-		b.data = append(b.data[:0], p[len(p)-maxHelperDiagnosticBytes:]...)
-		return n, nil
-	}
-	b.data = append(b.data, p...)
-	if extra := len(b.data) - maxHelperDiagnosticBytes; extra > 0 {
-		b.data = b.data[:copy(b.data, b.data[extra:])]
-	}
-	return n, nil
+// 只在展示时翻译；版本错误仍可由上层通过 errors.Is 识别。
+type helperError i18n.Key
+
+func (e helperError) Error() string { return i18n.T(i18n.Key(e)) }
+func (e helperError) Is(target error) bool {
+	return e == helperError(i18n.TTSHelperIncompatible) && target == ipc.ErrIncompatible
 }
 
 // helperDiagnosticCategories 把辅助进程 stderr 最后一行中允许进入返回错误的固定类别映射为界面文本。
-// 按前缀匹配：类别之后可以携带端点主机等细节，但细节只写入日志，不进入返回的错误。
+// 错误和日志都不转发原文，原生库可能输出文本片段或代理凭据。
 var helperDiagnosticCategories = []struct {
 	prefix string
 	key    i18n.Key
@@ -98,6 +71,7 @@ var helperDiagnosticCategories = []struct {
 	{"audio: decode PCM", i18n.TTSHelperAudioFormat},
 	{"audio: reading input failed", i18n.TTSHelperAudioFormat},
 	{"audio: initialize device", i18n.TTSHelperDevice},
+	{"audio: resume device", i18n.TTSHelperDevice},
 	{"audio: device", i18n.TTSHelperDevice},
 	{"audio: player", i18n.TTSHelperDevice},
 }
@@ -118,10 +92,10 @@ func helperFailureError(diagnostic string) error {
 	last := lastDiagnosticLine(diagnostic)
 	for _, category := range helperDiagnosticCategories {
 		if strings.HasPrefix(last, category.prefix) {
-			return errors.New(i18n.T(category.key))
+			return helperError(category.key)
 		}
 	}
-	return errors.New(i18n.T(i18n.TTSHelperStopped))
+	return helperError(i18n.TTSHelperStopped)
 }
 
 // residentClient 串行访问常驻进程；关闭取消当前请求，并等待管道与进程全部回收。
@@ -130,23 +104,19 @@ type residentClient struct {
 	mu     sync.Mutex
 	closed bool
 	cancel context.CancelFunc
-	worker *residentProcess
+
+	capability string
+	command    func() *exec.Cmd
+	worker     *process.Child
+	diagnostic process.Diagnostics
 }
 
-type residentProcess struct {
-	cmd        *exec.Cmd
-	input      io.WriteCloser
-	output     io.ReadCloser
-	diagnostic *cappedDiagnostics
-	waitErr    error
-	done       chan struct{}
+func newResidentClient(capability string, command func() *exec.Cmd) *residentClient {
+	return &residentClient{gate: make(chan struct{}, 1), capability: capability, command: command,
+		diagnostic: process.Diagnostics{Limit: maxHelperDiagnosticBytes}}
 }
 
-func newResidentClient() *residentClient {
-	return &residentClient{gate: make(chan struct{}, 1)}
-}
-
-func (c *residentClient) request(ctx context.Context, start func(context.Context) (*exec.Cmd, error), ready string, input []byte, limit int, valid func([]byte) bool) ([]byte, error) {
+func (c *residentClient) request(ctx context.Context, input []byte, limit int, valid func([]byte) bool) ([]byte, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	select {
@@ -168,122 +138,105 @@ func (c *residentClient) request(ctx context.Context, start func(context.Context
 	}
 	if c.worker != nil {
 		select {
-		case <-c.worker.done:
-			c.stopWorker()
+		case <-c.worker.Done:
+			_ = c.worker.Out.Close()
+			c.worker = nil
 		default:
 		}
 	}
-	if c.worker == nil {
-		cmd, err := start(ctx)
+	starting := c.worker == nil
+	if starting {
+		cmd := c.command()
+		c.diagnostic.Reset()
+		cmd.Stderr = &c.diagnostic
+		// 常驻进程跨请求复用；本次请求结束时的 cancel 不能连带关闭空闲进程。
+		child, err := process.Start(context.WithoutCancel(ctx), cmd)
 		if err != nil {
-			return nil, err
+			logger.Error("speech helper start failed", "executable", cmd.Path, "err", err)
+			return nil, executableError(cmd.Path, err)
 		}
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		p := &residentProcess{cmd: cmd, diagnostic: new(cappedDiagnostics), done: make(chan struct{})}
-		cmd.WaitDelay = helperWaitDelay
-		cmd.Stderr = p.diagnostic
-		p.input, err = cmd.StdinPipe()
-		if err != nil {
-			logger.Error("resident worker setup failed", "executable", cmd.Path, "stage", "stdin_pipe", "err", err)
-			return nil, helperFailureError("")
-		}
-		// stdout 自主管理，避免后台 Wait 提前关闭尚未读取的回复帧。
-		output, writer, err := os.Pipe()
-		if err != nil {
-			logger.Error("resident worker setup failed", "executable", cmd.Path, "stage", "stdout_pipe", "err", err)
-			_ = p.input.Close()
-			return nil, helperFailureError("")
-		}
-		p.output = output
-		cmd.Stdout = writer
-		if err = cmd.Start(); err != nil {
-			_ = p.input.Close()
-			_ = output.Close()
-			_ = writer.Close()
-			logger.Error("resident worker start failed", "executable", cmd.Path, "err", err)
-			return nil, helperFailureError("")
-		}
-		_ = writer.Close()
-		go func() { p.waitErr = cmd.Wait(); close(p.done) }()
-		c.worker = p
-		logger.Debug("resident worker started", "pid", cmd.Process.Pid, "executable", cmd.Path)
-		if _, err = c.exchange(ctx, nil, len(ready), func(data []byte) bool { return string(data) == ready }); err != nil {
-			return nil, err
-		}
+		c.worker = child
 	}
-	return c.exchange(ctx, input, limit, valid)
-}
-
-func (c *residentClient) exchange(ctx context.Context, input []byte, limit int, valid func([]byte) bool) ([]byte, error) {
 	p := c.worker
-	started := time.Now()
-	stage := "request"
-	if input == nil {
-		stage = "ready"
-	}
-	type result struct {
-		data []byte
-		err  error
-	}
-	done := make(chan result, 1)
-	go func() {
-		if input != nil {
-			if err := meloproto.Write(p.input, input); err != nil {
-				done <- result{err: err}
-				return
+	// 中断阻塞的读写，不让下次请求读到上次的回复或半帧。
+	stop := context.AfterFunc(ctx, func() {
+		p.Kill()
+		_ = p.Out.Close()
+	})
+	stage := "hello"
+	var err error
+	if starting {
+		err = p.WithTimeout(helperHelloTimeout, func() error {
+			if err := meloproto.CheckHello(p.Out, c.capability); err != nil {
+				return err
 			}
+			stage = "ready"
+			if c.capability == meloproto.Playback {
+				// 播放器在首个请求时才打开设备，应当立即就绪。
+				return expectControl(p.Out, c.capability)
+			}
+			return nil
+		})
+		if err == nil && c.capability == meloproto.Synthesis {
+			// 大模型加载耗时计入用户配置的合成时限，不受短握手时限约束。
+			err = expectControl(p.Out, c.capability)
 		}
-		data, err := meloproto.Read(p.output, limit)
+		if err == nil {
+			p.Ready()
+		}
+	}
+	var data []byte
+	if err == nil && ctx.Err() == nil {
+		stage = "request"
+		err = meloproto.Write(p.In, input)
+		if err == nil {
+			data, err = meloproto.Read(p.Out, limit, nil)
+		}
 		if err == nil && valid != nil && !valid(data) {
-			err = errors.New("invalid worker response")
+			err = errors.New("invalid speech helper response")
 		}
-		done <- result{data, err}
-	}()
-	var r result
-	select {
-	case r = <-done:
-	case <-ctx.Done():
-		c.stopWorker()
-		<-done
-		// 跳过与停止播报属于正常取消；超时等其他原因才值得告警。
-		level := slog.LevelWarn
-		if errors.Is(ctx.Err(), context.Canceled) {
-			level = slog.LevelDebug
-		}
-		logger.Log(context.Background(), level, "resident worker interrupted", "pid", p.cmd.Process.Pid, "executable", p.cmd.Path, "stage", stage, "elapsed", time.Since(started), "err", ctx.Err(), "process_error", p.waitErr)
-		return nil, ctx.Err()
 	}
-	if err := ctx.Err(); err != nil {
-		c.stopWorker()
+	if err == nil && stop() && ctx.Err() == nil {
+		return data, nil
+	}
+	c.worker = nil
+	defer p.Out.Close()
+	defer stop()
+	// 进程可能刚送出错误帧或关闭 stdout，先等它写完最后的诊断和退出码。
+	// 回收期间若被取消，仍由上面的回调立即打断等待。
+	if ctx.Err() != nil {
+		p.Kill()
+	}
+	waitErr := p.Stop(helperWaitDelay)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return nil, ctxErr
+	}
+	var exit *exec.ExitError
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
 		return nil, err
+	case errors.Is(err, ipc.ErrIncompatible), stage == "hello" && errors.As(waitErr, &exit) && exit.ExitCode() == 2:
+		// 不认识 --managed 的旧版程序在握手前以参数错误退出。
+		err = helperError(i18n.TTSHelperIncompatible)
+	default:
+		err = helperFailureError(c.diagnostic.String())
 	}
-	if r.err != nil {
-		c.stopWorker()
-		diagnostic := strings.TrimSpace(string(p.diagnostic.data))
-		// 只去掉 worker 原样回显的整段文本；音频输入远长于受限的 stderr，不做无用复制。
-		if len(input) != 0 && len(input) <= len(diagnostic) {
-			diagnostic = strings.ReplaceAll(diagnostic, string(input), "[REDACTED]")
-		}
-		// 细节只写入日志；stderr 可能含文本片段或代理凭据，返回的错误仅含固定类别。
-		logger.Error("resident worker failed", "pid", p.cmd.Process.Pid, "executable", p.cmd.Path, "stage", stage, "elapsed", time.Since(started), "stderr", diagnostic, "err", r.err, "process_error", p.waitErr)
-		return nil, helperFailureError(string(p.diagnostic.data))
-	}
-	return r.data, nil
+	logger.Error("speech helper failed", "capability", c.capability, "stage", stage, "err", err)
+	return nil, err
 }
 
-func (c *residentClient) stopWorker() {
-	if c.worker == nil {
-		return
+func expectControl(r io.Reader, want string) error {
+	data, err := meloproto.Read(r, len(want), nil)
+	if err != nil {
+		return err
 	}
-	p := c.worker
-	c.worker = nil
-	_ = p.input.Close()
-	_ = p.cmd.Process.Kill()
-	_ = p.output.Close()
-	<-p.done
-	logger.Debug("resident worker reaped", "pid", p.cmd.Process.Pid, "executable", p.cmd.Path, "process_error", p.waitErr)
+	if string(data) == meloproto.Failed {
+		return errors.New("speech helper reported failure")
+	}
+	if string(data) != want {
+		return ipc.ErrIncompatible
+	}
+	return nil
 }
 
 func (c *residentClient) Close() error {
@@ -295,16 +248,18 @@ func (c *residentClient) Close() error {
 	c.mu.Unlock()
 	c.gate <- struct{}{}
 	defer func() { <-c.gate }()
-	if c.worker != nil {
-		// 空闲关闭送 EOF，保留原生析构机会；异常进程最多等待两秒。
-		_ = c.worker.input.Close()
-		timer := time.NewTimer(helperWaitDelay)
-		select {
-		case <-c.worker.done:
-		case <-timer.C:
-		}
-		timer.Stop()
+	p := c.worker
+	if p == nil {
+		return nil
 	}
-	c.stopWorker()
+	c.worker = nil
+	defer p.Out.Close()
+	// 空闲关闭送 EOF，给原生模型和播放设备保留析构机会。短尾帧在 Wait 后仍可读。
+	if err := p.Stop(helperWaitDelay); err != nil {
+		return helperFailureError(c.diagnostic.String())
+	}
+	if err := p.WithTimeout(helperWaitDelay, func() error { return expectControl(p.Out, meloproto.Stopped) }); err != nil {
+		return helperFailureError(c.diagnostic.String())
+	}
 	return nil
 }

@@ -30,11 +30,13 @@ func RunWorker(ctx context.Context, in io.Reader, out io.Writer, volume int) (er
 			err = errors.Join(err, device.Suspend(), device.Err())
 		}
 	}()
-	if err := meloproto.Write(out, []byte("audio-play-v1")); err != nil {
+	if err := meloproto.Write(out, []byte(meloproto.Playback)); err != nil {
 		return err
 	}
+	// 上一段播放和设备挂起完成后，解码器不再读取输入帧。
+	var data []byte
 	for {
-		data, err := meloproto.Read(in, maxAudioBytes)
+		data, err = meloproto.Read(in, maxAudioBytes, data)
 		if err == io.EOF {
 			return ctx.Err()
 		}
@@ -78,7 +80,7 @@ func RunWorker(ctx context.Context, in io.Reader, out io.Writer, volume int) (er
 		if err != nil {
 			return err
 		}
-		if err := meloproto.Write(out, []byte("played")); err != nil {
+		if err := meloproto.Write(out, []byte(meloproto.Played)); err != nil {
 			return err
 		}
 	}

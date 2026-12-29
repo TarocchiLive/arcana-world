@@ -158,6 +158,7 @@
   "tts.error.edge_unreachable": "无法连接 %s，请检查网络和代理",
   "tts.error.edge_rejected": "%s暂时拒绝了请求，请稍后再试，或换用其他语音",
   "tts.error.helper_missing": "找不到语音组件 %s，请使用完整的发行包",
+  "tts.error.helper_incompatible": "语音组件协议不兼容，请安装与主程序配套的版本。",
   "tts.error.helper_unusable": "语音组件 %s 无法运行，请使用完整的发行包",
   "tts.error.helper_stopped": "语音组件意外退出了，请重试",
   "tts.error.timeout": "语音合成或播放超时，请重试",

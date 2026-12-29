@@ -5,13 +5,15 @@ import (
 	"errors"
 	"strings"
 	"unicode/utf8"
+
+	"arcana-world/internal/tts/meloproto"
 )
 
 const (
 	DefaultQueueCapacity = 5
 	MaxTextRunes         = 500
 	MaxTextBytes         = 4 << 10
-	MaxAudioBytes        = 16 << 20
+	MaxAudioBytes        = meloproto.MaxFrame
 )
 
 var (

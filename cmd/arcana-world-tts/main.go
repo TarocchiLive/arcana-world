@@ -12,9 +12,11 @@ import (
 
 	"arcana-world/internal/tts"
 	"arcana-world/internal/tts/audio"
+	"arcana-world/internal/tts/meloproto"
 )
 
 func main() {
+	managed := flag.Bool("managed", false, "negotiate the worker protocol with the host (worker or play-worker only)")
 	volume := flag.Int("volume", 80, "playback volume from 0 (mute) to 100")
 	modelDir := flag.String("model-dir", "", "verified local model directory (worker only)")
 	provider := flag.String("provider", "melo", "local provider: melo, kokoro or piper (worker only)")
@@ -47,31 +49,52 @@ worker      Load a local model once and serve bounded UTF-8 text frames.
             Keep the bundled native libraries and WebGPU plugin beside this
             helper; on Windows also keep matching dxcompiler.dll and dxil.dll.
 
+With --managed, workers first send a little-endian framed Protobuf Hello
+(component: tts; capability: audio-play-v1 or local-tts-v1) before the ready
+frame, and end with "stopped" on EOF or "error" on failure.
 Options must appear before the subcommand.`)
 		fmt.Fprintln(flag.CommandLine.Output(), "Local TTS capability:", localCapability)
 		flag.PrintDefaults()
 	}
 	flag.Parse()
-	if flag.NArg() != 1 {
+	var capability string
+	switch flag.Arg(0) {
+	case "play-worker":
+		capability = meloproto.Playback
+	case "worker":
+		capability = meloproto.Synthesis
+	}
+	if flag.NArg() != 1 || capability == "" && (*managed || flag.Arg(0) != "play") {
 		flag.Usage()
 		os.Exit(2)
 	}
-
+	if *managed {
+		if err := meloproto.WriteHello(os.Stdout, capability); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	}
 	var err error
-	switch flag.Arg(0) {
-	case "play":
-		err = play(*volume)
-	case "play-worker":
+	switch capability {
+	case meloproto.Playback:
 		err = playWorker(*volume)
-	case "worker":
+	case meloproto.Synthesis:
 		err = runLocal(*modelDir, *threads, *speed, *backend, *provider, *speaker)
 	default:
-		flag.Usage()
-		os.Exit(2)
+		err = play(*volume)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
+		if *managed {
+			_ = meloproto.Write(os.Stdout, []byte(meloproto.Failed))
+		}
 		os.Exit(1)
+	}
+	if *managed {
+		if err := meloproto.Write(os.Stdout, []byte(meloproto.Stopped)); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 	}
 }
 

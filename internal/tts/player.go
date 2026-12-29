@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"strconv"
 	"time"
+
+	"arcana-world/internal/tts/meloproto"
 )
 
 type PlayerOptions struct {
@@ -17,10 +19,8 @@ type PlayerOptions struct {
 
 // ProcessPlayer 通过常驻辅助进程逐个播放 MP3、WAV、FLAC 或 Ogg Vorbis。
 type ProcessPlayer struct {
-	executable string
-	timeout    time.Duration
-	volume     int
-	client     *residentClient
+	timeout time.Duration
+	client  *residentClient
 }
 
 func NewPlayer(options PlayerOptions) (*ProcessPlayer, error) {
@@ -33,12 +33,15 @@ func NewPlayer(options PlayerOptions) (*ProcessPlayer, error) {
 	if options.Timeout == 0 {
 		options.Timeout = 130 * time.Second
 	}
-	executable, err := resolveHelper("arcana-world-tts", options.Executable)
+	executable, err := resolveHelper(options.Executable)
 	if err != nil {
 		return nil, err
 	}
 	logger.Info("player ready", "executable", executable, "volume", options.Volume, "timeout", options.Timeout)
-	return &ProcessPlayer{executable: executable, timeout: options.Timeout, volume: options.Volume, client: newResidentClient()}, nil
+	client := newResidentClient(meloproto.Playback, func() *exec.Cmd {
+		return exec.Command(executable, "--managed", "--volume", strconv.Itoa(options.Volume), "play-worker")
+	})
+	return &ProcessPlayer{timeout: options.Timeout, client: client}, nil
 }
 
 func (p *ProcessPlayer) Play(ctx context.Context, audio []byte) error {
@@ -54,12 +57,8 @@ func (p *ProcessPlayer) Play(ctx context.Context, audio []byte) error {
 	ctx, cancel := context.WithTimeout(ctx, p.timeout)
 	defer cancel()
 	// 只有收到播放完成确认才返回，空闲期间辅助进程不播放静音。
-	if _, err := p.client.request(ctx, func(context.Context) (*exec.Cmd, error) {
-		return exec.Command(p.executable, "--volume", strconv.Itoa(p.volume), "play-worker"), nil
-	}, "audio-play-v1", audio, len("played"), func(data []byte) bool { return string(data) == "played" }); err != nil {
-		return err
-	}
-	return nil
+	_, err := p.client.request(ctx, audio, len(meloproto.Played), func(data []byte) bool { return string(data) == meloproto.Played })
+	return err
 }
 
 func (p *ProcessPlayer) Close() error { return p.client.Close() }

@@ -7,11 +7,13 @@ import (
 	"errors"
 	"io"
 	"sync"
+
+	"arcana-world/internal/tts/meloproto"
 )
 
 const (
-	maxAudioSeconds = 120
-	maxAudioBytes   = 16 << 20
+	maxAudioSeconds = meloproto.MaxSeconds
+	maxAudioBytes   = meloproto.MaxFrame
 )
 
 type pcmState struct {

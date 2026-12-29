@@ -97,25 +97,28 @@ func Run(input io.Reader, output io.Writer, dir string, threads int, speed float
 	if maxSamples == 0 {
 		return errors.New("local TTS: unsupported sample rate")
 	}
-	if err := meloproto.Write(output, []byte(meloproto.Ready)); err != nil {
+	if err := meloproto.Write(output, []byte(meloproto.Synthesis)); err != nil {
 		return err
 	}
 	generation := &sherpa.GenerationConfig{Sid: speaker, Speed: float32(speed), SilenceScale: config.SilenceScale}
+	var buf, wav []byte
 	for {
-		text, err := meloproto.Read(input, meloproto.MaxText)
+		var err error
+		buf, err = meloproto.Read(input, meloproto.MaxText, buf)
 		if errors.Is(err, io.EOF) {
 			return nil
 		}
 		if err != nil {
 			return err
 		}
-		if !meloproto.ValidText(string(text)) {
+		text := string(buf)
+		if !meloproto.ValidText(text) {
 			return errors.New("local TTS: invalid synthesis input")
 		}
 		// 单说话人 VITS 的 sid=0 由原生库映射到模型 metadata speaker_id。
 		samples := 0
 		oversized := false
-		audio := model.GenerateWithConfig(string(text), generation, func(chunk []float32, _ float32) bool {
+		audio := model.GenerateWithConfig(text, generation, func(chunk []float32, _ float32) bool {
 			if len(chunk) > maxSamples-samples {
 				oversized = true
 				return false
@@ -132,7 +135,13 @@ func Run(input io.Reader, output io.Writer, dir string, threads int, speed float
 		if len(audio.Samples) > maxSamples {
 			return errors.New("local TTS: audio exceeds 120 seconds")
 		}
-		wav := make([]byte, 44+2*len(audio.Samples))
+		// 上帧已经同步写完，可复用内存；下方完整覆盖 WAV 头和所有样本。
+		size := 44 + 2*len(audio.Samples)
+		if cap(wav) < size {
+			wav = make([]byte, size)
+		} else {
+			wav = wav[:size]
+		}
 		copy(wav, "RIFF")
 		binary.LittleEndian.PutUint32(wav[4:], uint32(len(wav)-8))
 		copy(wav[8:], "WAVEfmt ")

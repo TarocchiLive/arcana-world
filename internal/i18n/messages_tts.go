@@ -69,6 +69,7 @@ const (
 	TTSEdgeUnreachable             Key = "tts.error.edge_unreachable"
 	TTSEdgeRejected                Key = "tts.error.edge_rejected"
 	TTSHelperMissing               Key = "tts.error.helper_missing"
+	TTSHelperIncompatible          Key = "tts.error.helper_incompatible"
 	TTSHelperUnusable              Key = "tts.error.helper_unusable"
 	TTSHelperStopped               Key = "tts.error.helper_stopped"
 	TTSTimeout                     Key = "tts.error.timeout"

@@ -72,13 +72,17 @@ func NewLocal(options LocalOptions) (Synthesizer, error) {
 		return nil, err
 	}
 	options.ModelDir = dir
-	executable, err := resolveHelper("arcana-world-tts", options.Executable)
+	executable, err := resolveHelper(options.Executable)
 	if err != nil {
 		logger.Error("local synthesizer setup failed", "provider", options.Provider, "model_dir", options.ModelDir, "backend", options.Backend, "executable", options.Executable, "stage", "resolve_helper", "err", err)
 		return nil, err
 	}
 	options.Executable = executable
-	return &Local{options: options, client: newResidentClient()}, nil
+	client := newResidentClient(meloproto.Synthesis, func() *exec.Cmd {
+		logger.Info("local worker starting", "provider", options.Provider, "model_dir", options.ModelDir, "backend", options.Backend, "executable", executable, "threads", options.Threads)
+		return exec.Command(executable, "--managed", "--provider", options.Provider, "--speaker", strconv.Itoa(options.Speaker), "--model-dir", options.ModelDir, "--threads", strconv.Itoa(options.Threads), "--speed", strconv.FormatFloat(options.Speed, 'g', -1, 64), "--backend", options.Backend, "worker")
+	})
+	return &Local{options: options, client: client}, nil
 }
 
 func (m *Local) Synthesize(ctx context.Context, text string) ([]byte, error) {
@@ -102,18 +106,15 @@ func (m *Local) Synthesize(ctx context.Context, text string) ([]byte, error) {
 		m.verified.Store(true)
 	}
 	spec, _ := models.SpecFor(m.options.Provider)
-	audio, err := m.client.request(ctx, func(context.Context) (*exec.Cmd, error) {
-		logger.Info("local worker starting", "provider", m.options.Provider, "model_dir", m.options.ModelDir, "backend", m.options.Backend, "executable", m.options.Executable, "threads", m.options.Threads)
-		return exec.Command(m.options.Executable, "--provider", m.options.Provider, "--speaker", strconv.Itoa(m.options.Speaker), "--model-dir", m.options.ModelDir, "--threads", strconv.Itoa(m.options.Threads), "--speed", strconv.FormatFloat(m.options.Speed, 'g', -1, 64), "--backend", m.options.Backend, "worker"), nil
-	}, meloproto.Ready, []byte(text), 44+2*meloproto.SampleLimit(spec.SampleRate), func(data []byte) bool {
+	audio, err := m.client.request(ctx, []byte(text), 44+2*meloproto.SampleLimit(spec.SampleRate), func(data []byte) bool {
 		return meloproto.ValidWAV(data, spec.SampleRate)
 	})
 	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, ErrClosed) {
 		return audio, err
 	}
 	logger.Warn("local synthesis failed", "provider", m.options.Provider, "model_dir", m.options.ModelDir, "backend", m.options.Backend, "executable", m.options.Executable, "stage", "worker_request", "elapsed", time.Since(started), "err", err)
-	// 显卡驱动或 WebGPU 运行库故障重试无法恢复；超时由播报队列统一转换。
-	if m.options.Backend == "webgpu" && !errors.Is(err, context.DeadlineExceeded) {
+	// 仅把运行中的原生模型故障归为 GPU 错误，不掩盖版本不匹配、程序缺失或超时。
+	if m.options.Backend == "webgpu" && errors.Is(err, helperError(i18n.TTSHelperStopped)) {
 		return nil, errors.New(i18n.T(i18n.TTSLocalGPUFailed))
 	}
 	return nil, err

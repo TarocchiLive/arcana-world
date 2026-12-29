@@ -14,6 +14,7 @@ import (
 	"arcana-world/internal/bili"
 	"arcana-world/internal/helperpath"
 	"arcana-world/internal/overlay"
+	"arcana-world/internal/process"
 	"arcana-world/internal/store"
 	"arcana-world/internal/tts/models"
 )
@@ -112,7 +113,7 @@ func runDoctor(ctx context.Context, out io.Writer, dir string, options store.Opt
 		return overlay.BundledExecutablePath(executable, r.overlayBackend)
 	})
 	r.helper("tts", "", ttsRequired, func(executable string) (string, error) {
-		return helperpath.Installed(executable, "arcana-world-tts")
+		return process.Installed(executable, process.Speech)
 	})
 	r.graphics(overlayRequired)
 	r.audio(ttsRequired)
