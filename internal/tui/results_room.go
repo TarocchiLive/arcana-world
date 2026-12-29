@@ -2,7 +2,6 @@ package tui
 
 import (
 	"arcana-world/internal/app"
-	"arcana-world/internal/bili"
 	"arcana-world/internal/domain"
 	"arcana-world/internal/i18n"
 	tea "charm.land/bubbletea/v2"
@@ -42,21 +41,19 @@ func startOperation() operation[app.StartOutcome] {
 }
 
 func (m *Model) handleStartResult(value app.StartOutcome, err error, label i18n.Key) tea.Cmd {
-	if bili.Committed(err) && m.room != nil {
-		m.room.Live = true
-		m.stream, m.reveal = nil, false
+	if m.room != nil {
+		if stream, started := value.ApplyStart(m.room, err); started {
+			m.stream, m.reveal = stream, false
+		}
 	}
 	if cmd, failed := m.resultError(label, err); failed {
 		return cmd
 	}
 	outcome := value
 	s := outcome.Stream
-	m.stream = &s
-	m.reveal = false
 	roomID, areaID := int64(0), int64(0)
 	if m.room != nil {
 		roomID, areaID = m.room.ID, m.room.AreaID
-		m.room.Live = true
 	}
 	logger.Info("live start applied", "room", roomID, "area", areaID, "protocol", s.Protocol, "obs_configured", outcome.OBSConfigured, "obs_started", outcome.OBSStarted)
 	m.log(i18n.T(i18n.TUILogLiveStarted))

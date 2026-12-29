@@ -5,14 +5,14 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"arcana-world/internal/app"
+	"arcana-world/internal/danmaku"
 	"arcana-world/internal/i18n"
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/rivo/uniseg"
 )
-
-const chatInputLimit = 40
 
 func (m *Model) chatInputActive() bool {
 	return m.page == chatPage && m.mode == "" && m.chatInput.Focused()
@@ -42,7 +42,7 @@ func (m *Model) updateChatInput(msg tea.Msg) tea.Cmd {
 	atBottom := m.view.AtBottom()
 	// 将剩余字符额度换算为组件使用的显示格数限制。
 	selected := m.chatInput.SelectedText()
-	available := chatInputLimit - utf8.RuneCountInString(m.chatInput.Value()) + utf8.RuneCountInString(selected)
+	available := app.ChatInputLimit - utf8.RuneCountInString(m.chatInput.Value()) + utf8.RuneCountInString(selected)
 	cells := m.chatInput.Length() - strings.Count(selected, "\n")
 	for _, line := range strings.Split(selected, "\n") {
 		cells -= uniseg.StringWidth(line)
@@ -50,8 +50,8 @@ func (m *Model) updateChatInput(msg tea.Msg) tea.Cmd {
 	m.chatInput.CharLimit = max(1, cells+available)
 	var cmd tea.Cmd
 	m.chatInput, cmd = m.chatInput.Update(msg)
-	if value := m.chatInput.Value(); utf8.RuneCountInString(value) > chatInputLimit {
-		m.chatInput.SetValue(string([]rune(value)[:chatInputLimit]))
+	if value := m.chatInput.Value(); utf8.RuneCountInString(value) > app.ChatInputLimit {
+		m.chatInput.SetValue(string([]rune(value)[:app.ChatInputLimit]))
 	}
 	if atBottom && m.chat != nil {
 		m.chat.scrollToLatest = true
@@ -100,15 +100,15 @@ func (m *Model) sendChat() tea.Cmd {
 	if text == "" {
 		return nil
 	}
-	if utf8.RuneCountInString(text) > chatInputLimit {
-		m.warn(i18n.T(i18n.DanmakuInputTooLong))
-		return nil
-	}
 	if m.account == nil || m.room == nil || m.room.ID <= 0 {
 		m.warn(i18n.T(i18n.DanmakuSendNoRoom))
 		return nil
 	}
-	roomID, client := m.room.ID, m.client
+	roomID, uid, client := m.room.ID, m.account.UID, m.client
+	var listener *danmaku.Listener
+	if m.chat != nil {
+		listener = m.chat.listener
+	}
 	op := operation[struct{}]{
 		label: i18n.DanmakuSend,
 		handle: func(m *Model, _ struct{}, err error, label i18n.Key) tea.Cmd {
@@ -119,6 +119,6 @@ func (m *Model) sendChat() tea.Cmd {
 		},
 	}
 	return work(m, op, func(ctx context.Context) (struct{}, error) {
-		return struct{}{}, client.SendDanmaku(ctx, roomID, text)
+		return struct{}{}, app.SendChat(ctx, client, listener, uid, roomID, text)
 	})
 }

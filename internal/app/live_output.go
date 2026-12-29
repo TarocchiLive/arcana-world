@@ -40,8 +40,7 @@ type liveVoice struct {
 	disabled        []string
 	words           presentation.Blocklist
 	muted           presentation.BlockMatcher
-	room            int64
-	latest          uint64
+	cursor          VoiceCursor
 	lastError       string
 }
 
@@ -226,8 +225,32 @@ func (chat *panelChat) render(templates *presentation.TemplateSet, entries []dan
 
 const voiceBatch = 64
 
-// fresh 在入队前推进游标，避免被中止、已屏蔽或队列满的消息在下一批重播。
-func (v *liveVoice) fresh(room int64, entries []danmaku.Event) []danmaku.Event {
+// VoiceCursor 在房间切换或播报器重启时建立基线，禁止重播历史。
+// 终端任务在副本上读取，代次仍有效时才接收新游标。
+type VoiceCursor struct {
+	room   int64
+	latest uint64
+}
+
+func (v VoiceCursor) Ready(room int64) bool { return v.room == room && room > 0 }
+
+func (v *VoiceCursor) Read(h *danmaku.History, room int64) ([]danmaku.Event, error) {
+	if !v.Ready(room) {
+		latest, err := h.LatestSequence(room)
+		if err == nil {
+			v.room, v.latest = room, latest
+		}
+		return nil, err
+	}
+	entries, err := h.PageAfter(room, 0, v.latest, voiceBatch)
+	if err == nil && len(entries) != 0 {
+		v.latest = entries[0].Sequence
+	}
+	return entries, err
+}
+
+// 与浮层共用一次查询时，从完整快照切出新事件。入队前推进游标，避免被中止、屏蔽或队列满的消息重播。
+func (v *VoiceCursor) fresh(room int64, entries []danmaku.Event) []danmaku.Event {
 	if v.room != room {
 		v.room, v.latest = room, 0
 		if len(entries) != 0 {
@@ -245,55 +268,50 @@ func (v *liveVoice) fresh(room int64, entries []danmaku.Event) []danmaku.Event {
 	return entries[:count]
 }
 
-func (v *liveVoice) speak(templates *presentation.TemplateSet, entries []danmaku.Event, report func(error)) {
+// Speak 按接收顺序交付本批消息。模板错误不影响回退文本，但与播放错误分开提示。
+func (v VoiceCursor) Speak(manager *tts.Manager, templates *presentation.TemplateSet, entries []danmaku.Event, disabled []string, muted presentation.BlockMatcher, templateError, playbackError func(error)) {
 	for _, e := range slices.Backward(entries) {
-		if e.Deleted || !presentation.Enabled(v.disabled, e) || v.muted.Blocks(e) {
+		if e.RoomID != v.room || e.Deleted || !presentation.Enabled(disabled, e) || muted.Blocks(e) {
 			continue
 		}
 		rendered, err := templates.RenderTTS(e)
-		report(err)
+		if err != nil {
+			templateError(err)
+		}
 		text := presentation.PlainText(rendered, tts.MaxTextRunes-1)
 		if text == "" {
 			continue
 		}
-		switch err := v.manager.Enqueue(text); err {
+		switch err := manager.Enqueue(text); err {
 		case tts.ErrClosed, tts.ErrStopping:
 			return
 		case nil, tts.ErrQueueFull:
 		default:
-			report(err)
+			playbackError(err)
 		}
 	}
 }
 
 func (f *LiveOutput) publish(h *danmaku.History, room int64, chat *panelChat, voice *liveVoice, report func(error)) error {
-	var after uint64
-	count := voiceBatch
-	switch {
-	case chat != nil:
+	var entries []danmaku.Event
+	var err error
+	if chat == nil {
+		entries, err = voice.cursor.Read(h, room)
+	} else {
 		// 浮层仍需回看被撤回、被屏蔽的历史记录，即使本批只有一条新增。
-		count = max(count, min(overlay.MaxChatMessages, chat.limit))
-	case voice.room != room:
-		// 仅播报时首次进入只建立基线，不解码和播放历史消息。
-		latest, err := h.LatestSequence(room)
+		count := max(voiceBatch, min(overlay.MaxChatMessages, chat.limit))
+		entries, err = h.Page(room, 0, count)
 		if err == nil {
-			voice.room, voice.latest = room, latest
+			report(f.panel.SetConfig(chat.render(f.templates, entries, report)))
+			if voice != nil {
+				entries = voice.cursor.fresh(room, entries)
+			}
 		}
-		return err
-	default:
-		after = voice.latest
 	}
-	entries, err := h.PageAfter(room, 0, after, count)
-	if err != nil {
-		return err
+	if err == nil && voice != nil {
+		voice.cursor.Speak(voice.manager, f.templates, entries, voice.disabled, voice.muted, report, report)
 	}
-	if chat != nil {
-		report(f.panel.SetConfig(chat.render(f.templates, entries, report)))
-	}
-	if voice != nil {
-		voice.speak(f.templates, voice.fresh(room, entries), report)
-	}
-	return nil
+	return err
 }
 
 func (f *LiveOutput) watch(ctx context.Context, l *danmaku.Listener, h *danmaku.History, generation uint64, preview bool, chat *panelChat, voice *liveVoice) {
@@ -315,7 +333,7 @@ func (f *LiveOutput) watch(ctx context.Context, l *danmaku.Listener, h *danmaku.
 		rotate = previewTimer.C
 	}
 	if voice != nil || chat != nil {
-		poll = time.NewTicker(500 * time.Millisecond)
+		poll = time.NewTicker(ChatRefreshInterval)
 		defer poll.Stop()
 		tick = poll.C
 	}

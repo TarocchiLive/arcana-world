@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"slices"
 
+	"arcana-world/internal/app"
 	"arcana-world/internal/danmaku"
 	"arcana-world/internal/i18n"
-	"arcana-world/internal/presentation"
 	"arcana-world/internal/tts"
 	"arcana-world/internal/tts/models"
 	tea "charm.land/bubbletea/v2"
@@ -20,39 +20,40 @@ type ttsRetired struct {
 }
 
 type ttsRuntime struct {
-	enabled                   bool
-	preview                   bool
-	manager                   *tts.Manager
-	listeningDisabled         bool
-	cancel                    context.CancelFunc
-	retired                   []*ttsRetired
-	listener                  *danmaku.Listener
-	history                   *danmaku.History
-	account                   string
-	room                      int64
-	generation                uint64
-	identity, proxy           string
-	volume                    int
-	disabled                  []string
-	request, latest, revision uint64
-	loaded, loading           bool
-	lastError                 string
-	failed                    bool
-	modelJob                  *ttsModelJob
-	modelStatus               models.Status
-	modelPromptShown          map[string]bool
-	modelConfirmProvider      string
-	secrets                   *ttsSecretsJob
-	secretSaving              bool
+	enabled              bool
+	preview              bool
+	manager              *tts.Manager
+	listeningDisabled    bool
+	cancel               context.CancelFunc
+	retired              []*ttsRetired
+	listener             *danmaku.Listener
+	history              *danmaku.History
+	account              string
+	room                 int64
+	generation           uint64
+	identity, proxy      string
+	volume               int
+	disabled             []string
+	request, revision    uint64
+	cursor               app.VoiceCursor
+	loading              bool
+	lastError            string
+	failed               bool
+	modelJob             *ttsModelJob
+	modelStatus          models.Status
+	modelPromptShown     map[string]bool
+	modelConfirmProvider string
+	secrets              *ttsSecretsJob
+	secretSaving         bool
 }
 
 type ttsEventsMsg struct {
-	owner                                 *ttsRuntime
-	request, generation, latest, revision uint64
-	room                                  int64
-	baseline                              bool
-	events                                []danmaku.Event
-	err                                   error
+	owner                         *ttsRuntime
+	request, generation, revision uint64
+	room                          int64
+	cursor                        app.VoiceCursor
+	events                        []danmaku.Event
+	err                           error
 }
 
 // 立即取消任务，后台回收辅助进程，不阻塞界面事件循环。
@@ -145,8 +146,8 @@ func (m *Model) syncTTS() {
 		r.listeningDisabled = m.config.DanmakuDisabled
 		r.disabled = slices.Clone(m.config.TTS.DisabledEvents)
 		r.request++
-		r.latest, r.revision = 0, 0
-		r.loaded, r.loading, r.failed = false, false, false
+		r.cursor, r.revision = app.VoiceCursor{}, 0
+		r.loading, r.failed = false, false
 	}
 	pending := r.retired[:0]
 	for _, retired := range r.retired {
@@ -238,7 +239,7 @@ func (m *Model) performTTS(action string) tea.Cmd {
 	default:
 		return nil
 	}
-	r.failed, r.loading, r.loaded = false, false, false
+	r.failed, r.loading, r.cursor = false, false, app.VoiceCursor{}
 	r.request++
 	return m.updateTTS()
 }
@@ -255,34 +256,22 @@ func (m *Model) updateTTS() tea.Cmd {
 		m.ttsError(r.manager.Snapshot().LastError)
 		if r.preview {
 			r.preview = false
-			text := "你好，这是语音播报试听。欢迎来到直播间。"
-			if m.config.TTS.Provider == "piper" {
-				text = "Hello, this is a speech preview. Welcome to the live stream."
-			}
-			m.ttsError(r.manager.Enqueue(text))
+			m.ttsError(r.manager.Enqueue(app.VoicePreviewText(m.config.TTS.Provider)))
 		}
 	}
 	if !r.enabled || r.room <= 0 || r.history == nil || r.listener == nil || r.loading || r.manager == nil {
 		return nil
 	}
 	revision := r.listener.Snapshot().Revision
-	if r.loaded && r.revision == revision {
+	if r.cursor.Ready(r.room) && r.revision == revision {
 		return nil
 	}
 	r.loading = true
 	r.request++
-	msg := ttsEventsMsg{owner: r, request: r.request, generation: r.generation, room: r.room, revision: revision, baseline: !r.loaded, latest: r.latest}
+	msg := ttsEventsMsg{owner: r, request: r.request, generation: r.generation, room: r.room, revision: revision, cursor: r.cursor}
 	history := r.history
 	return func() tea.Msg {
-		if msg.baseline {
-			msg.latest, msg.err = history.LatestSequence(msg.room)
-			return msg
-		}
-		msg.events, msg.err = history.PageAfter(msg.room, 0, msg.latest, 64)
-		if len(msg.events) != 0 {
-			msg.latest = msg.events[0].Sequence
-			slices.Reverse(msg.events)
-		}
+		msg.events, msg.err = msg.cursor.Read(history, msg.room)
 		return msg
 	}
 }
@@ -299,26 +288,9 @@ func (m *Model) handleTTSEvents(msg ttsEventsMsg) tea.Cmd {
 		m.ttsError(fmt.Errorf(i18n.T(i18n.TTSReadEventsFailed), msg.err))
 		return nil
 	}
-	r.loaded, r.latest, r.revision = true, msg.latest, msg.revision
-	if !r.enabled || r.manager == nil {
-		return nil
-	}
-	blocked := m.config.Blocklist.TTSMatcher()
-	for _, event := range msg.events {
-		if event.Deleted || event.RoomID != r.room || !presentation.Enabled(r.disabled, event) || blocked.Blocks(event) {
-			continue
-		}
-		rendered, err := m.outputTemplates.RenderTTS(event)
-		if err != nil {
-			m.warnOutputTemplates(err)
-		}
-		text := presentation.PlainText(rendered, tts.MaxTextRunes-1)
-		if text == "" {
-			continue
-		}
-		if err := r.manager.Enqueue(text); err != nil && !errors.Is(err, tts.ErrQueueFull) {
-			m.ttsError(err)
-		}
+	r.cursor, r.revision = msg.cursor, msg.revision
+	if r.enabled && r.manager != nil && len(msg.events) != 0 {
+		r.cursor.Speak(r.manager, m.outputTemplates, msg.events, r.disabled, m.config.Blocklist.TTSMatcher(), m.warnOutputTemplates, m.ttsError)
 	}
 	return nil
 }

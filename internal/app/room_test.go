@@ -12,6 +12,26 @@ import (
 	"arcana-world/internal/store"
 )
 
+func TestRecentAreasOnlyUseCurrentDirectory(t *testing.T) {
+	all := []domain.Area{{ID: 1, Name: "one"}, {ID: 1, Name: "alias"}, {ID: 2, Name: "two"}, {ID: 3, Name: "three"}}
+	remote := []domain.Area{{ID: 3}, {ID: 1}}
+	local := []domain.Area{{ID: 1}, {ID: 10, Name: "removed"}, {ID: 2, Name: "stale"}}
+	got := areaCatalog(all, remote, local)
+	if !slices.Equal(got.Recent, []domain.Area{{ID: 3, Name: "three"}, {ID: 1, Name: "one"}, {ID: 2, Name: "two"}}) || len(got.All) != 3 {
+		t.Fatalf("stale or duplicate category in selection: %+v", got)
+	}
+}
+
+func TestViewerMatchRejectsAmbiguousNameOrUID(t *testing.T) {
+	users := []bili.RoomUser{{UID: 42, Name: "Alice"}, {UID: 12, Name: "42"}}
+	if _, err := matchViewer(users, "42"); err == nil {
+		t.Fatal("accepted a name and UID identifying different viewers")
+	}
+	if match, err := matchViewer(users, "12"); err != nil || match.UID != 12 {
+		t.Fatal("did not select the only exact match")
+	}
+}
+
 func TestSaveRoomKeepsCommittedFieldsAfterTagRejection(t *testing.T) {
 	storage, err := store.Open(t.TempDir(), store.Options{CredentialBackend: "memory"})
 	if err != nil {

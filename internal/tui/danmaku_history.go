@@ -5,9 +5,9 @@ import (
 	"strings"
 	"time"
 
+	"arcana-world/internal/app"
 	"arcana-world/internal/danmaku"
 	"arcana-world/internal/i18n"
-	"arcana-world/internal/presentation"
 	"charm.land/bubbles/v2/textinput"
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
@@ -166,12 +166,12 @@ func (m *Model) readChatHistory() tea.Cmd {
 	m.mode = "chat-history"
 	b.inputs[b.focus].Blur()
 	m.view.GotoTop()
-	h, showOther, blocked := m.chat.history, m.config.DanmakuShowOther, m.config.Blocklist.DisplayMatcher()
+	h, filter := m.chat.history, app.NewChatFilter(&m.config)
 	return func() tea.Msg {
 		if h == nil {
 			return chatHistoryMsg{browser: b, request: request, err: fmt.Errorf("%s", i18n.T(i18n.DanmakuError))}
 		}
-		entries, err := h.Range(start, end.Add(time.Second-time.Nanosecond), 0, func(e danmaku.Event) bool { return presentation.ChatEventVisible(e, showOther) && !blocked.Blocks(e) })
+		entries, err := h.Range(start, end.Add(time.Second-time.Nanosecond), 0, filter.Visible)
 		return chatHistoryMsg{browser: b, request: request, entries: entries, err: err}
 	}
 }

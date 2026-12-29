@@ -161,15 +161,18 @@ func PreviewVoice(ctx context.Context, s *store.Store, settings tts.Settings, pr
 		return err
 	}
 	defer func() { err = errors.Join(err, synth.Close(), player.Close()) }()
-	text := "你好，这是语音播报试听。欢迎来到直播间。"
-	if settings.Provider == "piper" || i18n.Language() == "en" {
-		text = "Hello, this is a speech preview. Welcome to the live stream."
-	}
-	audio, err := synth.Synthesize(ctx, text)
+	audio, err := synth.Synthesize(ctx, VoicePreviewText(settings.Provider))
 	if err != nil {
 		return err
 	}
 	return player.Play(ctx, audio)
+}
+
+func VoicePreviewText(provider string) string {
+	if provider == "piper" || i18n.Language() == "en" {
+		return "Hello, this is a speech preview. Welcome to the live stream."
+	}
+	return "你好，这是语音播报试听。欢迎来到直播间。"
 }
 
 // VoiceModelProgress 给终端和桌面使用相同的阶段名称与进度单位。

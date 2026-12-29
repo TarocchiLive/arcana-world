@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"arcana-world/internal/app"
 	"arcana-world/internal/bili"
 	"arcana-world/internal/i18n"
 	"charm.land/bubbles/v2/viewport"
@@ -84,10 +85,7 @@ func (m *Model) refreshRoomMembers() tea.Cmd {
 		return nil
 	}}
 	return work(m, op, func(ctx context.Context) (bili.RoomMemberList, error) {
-		if s.fleet {
-			return s.client.RoomFleet(ctx, s.roomID)
-		}
-		return s.client.RoomMembers(ctx, s.roomID)
+		return app.RoomMembers(ctx, s.client, s.roomID, s.fleet)
 	})
 }
 
@@ -121,15 +119,7 @@ func (m *Model) roomMembersView() string {
 	}
 	rows = append(rows, m.theme.hintText(fmt.Sprintf(i18n.T(total), s.list.Total), width), "")
 	for _, member := range s.list.Members {
-		var role i18n.Key
-		switch member.GuardLevel {
-		case 1:
-			role = i18n.MembersGovernor
-		case 2:
-			role = i18n.MembersAdmiral
-		case 3:
-			role = i18n.MembersCaptain
-		}
+		role := app.GuardRole(member.GuardLevel)
 		name := fmt.Sprintf("#%d  %s", member.Rank, selectionText(member.Name))
 		if role != "" {
 			name += " · " + i18n.T(role)

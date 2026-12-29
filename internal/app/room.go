@@ -10,6 +10,8 @@ import (
 	"arcana-world/internal/bili"
 	"arcana-world/internal/domain"
 	"arcana-world/internal/i18n"
+	"arcana-world/internal/journal"
+	"arcana-world/internal/presentation"
 )
 
 // FetchRoom 在标签读取失败时仍返回已确认的房间状态；nil 标签表示未读取成功。
@@ -33,7 +35,57 @@ func LoadAreas(ctx context.Context, client *bili.Client, roomID int64, local []d
 		return AreaCatalog{}, err
 	}
 	recent, historyErr := client.RecentAreas(ctx, roomID, all)
-	return AreaCatalog{All: all, Recent: append(recent, local...), HistoryErr: historyErr}, nil
+	catalog := areaCatalog(all, recent, local)
+	catalog.HistoryErr = historyErr
+	return catalog, nil
+}
+
+// 目录和远端历史由本次请求独占。仅使用目录中的编号和名称，按远端、本地顺序去重。
+func areaCatalog(all, recent, local []domain.Area) AreaCatalog {
+	index := make(map[int64]int, len(all))
+	catalog := AreaCatalog{All: all[:0], Recent: recent[:0]}
+	for _, area := range all {
+		if _, exists := index[area.ID]; exists {
+			continue
+		}
+		index[area.ID] = len(catalog.All)
+		catalog.All = append(catalog.All, area)
+	}
+	for _, history := range [][]domain.Area{recent, local} {
+		for _, area := range history {
+			if i, ok := index[area.ID]; ok {
+				catalog.Recent = append(catalog.Recent, catalog.All[i])
+				delete(index, area.ID)
+			}
+		}
+	}
+	return catalog
+}
+
+// ApplyStart 在平台确认后才更新直播状态。解析推流信息失败也已开播，但不能沿用旧密钥；
+// OBS 失败不影响已取得的推流信息。
+func (out *StartOutcome) ApplyStart(room *domain.Room, err error) (*domain.Stream, bool) {
+	if err != nil && !bili.Committed(err) {
+		return nil, false
+	}
+	room.Live = true
+	if err != nil {
+		return nil, true
+	}
+	return &out.Stream, true
+}
+
+// ApplyCover 只有发布成功才能丢弃草稿；平台审核状态解析失败时也保留刚提交的封面。
+func ApplyCover(room *domain.Room, update bili.CoverUpdate, err error) bool {
+	if err != nil && !bili.Committed(err) {
+		return false
+	}
+	room.CoverURL = update.URL
+	room.CoverStatus = presentation.PlainText(journal.Redact(update.Status), 64)
+	if update.Reason != "" {
+		room.CoverStatus += " · " + presentation.PlainText(journal.Redact(update.Reason), 200)
+	}
+	return true
 }
 
 // prependRecent 保留其他所有条目，包括它们之间的重复项。

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"arcana-world/internal/app"
 	"arcana-world/internal/bili"
 	"arcana-world/internal/coverimage"
 	"arcana-world/internal/i18n"
@@ -49,21 +50,12 @@ func coverUploadOperation() operation[bili.CoverUpdate] {
 }
 
 func (m *Model) handleCoverUploadResult(value bili.CoverUpdate, err error, label i18n.Key) tea.Cmd {
-	if bili.Committed(err) {
-		m.room.CoverURL, m.room.CoverStatus = value.URL, value.Status
+	if app.ApplyCover(m.room, value, err) {
 		m.cover, m.mode = nil, "cover"
 	}
 	if cmd, failed := m.resultError(label, err); failed {
 		return cmd
 	}
-	update := value
-	m.room.CoverURL = update.URL
-	m.room.CoverStatus = update.Status
-	if update.Reason != "" {
-		m.room.CoverStatus += " · " + m.safe(update.Reason)
-	}
-	m.cover = nil
-	m.mode = "cover"
 	m.log(i18n.T(i18n.TUILogCoverSubmitted) + m.room.CoverStatus)
 	return m.finishResult()
 }
