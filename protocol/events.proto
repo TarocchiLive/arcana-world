@@ -1,0 +1,14 @@
+syntax = "proto3";
+package native;
+option go_package = "arcana-world/internal/ipc/wire";
+
+message ChatFeed {
+  int64 room_id = 1; bool connected = 2; string audience = 3;
+  repeated ChatMessage messages = 4; bool reset = 5; uint32 limit = 6;
+}
+message ChatMessage {
+  uint64 sequence = 1; int64 uid = 2; string name = 3; string medal = 4;
+  string time = 5; string kind = 6; string text = 7;
+  reserved 8;
+  bool mystery = 9; bool deleted = 10;
+}

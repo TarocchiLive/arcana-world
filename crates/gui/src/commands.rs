@@ -50,6 +50,7 @@ pub(super) fn action_label(action: Action) -> &'static str {
         Action::UnlockOverlay => tr("解锁浮层", "Unlock overlay"),
         Action::SaveTheme => tr("保存外观", "Save appearance"),
         Action::LoginLink => tr("复制验证链接", "Copy verification link"),
+        Action::CancelRelease => tr("取消轻量模式切换", "Cancel switching to Lite Mode"),
     }
 }
 
