@@ -1,0 +1,4 @@
+1 ICON "arcana-world.ico"
+#ifdef ARCANA_TRAY_HOST
+1 24 "arcana-world.manifest"
+#endif

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Arcana World
+Exec=arcana-world --gui
+Icon=org.tarocchilive.arcana-world
+StartupWMClass=org.tarocchilive.arcana-world
+Terminal=false
+Categories=AudioVideo;
