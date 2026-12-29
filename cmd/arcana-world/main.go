@@ -1,3 +1,5 @@
+//go:build nativegui && cgo
+
 // Arcana World 是采用 GPL-3.0-only 的直播控制台。
 package main
 
@@ -16,6 +18,7 @@ import (
 
 	"arcana-world/internal/app"
 	"arcana-world/internal/bili"
+	"arcana-world/internal/desktop"
 	"arcana-world/internal/i18n"
 	"arcana-world/internal/journal"
 	"arcana-world/internal/overlay"
@@ -30,8 +33,10 @@ var version = "0.4.8"
 
 var logger = journal.Logger("main")
 
-// 仅完整版本注册原生窗口，最小版本不依赖 cgo。
-var runNativeGUI func(context.Context, *store.Store, *journal.Log, app.DesktopOptions) error
+func init() {
+	// AppKit 托盘事件循环必须在进程初始线程运行。
+	runtime.LockOSThread()
+}
 
 // logRunFailure 记录 runArgs 返回的错误；调用时日志必须仍处于打开状态。
 func logRunFailure(err *error) {
@@ -88,10 +93,6 @@ func logStarted(info startupInfo) {
 		attrs = append(attrs, "config_err", info.configErr)
 	}
 	logger.Info("application started", attrs...)
-}
-
-func run() (err error) {
-	return runArgs(os.Args[1:])
 }
 
 func runArgs(args []string) (err error) {
@@ -205,9 +206,6 @@ func runArgs(args []string) (err error) {
 			ttsOverride = enableTTS
 		}
 	})
-	if (*enableGUI || *defaultGUI) && runNativeGUI == nil {
-		return errors.New(i18n.T(i18n.CLIGUIUnavailable))
-	}
 	if *defaultTUI || *defaultGUI {
 		conflict := false
 		flags.Visit(func(f *flag.Flag) {
@@ -263,7 +261,7 @@ func runArgs(args []string) (err error) {
 	// 模型尚未接管日志时的失败记录；接管后日志已关闭，记录会被丢弃，由模型之后的同名 defer 负责。
 	defer logRunFailure(&err)
 	s, err := store.Open(resolvedDir, options)
-	useGUI := *enableGUI || (err == nil && !*enableTUI && runNativeGUI != nil && s.DefaultUI() == "gui")
+	useGUI := *enableGUI || (err == nil && !*enableTUI && s.DefaultUI() == "gui")
 	logStarted(startupInfo{
 		dir: resolvedDir, logPath: disk.Path(), logLevel: *logLevel, useGUI: useGUI, configErr: err, credentialBackend: *credentialBackend,
 		proxy: options.Overrides.Proxy, obsAutoConnect: options.Overrides.OBSAutoConnect, obsAutoStream: options.Overrides.OBSAutoStream,
@@ -275,7 +273,7 @@ func runArgs(args []string) (err error) {
 	if useGUI {
 		log := disk
 		disk = nil // 原生入口与终端模型一样接管日志和目录锁。
-		return runNativeGUI(ctx, s, log, app.DesktopOptions{
+		return desktop.Run(ctx, s, log, app.DesktopOptions{
 			Version: currentVersion(), CheckUpdate: uiUpdateCheck, WebSocketAddr: *websocketAddr,
 			OverlayExecutable: *overlayExecutable, Overlay: overlayOverride, TTS: ttsOverride,
 		})
@@ -316,8 +314,9 @@ func runArgs(args []string) (err error) {
 	}
 	return err
 }
+
 func main() {
-	if err := run(); err != nil {
+	if err := runArgs(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, "arcana-world:", err)
 		os.Exit(1)
 	}
