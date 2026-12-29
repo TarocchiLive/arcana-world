@@ -144,7 +144,7 @@ type Model struct {
 	qrGeneration             int
 	qr                       *domain.QR
 	qrText                   string
-	qrPollCode               int // 上一次登录轮询状态码，仅用于记录状态变化
+	qrScanned                bool
 	qrImageOpening           bool
 	faceURL                  string
 	pendingAccount           *domain.Account
@@ -495,8 +495,8 @@ func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 		return m, msg.apply(m)
 	case pollTick:
 		if msg.generation == m.qrGeneration && m.mode == "qr" && !m.busy && m.qr != nil {
-			key := m.qr.Key
-			return m, work(m, pollOperation(), func(ctx context.Context) (domain.LoginPoll, error) { return m.client.PollQR(ctx, key) })
+			key, client := m.qr.Key, m.client
+			return m, work(m, pollOperation(), func(ctx context.Context) (app.LoginProgress, error) { return app.PollLogin(ctx, client, key) })
 		}
 	case tea.MouseMsg:
 		return m, m.mouse(msg)

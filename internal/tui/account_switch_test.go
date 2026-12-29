@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"arcana-world/internal/app"
 	"arcana-world/internal/domain"
 	"arcana-world/internal/journal"
 	"arcana-world/internal/store"
@@ -124,7 +125,7 @@ func TestAccountSwitchConfirmationCoversSavedAndQRAccounts(t *testing.T) {
 		t.Fatal("cancel lost the current account's draft")
 	}
 	m.mode = "qr"
-	cmd := (taskResult[domain.LoginPoll]{operation: pollOperation(), value: domain.LoginPoll{Code: 0, Account: &target}}).apply(m)
+	cmd := (taskResult[app.LoginProgress]{operation: pollOperation(), value: app.LoginProgress{Scanned: true, Account: &target}}).apply(m)
 	if cmd != nil || m.mode != "confirm" {
 		t.Fatal("QR login bypassed switch confirmation")
 	}
