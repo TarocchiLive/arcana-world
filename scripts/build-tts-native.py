@@ -13,7 +13,7 @@ import urllib.request
 import zipfile
 
 ASSETS = Path(__file__).resolve().parent / "tts-native"
-MANIFEST = json.loads((ASSETS / "sources.json").read_text())
+MANIFEST = json.loads((ASSETS / "sources.json").read_text(encoding="utf-8"))
 RID = {("darwin", "arm64"): "osx-arm64", ("linux", "amd64"): "linux-x64",
        ("linux", "arm64"): "linux-arm64", ("windows", "amd64"): "win-x64",
        ("windows", "arm64"): "win-arm64"}
@@ -22,14 +22,14 @@ RID = {("darwin", "arm64"): "osx-arm64", ("linux", "amd64"): "linux-x64",
 def download(name, cache):
     spec = MANIFEST[name]
     path = cache / name
-    if not path.exists():
-        with urllib.request.urlopen(spec["url"], timeout=120) as response:
-            data = response.read()
-        if hashlib.sha256(data).hexdigest() != spec["sha256"]:
-            raise SystemExit(f"SHA256 mismatch: {name}")
-        path.write_bytes(data)
-    if hashlib.sha256(path.read_bytes()).hexdigest() != spec["sha256"]:
-        raise SystemExit(f"SHA256 mismatch: {path}")
+    if path.is_file() and sha256(path) == spec["sha256"]:
+        return path
+    print(f"Downloading {name}...", flush=True)
+    with urllib.request.urlopen(spec["url"], timeout=120) as response:
+        data = response.read()
+    if hashlib.sha256(data).hexdigest() != spec["sha256"]:
+        raise SystemExit(f"SHA256 mismatch: {name}")
+    path.write_bytes(data)
     return path
 
 
@@ -43,7 +43,7 @@ def verify_pins(build):
         raise SystemExit(f"No FetchContent records under {build / '_deps'}")
     for record in records:
         name = record.parent.name.removesuffix("-subbuild")
-        hashes = {value.lower() for value in re.findall(r"SHA256=([0-9a-fA-F]{64})", record.read_text())}
+        hashes = {value.lower() for value in re.findall(r"SHA256=([0-9a-fA-F]{64})", record.read_text(encoding="utf-8"))}
         if not hashes:
             raise SystemExit(f"FetchContent record has no SHA256: {record}")
         if not hashes & pinned.get(name, set()):
@@ -52,18 +52,18 @@ def verify_pins(build):
 
 
 def replace(path, before, after, count=1):
-    text = path.read_text()
+    text = path.read_text(encoding="utf-8")
     if text.count(before) != count:
         raise SystemExit(f"Pinned sherpa source no longer matches patch: {path}")
-    path.write_text(text.replace(before, after))
+    path.write_text(text.replace(before, after), encoding="utf-8")
 
 
-def patch_espeak(build):
+def patch_espeak(source):
     # MSVC 14.52 起，#if 中调用未定义的函数式宏会报错；MSVC 没有 include_next，兼容头应视为无下一同名头文件。
     guard = "#ifndef __has_include_next\n#define __has_include_next(header) 0\n#endif\n"
     for name in ("endian.h", "getopt.h", "unistd.h"):
-        path = build / "_deps/espeak_ng-src/src/include/compat" / name
-        text = path.read_text()
+        path = source / "src/include/compat" / name
+        text = path.read_text(encoding="utf-8")
         if guard in text:
             continue
         replace(path, f"#if __has_include_next(<{name}>)", guard + f"#if __has_include_next(<{name}>)")
@@ -243,16 +243,32 @@ def windows_generator():
     return generators[major]
 
 
-def main():
-    if len(sys.argv) != 5:
-        raise SystemExit("Usage: build-tts-native.py BUILD_DIR STAGING_DIR GOOS GOARCH")
-    work, staging = (Path(value).resolve() for value in sys.argv[1:3])
-    goos, goarch = sys.argv[3:]
-    rid = RID.get((goos, goarch))
-    if not rid:
-        raise SystemExit(f"WebGPU native build unsupported: {goos}/{goarch}")
-    work.mkdir(parents=True, exist_ok=True)
-    staging.mkdir(parents=True, exist_ok=True)
+def sha256(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def cache_key(goos, goarch):
+    # 外部源码、离线目录和自定义 CMake 参数可在原路径变化，交给调用方（如 Nix）缓存。
+    if any(os.environ.get(name) for name in ("TTS_SHERPA_SOURCE", "TTS_NATIVE_DEPS_DIR", "TTS_WEBGPU_PACKAGE",
+                                            "TTS_MSVC_LICENSE_FILE", "TTS_MSVC_REDIST_DIR", "TTS_NATIVE_CMAKE_ARGS",
+                                            "CMAKE_TOOLCHAIN_FILE")):
+        return None
+    files = (Path(__file__), ASSETS / "sources.json", ASSETS / "arcana-webgpu.h")
+    env = ("CC", "CXX", "CFLAGS", "CXXFLAGS", "LDFLAGS", "TTS_NATIVE_CMAKE_GENERATOR", "VisualStudioVersion",
+           "VCToolsRedistDir", "SDKROOT", "MACOSX_DEPLOYMENT_TARGET", "NIX_CFLAGS_COMPILE")
+    return [goos, goarch, *(sha256(path) for path in files), *(os.environ.get(name) for name in env)]
+
+
+def cache_record(key, staging):
+    files = {path.relative_to(staging).as_posix(): sha256(path) for path in staging.rglob("*") if path.is_file()}
+    return json.dumps({"key": key, "files": files}, sort_keys=True).encode()
+
+
+def build(work, staging, goos, goarch, rid):
     source = source_tree(work)
     generator = os.environ.get("TTS_NATIVE_CMAKE_GENERATOR") or (windows_generator() if goos == "windows" else "Ninja")
     args = ["cmake", "-S", str(source), "-B", str(work / "build"), "-G", generator,
@@ -274,15 +290,20 @@ def main():
     dependencies = os.environ.get("TTS_NATIVE_DEPS_DIR")
     if dependencies:
         for path in Path(dependencies).resolve().iterdir():
-            if path.is_dir():
-                args += [f"-DFETCHCONTENT_SOURCE_DIR_{path.name.upper()}={path}"]
+            if not path.is_dir():
+                continue
+            if goos == "windows" and path.name == "espeak_ng":
+                # 离线依赖可能只读，仅修改构建目录中的私有副本。
+                path = shutil.copytree(path, work / "build/espeak_ng", copy_function=shutil.copyfile)
+                patch_espeak(path)
+            args += [f"-DFETCHCONTENT_SOURCE_DIR_{path.name.upper()}={path}"]
         args += ["-DFETCHCONTENT_FULLY_DISCONNECTED=ON"]
     args += shlex.split(os.environ.get("TTS_NATIVE_CMAKE_ARGS", ""))
     subprocess.check_call(args, env=native_env)
     if not dependencies:
         verify_pins(work / "build")
         if goos == "windows":
-            patch_espeak(work / "build")
+            patch_espeak(work / "build/_deps/espeak_ng-src")
     subprocess.check_call(["cmake", "--build", str(work / "build"), "--config", "Release",
                            "--target", "sherpa-onnx-c-api", "--parallel", os.environ.get("BUILD_JOBS", "2")],
                           env=native_env)
@@ -300,8 +321,10 @@ def main():
     required = "sherpa-onnx-c-api.dll" if goos == "windows" else "libsherpa-onnx-c-api." + ("dylib" if goos == "darwin" else "so")
     if required not in copied:
         raise SystemExit(f"Native build did not produce {required}")
-    package = os.environ.get("TTS_WEBGPU_PACKAGE") or download("webgpu", work)
-    if hashlib.sha256(Path(package).read_bytes()).hexdigest() != MANIFEST["webgpu"]["sha256"]:
+    package = os.environ.get("TTS_WEBGPU_PACKAGE")
+    if not package:
+        package = download("webgpu", work)
+    elif sha256(Path(package)) != MANIFEST["webgpu"]["sha256"]:
         raise SystemExit("WebGPU package SHA256 mismatch")
     with zipfile.ZipFile(package) as archive:
         prefix = f"runtimes/{rid}/native/"
@@ -315,6 +338,34 @@ def main():
     if goos == "windows":
         windows_crt(staging, goarch)
     collect_notices(work, source, staging)
+
+
+def main():
+    if len(sys.argv) != 4:
+        raise SystemExit("Usage: build-tts-native.py BUILD_DIR GOOS GOARCH")
+    work = Path(sys.argv[1]).resolve()
+    goos, goarch = sys.argv[2:]
+    rid = RID.get((goos, goarch))
+    if not rid:
+        raise SystemExit(f"WebGPU native build unsupported: {goos}/{goarch}")
+    staging = work / "stage"
+    marker = work / "cache.json"
+    key = cache_key(goos, goarch)
+    if key and marker.is_file() and marker.read_bytes() == cache_record(key, staging):
+        print(f"Using cached TTS runtime for {goos}/{goarch}")
+        return
+
+    # 输入变化时清掉旧 CMake 配置和依赖；只有成功收集运行库和许可后才发布缓存标记。
+    marker.unlink(missing_ok=True)
+    for directory in (staging, work / "build"):
+        if directory.exists():
+            shutil.rmtree(directory)
+    staging.mkdir(parents=True)
+    build(work, staging, goos, goarch, rid)
+    if key:
+        temporary = work / "cache.tmp"
+        temporary.write_bytes(cache_record(key, staging))
+        temporary.replace(marker)
 
 
 if __name__ == "__main__":

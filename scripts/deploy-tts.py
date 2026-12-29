@@ -70,7 +70,7 @@ def macos(root, binaries):
         subprocess.check_call(["codesign", "--force", "--sign", "-", str(binary)])
 
 
-def linux(root, binaries, source):
+def linux(root, binaries):
     from deploy_linux import SYSTEM, licenses, output as linux_output, runtime_library
     queue = [(binary, binary) for binary in binaries]
     seen = set()
@@ -104,7 +104,7 @@ def linux(root, binaries, source):
                 original = Path(filename)
                 shutil.copy2(original, dest)
                 dest.chmod(0o755)
-                if not original.resolve().is_relative_to(source.resolve()):
+                if not original.resolve().is_relative_to(root):
                     licensed.add(original)
                 queue.append((original, dest))
     # RUNPATH 只解析直接依赖，每个副本都必须使用包内路径（libstdc++ 也依赖 libgcc_s）。
@@ -148,16 +148,14 @@ def main():
               "windows": "onnxruntime_providers_webgpu.dll"}[goos]
     if not (lib / plugin).is_file():
         raise SystemExit(f"Missing WebGPU provider: {lib / plugin}")
-    if lib != staging and (lib / "licenses").exists():
-        shutil.copytree(lib / "licenses", staging / "licenses", dirs_exist_ok=True)
+    shutil.copytree(lib / "licenses", staging / "licenses")
     source = module(platform)
     for pattern in patterns[goos]:
         matches = list(lib.glob(pattern))
         if not matches and pattern != "*.so.*":
             raise SystemExit(f"Missing pinned native library: {lib / pattern}")
         for path in matches:
-            if lib != staging:
-                shutil.copy2(path, staging / path.name)
+            shutil.copy2(path, staging / path.name)
             (staging / path.name).chmod(0o755)
     notices(staging, source)
     if goos == "darwin":
@@ -168,9 +166,9 @@ def main():
     if goos == "darwin":
         macos(staging, binaries)
     elif goos == "linux":
-        # 原生库的 SONAME 可能带版本，先通过原始目录解析完整依赖。
-        os.environ["LD_LIBRARY_PATH"] = str(lib) + ":" + os.environ.get("LD_LIBRARY_PATH", "")
-        linux(staging, binaries, lib)
+        # 只解析暂存目录中的运行库，缓存原件保持只读。
+        os.environ["LD_LIBRARY_PATH"] = str(staging) + ":" + os.environ.get("LD_LIBRARY_PATH", "")
+        linux(staging, binaries)
     else:
         windows(staging, binaries)
     helper = Path("arcana-world-tts" + (".exe" if goos == "windows" else ""))

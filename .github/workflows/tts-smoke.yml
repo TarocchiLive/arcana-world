@@ -15,8 +15,6 @@ on:
       - scripts/deploy-tts.py
       - scripts/deploy_linux.py
       - scripts/runtime_files.py
-      - scripts/native-deps.json
-      - scripts/native-deps.py
       - scripts/tts-native/**
       - go.mod
       - go.sum

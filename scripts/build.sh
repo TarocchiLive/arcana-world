@@ -18,37 +18,7 @@ tts             Build the speech helper and its runtime libraries (playback and 
 rtmpsrt         Deploy optional libsrt and its dependencies beside an existing TUI.
 
 Environment: GOOS, GOARCH, VERSION, OUT_DIR (default: bin), BUILD_JOBS (default: 2).
-Relative OUT_DIR paths are resolved from the project root.
-Desktop components require native Go, C/C++ and Rust (rust-toolchain.toml) toolchains.
-GPUI deployment requires Python 3. Set GPUI_DRIVER_BUILD=1 only for trusted GUI automation builds.
-Linux GPUI builds need pkg-config, FreeType, fontconfig, Wayland, XCB and xkbcommon-x11 development files.
-Windows GPUI builds need Python 3, the Windows SDK (fxc.exe), llvm-mingw (GUI_CC, GUI_CXX)
-and a matching Rust *-pc-windows-gnullvm toolchain.
-On Linux, gui and gui-window use system libraries; desktop and overlay-gpui bundle the Vulkan, EGL, GL,
-Wayland and Xcursor loaders. GPUI_SYSTEM_RUNTIME=0 forces portable libraries, 1 skips them.
-Portable Linux builds also require patchelf, pkg-config, and xkeyboard-config data.
-LINUX_LICENSE_DIR optionally supplies redistribution licenses and SOURCE.txt for non-Debian builds.
-RTMPSRT packaging requires SRT_LIBRARY and SRT_LICENSE_DIR (including SOURCE.txt).
-The normal TUI build does not require or bundle libsrt.
-Speech helper builds run on the target system and CPU.
-Speech GPU runtimes come from verified prebuilt packs listed in
-scripts/native-deps.json when they match the local build scripts. NATIVE_DEPS=auto (default)
-builds missing or outdated packs from source, prebuilt requires the packs, and source always builds.
-Source builds of the speech runtime require Python 3, CMake >= 3.24, Ninja, and a C/C++ compiler.
-Windows builds use a MinGW-w64 compiler for the helper: set TTS_CC, TTS_CXX, and TTS_OBJDUMP
-(CI uses llvm-mingw). Source builds of the Windows GPU runtime also need Visual Studio 2022 or 2026 C++ tools
-for the target CPU; its runtime DLLs come from VCToolsRedistDir (override: TTS_MSVC_REDIST_DIR),
-which must contain x64/ or arm64/Microsoft.VC*.CRT. Redistributing them requires a licensed
-Visual Studio installation. TTS_MSVC_LICENSE_FILE supplies the Visual C++ runtime license offline;
-otherwise it is downloaded from Microsoft.
-GPU support: macOS 14+ on Apple Silicon, and Linux and Windows on x64 or ARM64.
-Intel macOS and 32-bit Windows are not supported.
-Linux also requires the Vulkan loader, patchelf and the distribution's package license data.
-TTS_VULKAN_LIBRARY optionally supplies the full path to libvulkan.so.1 for Linux packaging.
-Linux packages bundle non-glibc dependencies with relative runtime paths; LD_LIBRARY_PATH is not required to run them.
-TTS_SHERPA_SOURCE supplies unpacked sherpa-onnx sources, and TTS_WEBGPU_PACKAGE supplies the WebGPU NuGet package.
-TTS_NATIVE_DEPS_DIR supplies unpacked CMake dependencies for offline builds.
-TTS_NATIVE_CMAKE_ARGS passes extra options to the native CMake build.
+See docs/building.md for toolchains, deployment and offline builds.
 EOF
 }
 
@@ -128,21 +98,11 @@ build_tts() (
   if [[ "$GOOS" == windows ]]; then
     export CGO_LDFLAGS="${CGO_LDFLAGS:-} -static-libgcc"
   fi
-  local stage_dir native_dir status=0
-  mkdir -p "$out_dir"
+  local stage_dir native_dir="$out_dir/.tts-native-$GOOS-$GOARCH"
+  python3 scripts/build-tts-native.py "$native_dir" "$GOOS" "$GOARCH"
   stage_dir="$(mktemp -d "$out_dir/.tts-stage.XXXXXX")"
   trap 'rm -rf -- "$stage_dir"' EXIT
-  python3 scripts/native-deps.py fetch tts "$GOOS" "$GOARCH" "$stage_dir" || status=$?
-  if (( status == 3 )); then
-    # 源码构建结果保留在工作目录，依赖工作流从这里打包。
-    native_dir="$out_dir/.tts-native-$GOOS-$GOARCH"
-    rm -rf -- "$native_dir/stage"
-    python3 scripts/build-tts-native.py "$native_dir" "$native_dir/stage" "$GOOS" "$GOARCH"
-    cp -R "$native_dir/stage/." "$stage_dir/"
-  elif (( status != 0 )); then
-    exit "$status"
-  fi
-  export TTS_NATIVE_DIR="$stage_dir"
+  export TTS_NATIVE_DIR="$native_dir/stage"
   build_go arcana-world-tts "$stage_dir/arcana-world-tts$suffix" 1 tts "$ldflags"
   python3 scripts/deploy-tts.py "$stage_dir" "$out_dir/libexec" "$GOOS" "$GOARCH"
 )
