@@ -9,7 +9,7 @@ import (
 	"unicode/utf8"
 )
 
-// MaxTextBytes 限制单个状态的文本大小；协议另有包含 JSON 转义开销的帧上限。
+// MaxTextBytes 限制单个状态的文本大小；协议另有限制整个快照的帧上限。
 const MaxTextBytes = 1024 * 1024
 
 // MaxChatMessages 限制浮层快照携带的弹幕条数；面板实际显示条数由高度和精美浮层的可见消息数决定。
@@ -108,8 +108,8 @@ type Config struct {
 	Backend  Backend           `json:"backend"`
 	Elegant  ElegantAppearance `json:"elegant"`
 	Text     string            `json:"text"`
-	// 发言者附加信息使用 JSON 字符串保存，保持值快照可比较。
-	ChatMessages chatMessages `json:"chat_messages,omitempty"`
+	// 只读快照，复制配置或调整外观时不必重新编码弹幕资料。
+	ChatMessages *chatMessages `json:"chat_messages,omitempty"`
 	// TextRoles 为每个逻辑行指定一个角色：n/c/a/g/s；空值表示普通文本。
 	TextRoles       string   `json:"text_roles,omitempty"`
 	Colors          Colors   `json:"colors"`
@@ -153,8 +153,7 @@ func (cfg *Config) UnmarshalJSON(data []byte) error {
 	if err := validateChatMessages(decoded.Text, frame.Messages); err != nil {
 		return err
 	}
-	// 只转发校验过的字段值；Go 接受的 null 等原始表示不一定可被渲染器读取。
-	decoded.ChatMessages = encodeChatMessages(frame.Messages)
+	decoded.ChatMessages = snapshotMessages(frame.Messages, 0)
 	*cfg = Config(decoded)
 	return nil
 }

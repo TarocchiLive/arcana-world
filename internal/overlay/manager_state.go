@@ -19,7 +19,7 @@ func (m *Manager) setLocked(cfg Config) error {
 		logger.Warn("overlay config update rejected", "reason", "backend change", "from", m.cfg.Backend, "to", normalized.Backend)
 		return errors.New("overlay: backend changes require restarting the manager")
 	}
-	if normalized == m.cfg {
+	if normalized.equal(m.cfg) {
 		return nil
 	}
 	m.cfg = normalized
@@ -57,7 +57,7 @@ func (m *Manager) SetText(text string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	cfg := m.cfg
-	cfg.Text, cfg.TextRoles, cfg.ChatMessages = text, "", ""
+	cfg.Text, cfg.TextRoles, cfg.ChatMessages = text, "", nil
 	return m.setLocked(cfg)
 }
 func (m *Manager) SetPosition(position Position) error {

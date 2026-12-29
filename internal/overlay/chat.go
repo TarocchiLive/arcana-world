@@ -6,6 +6,9 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"arcana-world/internal/ipc/wire"
+	"google.golang.org/protobuf/proto"
 )
 
 // MaxEmotesPerLine 限制精美浮层每行的图片数，超出部分继续显示文字。
@@ -37,13 +40,27 @@ type Emote struct {
 	URL   string `json:"url"`
 }
 
-type chatMessages string
+// 不向调用方暴露可变切片，保持配置可按值传递。
+type chatMessages struct{ rows []*wire.OverlayMessage }
 
-func (messages chatMessages) MarshalJSON() ([]byte, error) {
-	if messages == "" {
-		return []byte("null"), nil
+// JSON 仅供独立配置使用；托管模式直接复用生成的消息。
+func (m *chatMessages) MarshalJSON() ([]byte, error) { return json.Marshal(m.rows) }
+
+func (m *chatMessages) wireMessages() []*wire.OverlayMessage {
+	if m == nil {
+		return nil
 	}
-	return []byte(messages), nil
+	return m.rows
+}
+
+// 内容来源变化时可能生成等价的新快照，避免仅因指针变化而重绘。
+func (cfg Config) equal(other Config) bool {
+	if cfg.ChatMessages == other.ChatMessages {
+		return cfg == other
+	}
+	left, right := cfg.ChatMessages, other.ChatMessages
+	cfg.ChatMessages, other.ChatMessages = nil, nil
+	return cfg == other && slices.EqualFunc(left.wireMessages(), right.wireMessages(), func(a, b *wire.OverlayMessage) bool { return proto.Equal(a, b) })
 }
 
 // 按行顺序一次扫描正文，既不要跨行，也不能切开 UTF-8 字符。
@@ -95,15 +112,6 @@ func validChatSpan(line string, start, end int) bool {
 	return start >= 0 && start < end && end <= len(line) && utf8.RuneStart(line[start]) && (end == len(line) || utf8.RuneStart(line[end]))
 }
 
-func encodeChatMessages(messages []ChatMessage) chatMessages {
-	if len(messages) == 0 {
-		return ""
-	}
-	// 字段只有固定结构、整数和字符串，编码不会失败。
-	encoded, _ := json.Marshal(messages)
-	return chatMessages(encoded)
-}
-
 // AppendChat 在可选的状态区之后追加聊天，空白分隔行也占一个普通颜色角色。
 func (cfg *Config) AppendChat(text, roles string, messages []ChatMessage) {
 	if text == "" {
@@ -122,23 +130,34 @@ func (cfg *Config) AppendChat(text, roles string, messages []ChatMessage) {
 
 // SetChatMessages 保存不可变的消息附加信息；offset 是合并状态区的行数。
 func (cfg *Config) SetChatMessages(messages []ChatMessage, offset int) {
-	// 超额时优先保留最新行的图片，不更改渲染器共享的原有消息和正文。
-	remaining, copied := maxEmotesPerSnapshot, false
-	for i := len(messages) - 1; i >= 0; i-- {
-		message := messages[i]
-		count := min(len(message.Emotes), MaxEmotesPerLine, remaining)
-		remaining -= count
-		if offset != 0 || count != len(message.Emotes) {
-			if !copied {
-				messages = slices.Clone(messages)
-				copied = true
-			}
-			message.Line += offset
-			message.Emotes = message.Emotes[:count]
-			messages[i] = message
-		}
+	cfg.ChatMessages = snapshotMessages(messages, offset)
+}
+
+func snapshotMessages(messages []ChatMessage, offset int) *chatMessages {
+	if len(messages) == 0 {
+		return nil
 	}
-	cfg.ChatMessages = encodeChatMessages(messages)
+	// 超额时优先保留最新行的图片，不更改模板渲染器共享的原有消息和正文。
+	rows := make([]*wire.OverlayMessage, len(messages))
+	remaining := maxEmotesPerSnapshot
+	for i := len(messages) - 1; i >= 0; i-- {
+		m := &messages[i]
+		row := &wire.OverlayMessage{
+			Line: int32(m.Line + offset), Username: m.Username, AvatarUrl: m.AvatarURL,
+			MedalName: m.MedalName, MedalLevel: m.MedalLevel,
+			NameStart: int32(m.NameStart), NameEnd: int32(m.NameEnd), RoomId: m.RoomID, Sequence: m.Sequence,
+		}
+		count := min(len(m.Emotes), MaxEmotesPerLine, remaining)
+		if count > 0 {
+			row.Emotes = make([]*wire.OverlayEmote, count)
+			for j, e := range m.Emotes[:count] {
+				row.Emotes[j] = &wire.OverlayEmote{Start: int32(e.Start), End: int32(e.End), Url: e.URL}
+			}
+			remaining -= count
+		}
+		rows[i] = row
+	}
+	return &chatMessages{rows: rows}
 }
 
 // CopyChatContent 在调整外观时保留当前的文本、角色和发言者资料。
