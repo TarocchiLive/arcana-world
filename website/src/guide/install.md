@@ -6,14 +6,17 @@ description: "在 Windows、macOS 和 Linux 上安装、启动、升级和卸载
 
 ## 安装 {#install}
 
-从 [GitHub 最新版本](https://github.com/TarocchiLive/arcana-world/releases/latest)下载对应系统与架构的压缩包。以 Windows x64 为例：
+从 [GitHub Releases](https://github.com/TarocchiLive/arcana-world/releases/latest) 下载对应的压缩包，解压到单独的文件夹，保留主程序旁的 `libexec` 文件夹（图形界面、浮层和语音组件）。
 
-| 版本 | 文件名 | 包含内容 |
-| --- | --- | --- |
-| 最小版本 | `arcana-world-minimal-windows-amd64.zip` | 终端主程序，可管理直播、OBS、弹幕和 WebSocket 广播 |
-| 完整版本 | `arcana-world-windows-amd64.zip` | 同一主程序提供终端与原生 GUI，另附原生浮层、精美浮层和语音组件 |
+| 系统 | 文件名 |
+| --- | --- |
+| Windows x64 | `arcana-world-windows-amd64.zip` |
+| Windows ARM64 | `arcana-world-windows-arm64.zip` |
+| macOS（Apple 芯片） | `arcana-world-darwin-arm64.tar.xz` |
+| Linux x64 | `arcana-world-linux-amd64.tar.xz` |
+| Linux ARM64 | `arcana-world-linux-arm64.tar.xz` |
 
-Windows 和 Linux 的 ARM64 设备将 `amd64` 替换为 `arm64`。Apple 芯片的 Mac 选择 `darwin-arm64`。压缩包内没有外层文件夹，请先新建文件夹再解压到其中。以下以完整版本为例。
+Linux 解压示例使用 x64 文件名。Debian / Ubuntu 也可直接通过 APT 安装。
 
 ::: code-group
 
@@ -53,7 +56,7 @@ cd ~/arcana-world
 
 :::
 
-Windows 10 用户使用终端界面前，请先阅读[终端入门](/guide/terminal)，否则可能出现乱码。
+Windows 10 出现乱码时，改用 [Windows Terminal](/guide/terminal#win10)。
 
 ::: details 用 Scoop 或 Nix 安装
 Windows 上使用 Scoop：
@@ -72,24 +75,22 @@ nix build
 ./result/bin/arcana-world --tui
 ```
 
-使用 `nix build .#arcana-world` 可改为构建最小版本。Nix 构建的程序位于只读的 `/nix/store` 中，无法安装本地语音模型，完整版本仍可使用云端语音。
+Nix 安装目录只读，语音播报请选用在线音色。
 :::
 
 ### macOS：放行下载的程序 {#macos-quarantine}
 
-macOS 会为浏览器下载的程序添加隔离标记并阻止其运行。上文的 `xattr -dr com.apple.quarantine .` 会在解压后的文件夹中放行整套程序，包括浮层和语音辅助程序。仅在「系统设置」中允许主程序不够，语音播报可能没有声音。
-
-每次升级替换文件后，都需要在新文件夹中重新运行该命令。
+确认下载来源可信后，在解压目录中运行 `xattr -dr com.apple.quarantine .`，同时放行主程序、浮层和语音组件。
 
 ## 首次启动 {#first-launch}
 
 首次启动默认打开终端界面的「直播」页。按[快速上手：终端界面](/guide/start-tui)完成扫码登录、连接 OBS 和第一次开播。
 
-完整版本可在退出当前界面后，运行 `./arcana-world --gui`（Windows PowerShell：`.\arcana-world.exe --gui`）打开原生窗口。如何保存默认界面见[命令行参数](/reference/cli#launch)。
+要切换到原生窗口，退出后运行 `./arcana-world --gui`（Windows PowerShell：`.\arcana-world.exe --gui`）。可用 `--default-gui` [保存默认界面](/reference/cli#launch)。
 
 ## 升级 {#update}
 
-终端界面启动时自动检查更新，有新版本时标题旁显示「↑ 新版本」标签。按 `8` 打开「设置」，在「更新」中可关闭「启动时检查更新」或手动「检查更新」。手动检查的结果和失败原因可在「日志」页查看。
+终端标题旁出现「↑ 新版本」时，按安装方式升级。按 `8` 进入「设置」→「更新」，可手动检查更新或关闭启动时检查。
 
 ::: code-group
 

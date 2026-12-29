@@ -1,111 +1,98 @@
 # 架构概览
 
-Arcana World 的账号、直播间、OBS、弹幕和配置由 Go 管理。一次启动只运行一个界面：终端界面是 Go 的 Bubble Tea 模型；原生窗口是独立的 Rust/GPUI Kit 进程。浮层和语音是按需启动的子进程，不是打开原生窗口的前提。
+Go 主程序管理账号、直播间、OBS、弹幕和存储。终端界面直接在主程序内运行；图形界面由独立的 Rust 窗口进程显示。浮层和语音按需启动。
 
-[使用说明](../README.md) · [从源码构建](building.md) · [协作约定](../AGENTS.md)
+[构建指南](building.md) · [协作约定](../AGENTS.md)
 
 ## 入口与所有权
 
 | 位置 | 职责 |
 | --- | --- |
-| `cmd/arcana-world` | 解析参数、选择语言和界面、接收退出信号；也提供独立的 `--doctor` 和 `--check-update` |
-| `internal/tui` | 终端输入、视图和异步命令结果；`internal/termimage` 负责内联图片 |
-| `crates/gui` | 原生窗口、导航、表单草稿、弹窗和消息列表 |
-| `internal/desktop`、`internal/tray`、`crates/tray` | 常驻桌面会话、窗口交接与系统托盘 |
-| `internal/process`、`internal/ipc`、`crates/bridge` | 辅助进程管理、管道分帧与协议绑定 |
-| `internal/app` | 两个界面共用的账号和直播会话、房间编辑、设置保存、广播过滤与输出服务 |
-| `internal/bili`、`internal/obs`、`internal/rtmpsrt` | 平台 API 与弹幕连接、OBS WebSocket v5、可选的本地推流转发 |
-| `internal/domain`、`internal/config`、`internal/store`、`internal/journal` | 领域数据、偏好结构、持久化与凭据、诊断日志与目录锁 |
-| `internal/danmaku`、`internal/presentation`、`internal/broadcast` | 监听与历史、显示与输出规则、面向外部客户端的只读广播 |
-| `internal/coverimage`、`internal/helperpath` | 封面校验和缩放裁剪、安装目录与辅助程序定位 |
-| `internal/overlay`、`internal/tts` | 浮层和语音配置、进程管理、渲染与合成后端 |
+| `cmd/arcana-world` | 解析参数、选择界面、处理退出信号、诊断和检查更新 |
+| `internal/tui`、`internal/termimage` | Bubble Tea 终端界面与内联图片 |
+| `crates/gui` | GPUI 窗口、导航、表单和消息列表 |
+| `internal/desktop`、`internal/tray`、`crates/tray` | 桌面会话、窗口交接和系统托盘 |
+| `internal/process`、`internal/ipc`、`crates/bridge` | 进程管理、管道分帧和协议绑定 |
+| `internal/app` | 两个界面共用的业务会话、设置和输出服务 |
+| `internal/bili`、`internal/obs`、`internal/rtmpsrt` | 平台 API、OBS WebSocket v5 和本地推流转发 |
+| `internal/config`、`internal/store`、`internal/journal` | 配置、持久化、凭据、日志和目录锁 |
+| `internal/danmaku`、`internal/presentation`、`internal/broadcast` | 弹幕监听、历史、显示规则和只读广播 |
+| `internal/overlay`、`internal/tts` | 浮层渲染、语音合成与播放 |
 
-正常启动时，入口先锁定数据目录并打开日志，再读取 `config.json`、打开存储，将日志和锁交给所选界面。两个界面共用同一份账号、配置和历史，不能同时占用同一目录。`--config-dir` 可指定另一目录，默认是 `~/.arcana/world`。
+启动时先锁定数据目录 `~/.arcana/world`，打开日志和存储，再把资源交给所选界面。两个界面共用账号、配置和历史，同一目录一次只运行一个实例。`--config-dir` 可另选目录。
 
-- 未设置 `default_ui` 时进入终端。`--gui`、`--tui` 只覆盖本次启动；`--default-gui`、`--default-tui` 在目录锁保护下保存偏好后退出，不打开界面或读取凭据。
-- 最小版本不链接 Rust，即使保存过 GUI 偏好也会进入终端。显式请求 GUI 或将它设为默认时，需要带原生窗口的主程序。
-- `--doctor` 只读检查配置、凭据后端环境、辅助程序路径及可选依赖，不读取密钥，不启动辅助程序、访问 OBS 或登录平台。`--check-update` 查询稳定版，不下载安装。这些模式不能与界面选择参数合用。
+`--gui`、`--tui` 覆盖本次启动。未指定时读取 `default_ui`，首次进入终端。`--default-gui`、`--default-tui` 持锁保存偏好后退出。`--doctor` 只读检查运行环境，`--check-update` 查询稳定版。
 
 ## 会话与直播状态
 
-`app.Session` 串行处理账号切换、开播、停播和退出清理。界面持有展示快照，远端操作的结果可能部分成功，不能把一次错误当作整组操作均未执行。
+`app.Session` 串行处理账号切换、开播、停播和退出。平台与 OBS 的操作分步生效，出错时保留已完成步骤的结果。
 
-1. **恢复和切换账号**：启动恢复只验证已保存的身份。扫码先用独立客户端确认身份；切换到不同 UID 时，先验证新账号，再用已提交的旧账号重新查询房间，停止关联的 OBS 推流和旧房间直播，最后保存新身份。删除当前账号也要先完成停播。清理失败不提交切换或删除，已完成的远端操作不会撤销。
-2. **编辑房间**：仅提交用户修改的字段，保留已经生效的结果。例如 B 站已接受标题或分区，但本地最近使用记录可能保存失败。封面处理与上传分开，裁剪预览不等于已发布。
-3. **开播**：按设置连接 OBS，检查是否已有推流或正在重连。平台开播成功后，已连接的 OBS 会收到推流目标；仅在自动推流开启时启动推流。此时 OBS 配置或启动失败，直播间仍可能已开播。
-4. **主动停播**：先检查并停止受控的 OBS 推流，再关闭平台直播间；后一步失败时保留 OBS 已停止的结果。RTMPSRT 需要本机 OBS 和 [libsrt](building.md#rtmpsrt-运行库)，转发依赖主程序和 OBS 连接，断开或退出都会中断。
-5. **退出**：停止接受新操作，取消在途任务。停止 OBS 和关闭直播间由两个独立设置控制，默认均开启；清理阶段各有独立超时。终端会检查当前账号的直播，即使从别处开播；原生窗口仅对本窗口发起的直播执行退出停播。退出选项不改变主动停播和账号切换规则。
-
-界面负责回收自己启动的输出、监听器、广播、历史库和 OBS 客户端。先停止使用历史的任务，再关闭监听器、数据库和日志。若用户选择清除应用数据，只有上述关闭成功才会执行删除。清除结束后才释放目录锁，避免其他实例在删除期间写入。`logs/journal.lock` 不含用户数据，清除后仍保留。
+- **切换账号**：先独立验证新身份，再查询旧账号的直播间并停播。清理成功后才提交切换或删除当前账号。
+- **开播**：检查 OBS 推流状态，向平台开播，再向已连接的 OBS 写入推流目标。开启自动推流时通知 OBS 开始推流；此步失败时直播间可能已经开启。
+- **停播**：先停止受控的 OBS 推流，再关闭直播间。使用 [RTMPSRT](building.md#rtmpsrt-运行库) 时，转发依赖主程序和本机 OBS 控制连接。
+- **退出**：取消在途任务，按设置停止 OBS、关闭直播间。终端检查当前账号的直播；图形界面仅处理本窗口发起的直播。回收输出、监听器和广播后关闭历史库及日志，最后释放目录锁。
 
 ## 原生窗口与 Go 的边界
 
-`nativegui` 构建在宿主初始线程运行托盘事件循环，通过 C ABI 操作托盘句柄。窗口在独立进程的初始线程运行，通过匿名管道与 Go 交换 [Protobuf 消息](../protocol/desktop.proto)。对外的 WebSocket 弹幕广播是另一项独立功能。
+主程序在初始线程运行托盘事件循环，通过 C ABI 调用 Rust 托盘库。窗口进程与主程序通过匿名管道交换 [Protobuf 消息](../protocol/desktop.proto)。
 
-- **命令**：窗口非阻塞提交请求；命令和回执各用有界队列，单帧上限 8 MiB。Go 串行执行普通命令，接收循环仍可按操作号取消在途任务。界面按请求号匹配回执，以 Go 返回的状态更新已提交值，不用过期草稿覆盖新结果。
-- **通知**：请求号 `0` 留给弹幕、OBS 状态、封面缩略图、模型进度和更新提示等主动通知。涉及身份或房间的消息需核对代次和目标；切换时先发布新身份与房间，再开始相应的后台推送。账号代次与监听器代次不同，代理、凭据或监听开关变化也可能使旧连接失效。
-- **资源**：只在弹幕页打开时读取展示记录、分批推送并查询在线人数。离开时释放消息与暂停快照，顶栏仍接收连接状态。再次进入按当前房间和屏蔽规则重读，忽略上次访问的在途消息。后台监听、入库和输出不受切页影响。观众头像按已知身份读取；已保存的凭据不回填到表单。
-- **轻量模式**：确认托盘可用后，窗口交接快照并退出。宿主保留直播、OBS、弹幕和输出服务，从托盘恢复时重新启动窗口。窗口异常退出不会触发自动停播。
+- 命令与回执按请求号匹配，单帧上限 8 MiB。Go 串行执行普通命令，接收循环可取消在途操作。
+- 请求号 `0` 表示主动通知。账号或房间变化时核对会话代次，丢弃过期结果。
+- 进入弹幕页才分页读取消息并查询观众。离开时释放显示快照，后台监听和输出继续运行。
+- 进入轻量模式时，确认托盘可用后交接快照并退出窗口。主程序保留直播会话，从托盘恢复时重新创建窗口。
 
 ## 弹幕：实时广播与历史读取
 
 ```mermaid
 flowchart LR
-    Room[直播间] --> Listener[danmaku.Listener]
-    Listener -->|实时帧| Filter[广播白名单和全局屏蔽词]
-    Filter --> WS[只读 WebSocket 客户端]
-    Listener -->|写入| History[(history.db)]
-    History -->|按时间| TUI[终端列表和历史浏览]
-    History -->|按房间和序号| GUI[原生窗口弹幕列表]
-    History -->|按房间和序号| Output[原生窗口输出服务]
-    History -->|新事件| Speech[终端语音]
-    TUI -->|主列表快照| Panel[终端浮层]
-    Panel --> Overlay[浮层进程]
+    Room[直播间] --> Listener[弹幕监听]
+    Listener -->|实时帧| WS[WebSocket 广播]
+    Listener --> History[(history.db)]
+    History --> TUI[终端列表]
+    History --> GUI[窗口列表]
+    History --> Output[窗口输出服务]
+    TUI -->|列表快照| Overlay[桌面浮层]
     Output --> Overlay
-    Output --> Voice[语音队列]
-    Speech --> Voice
+    Output --> Speech[语音队列]
+    History -->|终端新事件| Speech
 ```
 
-`danmaku.Listener` 根据账号、代理和监听开关建立连接，断线后退避重连。开始、停止和断线写入本地断档标记；上游没有历史重放游标。`History` 按房间保存原始业务载荷和解析事件，有可靠标识时去重；一个批量帧可对应多个事件。醒目留言删除会更新原记录的显示状态。修订号只表示数据有变化，不是消息条数或读取游标。
+`danmaku.Listener` 断线后退避重连，历史记录保留断档标记。`History` 按房间保存原始载荷和解析结果，有可靠标识时去重。一次批量推送可产生多个事件，修订号只表示数据变化。
 
-| 消费者 | 读取与过滤 |
+| 消费者 | 数据来源与过滤 |
 | --- | --- |
-| 两个界面的弹幕列表 | 使用 [显示白名单](danmaku-whitelist.md) 和全局[屏蔽词](blocklist.md)。终端按时间查询；原生窗口按当前房间的序号分页，撤回或过滤规则变化时可重建可见列表 |
-| 桌面浮层 | 终端从主列表取快照；原生窗口的 `app.LiveOutput` 独立读取当前房间历史，不依赖窗口是否打开弹幕页。按浮层事件设置、全局词和模板生成文字，最多 100 条 |
-| 语音 | 进入房间时先记录最新序号，不回放历史。只将新事件按语音事件选择、全局词和播报词过滤后送入队列 |
-| [WebSocket 广播](websocket-broadcast.md) | 在历史写入前处理实时帧，独立筛选，不受列表条数和语音设置影响。转发原始 JSON，不承诺与去重后的历史逐条对应 |
+| 弹幕列表 | 终端按时间查询，窗口按房间和序号分页。两者使用[显示白名单](danmaku-whitelist.md)和全局[屏蔽词](blocklist.md) |
+| 浮层 | 终端读取主列表快照，窗口由 `app.LiveOutput` 独立读取历史。按事件和模板输出，最多 100 条 |
+| 语音 | 从进入房间时的最新序号开始，只播报新事件。按语音事件、全局词和播报词过滤 |
+| [WebSocket 广播](websocket-broadcast.md) | 在写入历史前筛选实时帧，使用独立白名单，转发原始 JSON |
 
-[事件目录](../internal/presentation/events.go)定义浮层和语音可选事件及默认模板；[聊天规则](../internal/presentation/chat.go)在此基础上增加可选事件。`presentation` 按语言加载 `templates/overlay.*.yaml`、`templates/tts.*.yaml`。模板只影响对应输出，保存后重启生效；校验或执行失败时该文件整体回退到内置模板，不改变入库内容。
+[事件目录](../internal/presentation/events.go)定义浮层和语音的事件与默认模板。[聊天规则](../internal/presentation/chat.go)另设可选事件。自定义模板在重启后加载，校验或执行失败时回退到内置模板。
 
 ## 辅助进程与协议
 
-主程序按需从自身解析符号链接后的目录查找 `libexec/`，不是从当前工作目录查找。浮层和语音各自管理进程，缺少其中之一不妨碍使用另一个。目录布局及平台依赖见[构建指南](building.md)。
+`internal/helperpath` 从主程序实际安装目录定位 `libexec/`。托管进程通过标准输入输出通信，诊断写入标准错误。关闭时先结束输入，超时后强制终止并回收。
 
 ### 浮层：匿名管道与 Protobuf
 
-升级时请同时替换主程序和浮层辅助程序，使用同一版本。原生浮层用 AppKit、Wayland layer-shell 或 Win32；精美浮层是独立的 Rust/GPUI 程序，与主窗口使用同一工具链，也支持 Linux X11 会话，不从 Wayland 回退到 XWayland。[GNOME Wayland 扩展](gnome-overlay.md)仅协助精美浮层定位和置顶，不负责绘制。
+`overlay.Start` 根据后端选择程序。每帧为 4 字节大端长度加 [Protobuf 负载](../protocol/overlay.proto)。主程序校验 `hello` 的版本、后端和能力，发送 `config`，收到 `ready` 后开始推送快照。切换后端时重建进程。
 
-1. `overlay.Start` 按后端选择程序，`--overlay-executable` 可指定路径。托管模式通过标准输入输出交换[浮层消息](../protocol/overlay.proto)，诊断写入标准错误。
-2. 每帧为 4 字节大端长度和 Protobuf 负载。主程序核对 `hello` 中的版本、后端和能力后发送完整 `config`，收到 `ready` 才认为启动成功。精美浮层用 `unlock_id` 标记一次解锁，拖动结束后 `drop` 回传请求号和锚点偏移。默认启动预算 10 秒，不自动切换后端。
-3. 运行中主程序合并更新，只发送变动后的完整快照，默认不超过每秒 60 次。精美浮层可读取弹幕关联的头像、粉丝牌和 B 站表情信息；表情图片不可用时保留正文，刷屏时可能跳过中间弹幕。辅助程序可返回 `error` 或 `stopped`。切换后端需要更换进程，关闭时结束输入、等待退出，必要时强制终止。
-4. 枚举显示器是一次独立调用：`-list-displays -display-config-stdin` 从 stdin 接收选择配置，向 stdout 输出 JSON。单独显示文本、时钟等用法见[浮层说明](../cmd/arcana-world-overlay/README.md)。
+显示器枚举通过 `-list-displays -display-config-stdin` 单独调用，返回 JSON。后端与显示限制见[浮层说明](../cmd/arcana-world-overlay/README.md)和 [GNOME 扩展](gnome-overlay.md)。
 
 ### 语音：标准输入输出
 
-`tts.Manager` 从有界队列依次合成和播放，默认可排队 5 条，满时丢弃新请求。在线语音在主程序合成；本地语音由 `cmd/arcana-world-tts` 加载模型。两者都通过同一个辅助程序的播放模式发声。
+`tts.Manager` 默认排队 5 条，队满时丢弃新请求。在线合成由主程序完成，本地模型由语音进程加载。两者共用播放进程。
 
 | 模式 | 就绪帧 | 请求与响应 |
 | --- | --- | --- |
 | `worker` | `local-tts-v1` | UTF-8 文本（最多 2048 字节）→ 单声道 PCM16 WAV |
-| `play-worker` | `audio-play-v1` | 音频（最多 16 MiB、120 秒）→ 播放完成后返回 `played` |
-| `play` | 无 | 从 stdin 读取一段未分帧音频并播放，然后退出 |
+| `play-worker` | `audio-play-v1` | 音频（最多 16 MiB、120 秒）→ `played` |
+| `play` | 无 | 从标准输入读取一段音频，播放后退出 |
 
-常驻模式使用 4 字节小端长度加负载，一次处理一个请求。托管模式先发送 [Hello](../protocol/common.proto) 声明版本和能力，再发送就绪帧。文本不放在命令行。交互失败、取消或超时会终止并回收相应进程；下次请求按需重建。空闲关闭先发送 EOF，等待两秒后仍未退出则强制结束。模型安装、设备选择与声音故障见[语音说明](../cmd/arcana-world-tts/README.md)。
+常驻模式使用 4 字节小端长度加负载，先发送 [Hello](../protocol/common.proto) 和就绪帧，再逐条处理请求。交互失败或取消时回收进程，下次按需重建。模型和播放设置见[语音说明](../cmd/arcana-world-tts/README.md)。
 
 ## 配置、凭据与诊断
 
-- [配置结构](../internal/config/config.go)保存偏好和账号索引。`store` 加载时校验索引、界面偏好、浮层、语音和屏蔽词，补齐默认值。普通保存保留账号索引，经临时文件替换 `config.json`；账号增删同时处理凭据，索引写入失败时尝试回滚凭据。`--proxy`、`--obs-auto-connect`、`--obs-auto-stream` 只覆盖本次运行。
-- 登录 Cookie、OBS 密码、广播令牌和语音 API Key 走凭据后端。`auto` 优先沿用已有的 `credentials/secrets.json`，否则使用系统密钥环，确认密钥环缺失时才回退文件。显式 `system`、`file`、`memory` 不自动迁移或切换。系统凭据按数据目录隔离；`memory` 只让凭据在退出时失效，不阻止配置和历史写盘。文件凭据和可能含认证信息的代理地址都应妥善保护。
-- `danmaku/history.db` 和 `logs/arcana-world.log` 按七天保留期清理。`device.db` 存放设备标识。恢复默认设置保留账号、凭据、OBS 连接设置、启动界面、监听开关、屏蔽词、历史和模板。清除应用数据会删除应用管理的配置、设备标识、历史、日志、模板和凭据；先处理凭据，最后删除账号索引，以便失败后重试。安装目录下的 `models/tts/` 不在清理范围内。
-- 界面操作记录用于说明结果，技术诊断写入日志。用 `--log-level debug` 增加细节；记录前登记需脱敏的值，不记录认证头、完整签名 URL 或请求正文。分享日志前仍需检查账号、房间、路径等信息。
-- `--lang auto` 跟随系统，也可选 `zh-CN` 或 `en`。Go 文案由 `internal/i18n` 嵌入，增改时同步两种语言的键和格式参数；原生窗口自身的标签在 `crates/gui` 中使用双语文案。
+- `store` 通过临时文件替换 `config.json`。账号增删同步更新凭据，索引写入失败时尝试回滚。
+- Cookie、OBS 密码、广播令牌和语音密钥由凭据后端管理。`auto` 优先沿用已有文件，否则使用系统密钥环。`memory` 只影响凭据，配置与历史仍写盘。
+- `danmaku/history.db` 和 `logs/arcana-world.log` 保留七天。清除应用数据时先关闭资源，再删除凭据和账号索引；安装目录下的 `models/tts/` 单独保留。
+- Go 文案由 `internal/i18n` 嵌入，增改时同步中英文键和格式参数。窗口标签在 `crates/gui` 中维护。

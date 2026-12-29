@@ -4,16 +4,12 @@ description: "开启 WebSocket 弹幕广播，在 OBS 浏览器源或自定义�
 
 # WebSocket 弹幕广播
 
-开启广播后，Arcana World 会将收到的弹幕、礼物等事件实时推送给本机的 WebSocket 客户端，可用于在 OBS 浏览器源中实现自定义弹幕样式，或通过脚本处理直播间事件。
-
-仅需在屏幕上显示弹幕时，使用内置的[弹幕浮层](/features/overlay)。
-
-最小版本和完整版本都支持弹幕广播。使用 `arcana-world --tui` 打开终端界面，登录并开启[弹幕监听](/features/chat#listening)。
+用 WebSocket 将弹幕、礼物等事件推送到 OBS 浏览器源或自定义脚本。只在桌面看弹幕可使用[弹幕浮层](/features/overlay)。
 
 ## 开启广播 {#enable}
 
-1. 在终端界面按 `8` 打开「设置」，选择「WebSocket 广播」进入详情。
-2. 选择「WebSocket 访问令牌」，输入一串随机长字符串，按 `Enter` 保存。强烈建议设置令牌，原因参见[令牌与安全](#security)。
+1. 登录并开启[弹幕监听](/features/chat#listening)，在终端界面按 `8` 打开「设置」→「WebSocket 广播」。
+2. 在「WebSocket 访问令牌」中输入随机长字符串，按 `Enter` 保存，防止其他网页[读取广播](#security)。
 3. 选择「WebSocket 广播」，按 `Enter` 开启。
 
 ![终端界面「设置」页](/screenshots/tui-settings.webp)

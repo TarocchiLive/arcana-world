@@ -4,17 +4,11 @@ description: "使用终端界面完成第一次开播：界面布局、扫码登
 
 # 快速上手：终端界面
 
-本篇介绍如何通过键盘操作完成第一次开播。Windows 10 用户请先阅读[终端入门](/guide/terminal)并安装 Windows Terminal，否则界面可能显示异常。
-
-开始前请准备：手机上的哔哩哔哩 App（账号已开通直播间），以及已安装的 OBS Studio（28 或更新版本），场景中已配置画面和声音。
+开播前，确认哔哩哔哩账号已开通直播间，手机已安装哔哩哔哩 App，并在 OBS Studio 28 或更高版本中配置好画面和声音。
 
 ## 1. 启动 {#launch}
 
-最小版本和完整版本均可使用终端界面。Windows 在解压后的文件夹中右键选择「在终端中打开」，在 PowerShell 中输入 `.\arcana-world.exe --tui` 并回车；macOS 和 Linux 在终端中运行：
-
-```sh
-./arcana-world --tui
-```
+[安装](/guide/install)后，在解压目录中运行 `./arcana-world --tui`（Windows PowerShell：`.\arcana-world.exe --tui`）。通过 APT 或 Scoop 安装时运行 `arcana-world --tui`。
 
 程序打开「直播」页，状态栏显示「就绪 · 登录后可管理直播间」。
 
@@ -38,12 +32,14 @@ description: "使用终端界面完成第一次开播：界面布局、扫码登
 
 使用哔哩哔哩手机 App 扫码，并在手机上确认登录。二维码显示不完整时，按 `o` 以图片方式打开，或在手机上打开二维码下方的链接。
 
+切换或移除当前账号会先停播，不受退出设置影响。
+
 ## 4. 设置标题和分区 {#room}
 
 按 `6` 打开「直播间」页：
 
 - 选择「标题（编辑 / 最近使用）」，输入标题后按 `Enter`。
-- 选择「分区（最近 / 分类 / 搜索）」，选定一个分区。**必须选择分区**，否则无法开播。
+- 选择「分区（最近 / 分类 / 搜索）」，选定开播所需的分区。
 
 ![「直播间」页的标题和分区](/screenshots/tui-room.webp)
 
@@ -51,17 +47,13 @@ description: "使用终端界面完成第一次开播：界面布局、扫码登
 
 在 OBS 中打开「工具」→「WebSocket 服务器设置」，勾选启用，然后点击「显示连接信息」复制密码。
 
-![OBS「工具」菜单中的「WebSocket 服务器设置」](/screenshots/obs-tools-menu.webp)
-
-![OBS「WebSocket 服务器设置」：勾选「开启 WebSocket 服务器」，点击「显示连接信息」](/screenshots/obs-websocket-settings.webp)
-
-![OBS「WebSocket 连接信息」：复制服务器密码](/screenshots/obs-websocket-info.webp)
+[查看 OBS 设置截图](/features/obs#connect)
 
 返回 Arcana World，按 `7` 打开「OBS」页，选择「OBS 密码」并粘贴密码，再选择「连接 OBS」。地址通常无需修改。
 
 ![「OBS」页](/screenshots/tui-obs.webp)
 
-页面显示「已连接」即表示连接成功。若要在开播时自动推流，确认「开播时自动启动 OBS 推流」已开启。无法连接时，请检查密码是否正确，以及 OBS 中是否已勾选启用；具体原因可按 `9` 在「日志」中查看。
+确认状态为「已连接」，并开启「开播时自动启动 OBS 推流」。[无法连接？](/reference/troubleshooting#obs)
 
 ## 6. 开播 {#go-live}
 
@@ -85,6 +77,6 @@ B 站可能要求先验证身份，按提示用手机扫码验证后，再次开
 
 ## 后续步骤 {#next}
 
-- [弹幕浮层](/features/overlay)（完整版本）：在桌面上显示弹幕。
-- [语音播报](/features/tts)（完整版本）：语音播报弹幕和礼物。
+- [弹幕浮层](/features/overlay)：在桌面上显示弹幕。
+- [语音播报](/features/tts)：朗读弹幕和礼物。
 - [弹幕与观众管理](/features/chat)：在「弹幕」页回复弹幕、管理房管和禁言。
