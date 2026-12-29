@@ -6,17 +6,16 @@ import subprocess
 import sys
 import tempfile
 
-from runtime_files import GPUI_OVERLAY, GPUI_WINDOW, LEGACY_OVERLAY, owned_paths, publish, remove
+from runtime_files import GPUI_OVERLAY, GPUI_WINDOW, owned_paths, publish
 
 CRATES = Path(__file__).resolve().parent.parent / "crates"
 OVERLAY_APP = Path("Arcana World Elegant Overlay.app")
 
 
 def check_overlay(destination):
-    owned = owned_paths(destination, LEGACY_OVERLAY) | owned_paths(destination, GPUI_OVERLAY)
-    # 无清单的早期产物或自行放置的 helper 不能被覆盖，也不能混入完整版本。
-    for relative in (Path("qt.conf"), Path("arcana-world-overlay-qt"), Path("arcana-world-overlay-qt.exe"),
-                     Path("arcana-world-overlay-gpui"), Path("arcana-world-overlay-gpui.exe"), OVERLAY_APP):
+    owned = owned_paths(destination, GPUI_OVERLAY)
+    # 保留用户自行放置的浮层。
+    for relative in (Path("arcana-world-overlay-gpui"), Path("arcana-world-overlay-gpui.exe"), OVERLAY_APP):
         path = destination / relative
         if relative == OVERLAY_APP and any(OVERLAY_APP in entry.parents for entry in owned):
             continue
@@ -56,23 +55,16 @@ def deploy(component, binary, destination):
 
 
 def main():
-    if not ((len(sys.argv) == 3 and sys.argv[1] == "--remove") or
-            (len(sys.argv) == 4 and sys.argv[1] in ("gui", "overlay"))):
-        raise SystemExit(f"Usage: {sys.argv[0]} (gui BINARY|overlay BINARY|--remove) DESTINATION_DIR")
+    if len(sys.argv) != 4 or sys.argv[1] not in ("gui", "overlay"):
+        raise SystemExit(f"Usage: {sys.argv[0]} (gui|overlay) BINARY DESTINATION_DIR")
     component = sys.argv[1]
     destination = Path(sys.argv[-1]).absolute()
     if destination.is_symlink():
         raise SystemExit(f"Refusing runtime directory symlink: {destination}")
     destination = destination.resolve()
-    if component != "gui":
+    if component == "overlay":
         check_overlay(destination)
-    if component == "--remove":
-        remove(destination, GPUI_OVERLAY)
-    else:
-        deploy(component, Path(sys.argv[2]), destination)
-    # 新清单先认领共用的库、许可、字体和键盘数据，再删除旧清单。
-    if component != "gui" and (destination / LEGACY_OVERLAY).exists():
-        remove(destination, LEGACY_OVERLAY)
+    deploy(component, Path(sys.argv[2]), destination)
 
 
 if __name__ == "__main__":

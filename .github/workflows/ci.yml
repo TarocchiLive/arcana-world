@@ -3,14 +3,14 @@ name: CI
 on:
   push:
     branches: [main]
-    paths-ignore:
+    paths-ignore: &docs
       - website/**
+      - assets/**
+      - '**/*.md'
       - .github/workflows/docs.yml
   pull_request:
     branches: [main]
-    paths-ignore:
-      - website/**
-      - .github/workflows/docs.yml
+    paths-ignore: *docs
   schedule:
     - cron: '23 6 * * 1'
   workflow_dispatch:
@@ -18,77 +18,14 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   checks:
     if: github.event_name != 'schedule'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            goarch: amd64
-          - os: ubuntu-24.04-arm
-            goarch: arm64
-          - os: macos-15
-            goarch: arm64
-          - os: windows-latest
-            goarch: amd64
-          - os: windows-11-arm
-            goarch: arm64
-    runs-on: ${{ matrix.os }}
-    env:
-      GOARCH: ${{ matrix.goarch }}
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
-          cache: true
-      - name: Check core
-        shell: bash
-        run: |
-          if [[ "$RUNNER_OS" == Linux ]]; then
-            make check
-          else
-            CGO_ENABLED=0 go test ./...
-          fi
-      - name: Build minimal version without desktop toolchains
-        shell: bash
-        run: OUT_DIR=bin/minimal bash scripts/build.sh build
-      - uses: ./.github/actions/setup-desktop
-      - name: Build full version and package both archives
-        shell: bash
-        run: bash scripts/ci-desktop.sh
-      - name: Check native helper packages without device access
-        shell: bash
-        run: |
-          overlay_cgo=1
-          overlay_tags=
-          case "$RUNNER_OS" in
-            Linux) overlay_tags=wayland ;;
-            Windows)
-              overlay_cgo=0
-              export CC="$TTS_CC" CXX="$TTS_CXX"
-              export PATH="$PWD/bin/libexec:$PATH"
-              ;;
-          esac
-          CGO_ENABLED=1 go test -tags tts ./internal/tts/... ./cmd/arcana-world-tts
-          CGO_ENABLED="$overlay_cgo" go test -tags "$overlay_tags" ./internal/overlay/...
-      - name: Generate verification checksums
-        shell: bash
-        working-directory: dist
-        run: |
-          if [[ "$RUNNER_OS" == macOS ]]; then
-            shasum -a 256 -- arcana-world-* > checksums.txt
-          else
-            sha256sum -- arcana-world-* > checksums.txt
-          fi
-      - uses: actions/upload-artifact@v7
-        with:
-          name: desktop-${{ runner.os }}-${{ matrix.goarch }}
-          path: dist/*
-          compression-level: 0
-          if-no-files-found: error
+    uses: ./.github/workflows/build.yml
 
   verify-macos:
     needs: checks
@@ -125,8 +62,10 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: cachix/install-nix-action@v31
-      - name: Build Nix full and minimal versions
-        run: nix build -L --no-link .#default .#arcana-world
+      - name: Check flake outputs and build Arcana World
+        run: |
+          nix flake check --no-build
+          nix build -L --no-link
 
   vulnerabilities:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -141,7 +80,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libwayland-dev libpango1.0-dev libcairo2-dev libasound2-dev pkg-config
       - name: Install vulnerability scanner
         run: go install golang.org/x/vuln/cmd/govulncheck@v1.8.0
-      - name: Scan standalone TUI and core
+      - name: Scan Go core
         run: CGO_ENABLED=0 govulncheck ./...
       - name: Scan native desktop and speech code
         run: CGO_ENABLED=1 govulncheck -tags=nativegui,wayland,tts ./...

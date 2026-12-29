@@ -32,52 +32,9 @@ jobs:
 
   build:
     needs: checks
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-15
-            goos: darwin
-            goarch: arm64
-          - os: ubuntu-24.04
-            goos: linux
-            goarch: amd64
-          - os: ubuntu-24.04-arm
-            goos: linux
-            goarch: arm64
-          - os: windows-latest
-            goos: windows
-            goarch: amd64
-          - os: windows-11-arm
-            goos: windows
-            goarch: arm64
-    runs-on: ${{ matrix.os }}
-    env:
-      GOOS: ${{ matrix.goos }}
-      GOARCH: ${{ matrix.goarch }}
-      RELEASE_TAG: ${{ github.ref_name }}
-      # 发行包只使用依赖工作流发布并校验过的语音运行库。
-      NATIVE_DEPS: prebuilt
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
-          cache: true
-      - name: Build minimal version without desktop toolchains
-        shell: bash
-        run: OUT_DIR=bin/minimal VERSION="$RELEASE_TAG" bash scripts/build.sh build
-      - uses: ./.github/actions/setup-desktop
-      - name: Build full version and package both archives
-        shell: bash
-        run: VERSION="$RELEASE_TAG" bash scripts/ci-desktop.sh
-      - uses: actions/upload-artifact@v7
-        with:
-          name: release-${{ matrix.goos }}-${{ matrix.goarch }}
-          path: dist/*
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 1
+    uses: ./.github/workflows/build.yml
+    with:
+      version: ${{ github.ref_name }}
 
   publish:
     needs: build
@@ -97,99 +54,8 @@ jobs:
           pattern: release-*
           path: dist
           merge-multiple: true
-      - name: Extract release notes from changelogs
-        env:
-          RELEASE_REPOSITORY: ${{ github.repository }}
-        run: |
-          python3 - <<'PY'
-          import os
-          import re
-          from pathlib import Path
-
-          tag = os.environ["RELEASE_TAG"]
-          repository = os.environ["RELEASE_REPOSITORY"]
-          base = f"https://github.com/{repository}"
-          platforms = {"windows": "Windows", "linux": "Linux", "darwin": "macOS"}
-          architectures = {"amd64": "x64", "arm64": "ARM64"}
-          rows = []
-          for platform, label in platforms.items():
-              for architecture, cpu in architectures.items():
-                  if platform == "darwin" and architecture != "arm64":
-                      continue
-                  extension = "zip" if platform == "windows" else "tar.xz"
-                  for variant in ("", "minimal-"):
-                      name = f"arcana-world-{variant}{platform}-{architecture}.{extension}"
-                      asset = Path("dist") / name
-                      if not asset.is_file() or not asset.stat().st_size:
-                          raise SystemExit(f"Missing or empty archive: {name}")
-                      rows.append(f"| {label} | {cpu} | [{name}]({base}/releases/download/{tag}/{name}) |")
-          sections = []
-          for language, filename in (("zh", "CHANGELOG.md"), ("en", "CHANGELOG.en.md")):
-              text = Path(filename).read_text(encoding="utf-8")
-              heading = re.search(r"^## \[" + re.escape(tag) + r"\][^\n]*\n", text, re.MULTILINE)
-              if heading is None:
-                  raise SystemExit(f"{filename}: missing release section for {tag}")
-              body = text[heading.end():]
-              end = re.search(r"^## |^\[v[^\]]+\]:", body, re.MULTILINE)
-              if end:
-                  body = body[:end.start()]
-              body = body.strip()
-              if not body:
-                  raise SystemExit(f"{filename}: empty release section for {tag}")
-              body = re.sub(r"\]\((?![a-zA-Z][a-zA-Z0-9+.-]*:|#|/)([^)]+)\)",
-                            lambda match: f"](https://github.com/{repository}/blob/{tag}/{match[1]})", body)
-              previous = re.search(r"^## \[(v[^\]]+)\]", text[heading.end():], re.MULTILINE)
-              summary, separator, changes = body.partition("\n### ")
-              if body.startswith("### ") or not separator:
-                  summary, changes = "", body
-              else:
-                  changes = "### " + changes
-                  summary = summary.strip()
-              changes = re.sub(r"^### (本次更新|What's changed|新增|改进|修复|Added|Changed|Improved|Fixed|Improvements|Fixes)\s*\n", "", changes, flags=re.MULTILINE)
-              changes = re.sub(r"\n{3,}", "\n\n", changes).strip()
-              if language == "zh":
-                  download = (
-                      "## 选择下载\n\n"
-                      "**最小版本**（文件名含 `minimal`）仅含终端程序。**完整版本**还提供原生图形界面、浮层和语音组件。"
-                      "macOS 仅支持 Apple 芯片，语音组件需要 macOS 14 或更高版本。\n\n"
-                      "| 平台 | 架构 | 下载 |\n| --- | --- | --- |"
-                  )
-                  start = (
-                      "## 快速开始\n\n"
-                      "1. 解压对应压缩包；升级完整版本时一并替换主程序和 `libexec` 目录。\n"
-                      "2. 在解压目录打开终端。macOS 用户确认来源可信后，先运行 `xattr -dr com.apple.quarantine .`。\n"
-                      "3. Windows 运行 `.\\arcana-world.exe --tui`，Linux 和 macOS 运行 `./arcana-world --tui`，按提示登录。"
-                      "完整版本可将 `--tui` 换为 `--gui` 打开原生窗口。两种界面都支持收发弹幕和管理观众。\n"
-                  )
-                  updates = "## 本次更新"
-                  compare = f"查看 {previous[1]} → {tag} 的完整差异" if previous else ""
-              else:
-                  download = (
-                      "## Downloads\n\n"
-                      "The **minimal version** (`minimal` in the filename) includes only the terminal application. "
-                      "The **full version** also includes the native GUI, overlays and speech components. "
-                      "macOS requires Apple Silicon; speech requires macOS 14 or later.\n\n"
-                      "| Platform | Architecture | Download |\n| --- | --- | --- |"
-                  )
-                  start = (
-                      "## Quick start\n\n"
-                      "1. Extract your archive. When upgrading the full version, replace both the executable and `libexec`.\n"
-                      "2. Open a terminal in the extracted directory. On macOS, if you trust the download, first run "
-                      "`xattr -dr com.apple.quarantine .`.\n"
-                      "3. Run `.\\arcana-world.exe --tui` on Windows or `./arcana-world --tui` on Linux and macOS, then sign in. "
-                      "In the full version, replace `--tui` with `--gui` to open the native window. "
-                      "Both interfaces support chat and viewer management.\n"
-                  )
-                  updates = "## What's changed"
-                  compare = f"Full diff: {previous[1]} → {tag}" if previous else ""
-              content = "\n\n".join(part for part in (
-                  summary, download + "\n" + "\n".join(rows), start, updates + "\n\n" + changes,
-                  f"[{compare}]({base}/compare/{previous[1]}...{tag})" if previous else "",
-              ) if part)
-              sections.append(content)
-          notes = sections[0] + "\n\n<details>\n<summary>English</summary>\n\n" + sections[1] + "\n\n</details>\n"
-          Path("release-notes.txt").write_text(notes, encoding="utf-8")
-          PY
+      - name: Validate archives and extract bilingual release notes
+        run: python3 .github/scripts/release-notes.py
       - name: Generate checksums
         working-directory: dist
         run: sha256sum -- *.tar.xz *.zip > checksums.txt

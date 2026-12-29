@@ -3,33 +3,29 @@ set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: bash scripts/build.sh [build|gui|gui-window|tray|check-gui|overlay|overlay-gpui|tts|rtmpsrt|desktop|desktop-native]
+Usage: bash scripts/build.sh [target]
 
-build           Minimal version: standalone pure Go TUI (CGO_ENABLED=0).
-gui             Build the Go host with --tui and --gui, the tray, and the Rust GUI window.
-gui-window      Build and deploy only the Rust GUI window.
-tray            Build only the Rust tray static library in the Cargo release directory.
-check-gui       Test the Go desktop package with the same tray linkage as gui.
-desktop         Full version (default): TUI, GUI, speech helper and both overlay backends.
-desktop-native  Desktop version without the Elegant overlay; remove its previously installed files.
-overlay         Build the native overlay helper.
-overlay-gpui    Build and deploy the GPUI Elegant overlay helper (native host only).
-tts             Build the speech helper and its runtime libraries (playback and local models on GPU or CPU).
-rtmpsrt         Deploy optional libsrt and its dependencies beside an existing TUI.
+all           Build Arcana World with both interfaces, overlays and speech (default).
+gui           Rebuild the host, tray and GUI window.
+overlay       Native overlay.
+overlay-gpui  Elegant overlay.
+tts           Speech helper and native runtime.
+check-gui     Test the desktop adapter with tray linkage.
+rtmpsrt       Deploy optional libsrt beside an existing installation.
 
 Environment: GOOS, GOARCH, VERSION, OUT_DIR (default: bin), BUILD_JOBS (default: 2).
 See docs/building.md for toolchains, deployment and offline builds.
 EOF
 }
 
-target="${1:-desktop}"
+target="${1:-all}"
 if (( $# > 1 )); then
   usage >&2
   exit 2
 fi
 case "$target" in
   -h|--help) usage; exit 0 ;;
-  build|gui|gui-window|tray|check-gui|overlay|overlay-gpui|tts|rtmpsrt|desktop|desktop-native) ;;
+  all|gui|check-gui|overlay|overlay-gpui|tts|rtmpsrt) ;;
   *) usage >&2; exit 2 ;;
 esac
 if [[ -n "${BUILD_JOBS:-}" && ! "$BUILD_JOBS" =~ ^[1-9][0-9]*$ ]]; then
@@ -60,9 +56,9 @@ case "$GOOS" in
   linux) overlay_tags=wayland ;;
 esac
 ldflags='-s -w -buildid='
-tui_ldflags="$ldflags"
+host_ldflags="$ldflags"
 if [[ -n "$version" ]]; then
-  tui_ldflags+=" -X main.version=${version#v}"
+  host_ldflags+=" -X main.version=${version#v}"
 fi
 
 build_go() {
@@ -119,7 +115,6 @@ build_overlay() {
 # 托盘是 Go 唯一需要链接的 Rust 库；窗口和精美浮层由 Cargo 直接生成可执行文件。
 build_host() {
   cargo build --release --locked -p arcana-tray
-  if [[ "$target" == tray ]]; then return; fi
 
   local flags="'$CARGO_TARGET_DIR/release/libarcana_tray.a'"
   case "$GOOS" in
@@ -139,9 +134,9 @@ build_host() {
   esac
   local link_flags="-linkmode=external \"-extldflags=$flags\""
   if [[ "$target" == check-gui ]]; then
-    CGO_ENABLED=1 go test -count=1 -tags nativegui -ldflags="$link_flags" ./internal/desktop
+    CGO_ENABLED=1 go test -count=1 -tags nativegui -ldflags="$link_flags" ./cmd/arcana-world ./internal/desktop
   else
-    build_go arcana-world "$out_dir/arcana-world$suffix" 1 nativegui "$tui_ldflags $link_flags"
+    build_go arcana-world "$out_dir/arcana-world$suffix" 1 nativegui "$host_ldflags $link_flags"
   fi
 }
 
@@ -156,14 +151,14 @@ build_gpui() (
       # GPUI Kit 默认禁止发行模式驱动，只有显式的自动化构建才允许启动。
       args+=(--features driver,gpui-kit/driver-in-release)
     fi
-    if [[ "$target" == gui || "$target" == gui-window ]]; then
+    if [[ "$target" == gui ]]; then
       export GPUI_SYSTEM_RUNTIME="${GPUI_SYSTEM_RUNTIME:-1}"
     fi
   fi
   # 只裁剪最终程序，避免为托盘和窗口的共用依赖生成不同的编译缓存。
   cargo build "${args[@]}" -p "$package" --bin "$name" --config "profile.release.package.$package.strip=true"
   python3 scripts/deploy-gpui.py "$component" "$CARGO_TARGET_DIR/release/$name$suffix" "$out_dir/libexec"
-  if [[ "$component" == gui && "$target" != gui-window && "$GOOS" == linux ]]; then
+  if [[ "$component" == gui && "$GOOS" == linux ]]; then
     local id=org.tarocchilive.arcana-world
     install -Dm644 "crates/icons/$id.desktop" "$out_dir/share/applications/$id.desktop"
     install -Dm644 crates/icons/arcana-world.png "$out_dir/share/icons/hicolor/256x256/apps/$id.png"
@@ -192,23 +187,17 @@ build_desktop() (
     CARGO_TARGET_DIR="$(cygpath -m "$CARGO_TARGET_DIR")"
   fi
   case "$target" in
-    tray|check-gui) build_host ;;
-    gui-window) build_gpui gui ;;
+    check-gui) build_host ;;
     overlay-gpui) build_gpui overlay ;;
-    gui|desktop|desktop-native)
+    gui|all)
       build_host
       build_gpui gui
-      if [[ "$target" == desktop ]]; then
-        build_gpui overlay
-      elif [[ "$target" == desktop-native ]]; then
-        python3 scripts/deploy-gpui.py --remove "$out_dir/libexec"
-      fi
+      if [[ "$target" == all ]]; then build_gpui overlay; fi
       ;;
   esac
 )
 
 case "$target" in
-  build) build_go arcana-world "$out_dir/arcana-world$suffix" 0 '' "$tui_ldflags" ;;
   overlay) build_overlay ;;
   tts) build_tts ;;
   rtmpsrt)
@@ -218,7 +207,7 @@ case "$target" in
     fi
     python3 scripts/deploy-srt.py "$out_dir"
     ;;
-  desktop|desktop-native)
+  all)
     build_desktop
     build_overlay
     build_tts

@@ -51,3 +51,28 @@ runs:
         echo "TTS_CC=$prefix/$target-w64-mingw32-clang.exe" >> "$GITHUB_ENV"
         echo "TTS_CXX=$prefix/$target-w64-mingw32-clang++.exe" >> "$GITHUB_ENV"
         echo "TTS_OBJDUMP=$prefix/llvm-objdump.exe" >> "$GITHUB_ENV"
+    - name: Select pinned Rust toolchain
+      if: inputs.graphics == 'true'
+      shell: bash
+      run: |
+        toolchain="$(awk -F '"' '/^channel =/ {print $2}' rust-toolchain.toml)"
+        if [[ "$RUNNER_OS" == Windows ]]; then
+          arch=x86_64
+          if [[ "$GOARCH" == arm64 ]]; then arch=aarch64; fi
+          toolchain+="-$arch-pc-windows-gnullvm"
+        fi
+        rustup toolchain install "$toolchain" --profile minimal --no-self-update --force-non-host
+        echo "RUSTUP_TOOLCHAIN=$toolchain" >> "$GITHUB_ENV"
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      if: inputs.graphics == 'true'
+      with:
+        shared-key: desktop-${{ runner.os }}-${{ env.GOARCH }}
+        cache-bin: false
+        save-if: ${{ github.ref == 'refs/heads/main' }}
+    - name: Cache speech runtime and licenses
+      uses: actions/cache@v5
+      with:
+        path: |
+          bin/.tts-native-*/stage
+          bin/.tts-native-*/cache.json
+        key: tts-runtime-${{ runner.os }}-${{ env.GOARCH }}-${{ env.VCToolsRedistDir }}-${{ hashFiles('scripts/build-tts-native.py', 'scripts/tts-native/**', '.github/actions/setup-desktop/action.yml') }}

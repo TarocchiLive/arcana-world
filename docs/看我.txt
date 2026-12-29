@@ -1,20 +1,13 @@
-请完整解压发行包，保留 libexec 文件夹。在解压目录打开 Windows Terminal，
-用 PowerShell 选择一条命令运行：
+解压后保留 libexec 文件夹。在解压目录打开 PowerShell，选择一种界面：
 
-.\arcana-world.exe --gui    # 原生窗口
+.\arcana-world.exe --gui    # 图形界面
 .\arcana-world.exe --tui    # 终端界面
 
-两种界面都能在「账号」扫码登录，在「弹幕」收发消息和管理观众。
-首次不带参数运行时打开终端界面。要将原生窗口设为默认，先退出应用，运行
-.\arcana-world.exe --default-gui，再启动程序。旧版控制台出现乱码时请改用 Windows Terminal。
+完全退出应用后，运行 .\arcana-world.exe --default-gui 将图形界面设为默认。
 
-Extract the whole archive and keep the libexec folder. Open Windows Terminal
-in the extracted folder and run one of these commands in PowerShell:
+Keep the libexec folder. Open PowerShell in the extracted folder and run:
 
-.\arcana-world.exe --gui    # Native window
+.\arcana-world.exe --gui    # Graphical interface
 .\arcana-world.exe --tui    # Terminal interface
 
-In either interface, sign in under Accounts and use Chat to send messages or
-manage viewers. The first launch without options opens the terminal interface.
-To make the native window the default, quit the app, run
-.\arcana-world.exe --default-gui and launch the app again.
+Quit the app, then run .\arcana-world.exe --default-gui to make the GUI the default.

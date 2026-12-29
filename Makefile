@@ -1,25 +1,16 @@
-.DEFAULT_GOAL := build
-.PHONY: build gui gui-window tray overlay overlay-gpui tts desktop desktop-native run check check-gui check-rust clean
+.DEFAULT_GOAL := all
+.PHONY: all gui overlay tts check check-rust proto clean
 
-GOOS ?= $(shell go env GOOS)
-GOARCH ?= $(shell go env GOARCH)
-VERSION ?=
 OUT_DIR ?= bin
-BUILD = GOOS="$(GOOS)" GOARCH="$(GOARCH)" VERSION="$(VERSION)" OUT_DIR="$(OUT_DIR)" bash scripts/build.sh
 
-# 默认仅构建纯 Go 最小版本；make desktop 构建完整版本。
-build gui gui-window tray overlay overlay-gpui tts desktop desktop-native check-gui:
-	$(BUILD) $@
-
-run:
-	go run ./cmd/arcana-world
+all gui overlay tts:
+	bash scripts/build.sh $@
 
 check:
 	go test -race ./...
 	go vet ./...
 	go vet -tags ttssmoke ./internal/tts
 
-.PHONY: proto
 proto:
 	protoc -I protocol --go_out=paths=source_relative:internal/ipc/wire \
 		--prost_opt=boxed=.native.OverlayFrame.body.config --prost_out=crates/bridge/src protocol/*.proto
