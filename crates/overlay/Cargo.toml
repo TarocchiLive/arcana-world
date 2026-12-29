@@ -1,19 +1,24 @@
 [package]
 name = "arcana-overlay"
+build = "../icons/windows.rs"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
-[lib]
-crate-type = ["staticlib"]
+[[bin]]
+name = "arcana-world-overlay-gpui"
+path = "src/main.rs"
 
 [dependencies]
 anyhow = "1"
+arcana-bridge.workspace = true
 async-channel.workspace = true
+ctrlc = { version = "3", features = ["termination"] }
 futures-lite = "2"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+jiff = "1.1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
 tokio = { version = "1", features = ["rt-multi-thread", "time", "net"] }
 raw-window-handle = "0.6"

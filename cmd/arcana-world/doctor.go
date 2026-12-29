@@ -109,6 +109,11 @@ func runDoctor(ctx context.Context, out io.Writer, dir string, options store.Opt
 	// 已知缺失的前置条件才会成为阻断问题。
 	overlayRequired := overlayOverride != nil && *overlayOverride
 	ttsRequired := ttsOverride != nil && *ttsOverride
+	if runNativeGUI != nil {
+		r.helper("gui", "", false, func(executable string) (string, error) {
+			return process.Installed(executable, process.GUI)
+		})
+	}
 	r.helper("overlay", overlayExecutable, overlayRequired, func(executable string) (string, error) {
 		return overlay.BundledExecutablePath(executable, r.overlayBackend)
 	})

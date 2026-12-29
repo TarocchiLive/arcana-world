@@ -1,4 +1,4 @@
-"""部署 Linux 主程序和浮层共用的动态库、数据和许可。"""
+"""部署 Linux 窗口和浮层共用的动态库、数据和许可。"""
 import ctypes
 import os
 from pathlib import Path
@@ -138,10 +138,15 @@ def collect(root, binary, *, gpui=False):
         queue.append((source, dest))
 
     if gpui:
-        # WGPU 和两个窗口后端按需加载，单独构建浮层也不能依赖语音组件带来的副本。
+        # Vulkan 和 GL 回退均使用加载器，驱动仍由目标系统提供。
         for name, symbol in (("libvulkan.so.1", "vkGetInstanceProcAddr"),
+                             ("libEGL.so.1", "eglGetDisplay"),
+                             ("libGL.so.1", "glGetString"),
                              ("libwayland-client.so.0", "wl_display_connect"),
                              ("libwayland-cursor.so.0", "wl_cursor_theme_load"),
+                             ("libwayland-egl.so.1", "wl_egl_window_create"),
+                             ("libxkbcommon.so.0", "xkb_context_new"),
+                             ("libxkbcommon-x11.so.0", "xkb_x11_setup_xkb_extension"),
                              ("libXcursor.so.1", "XcursorLibraryLoadCursor")):
             enqueue(runtime_library(name, symbol), name)
     seen = set()
@@ -167,8 +172,7 @@ def collect(root, binary, *, gpui=False):
             enqueue(Path(filename), library)
     # 收集完成后才改写路径，避免 ldd 被半成品运行库影响。
     for binary in seen:
-        relative = os.path.relpath(root, binary.parent)
-        output("patchelf", "--set-rpath", "$ORIGIN" if relative == "." else "$ORIGIN/" + relative, str(binary))
+        output("patchelf", "--set-rpath", "$ORIGIN", str(binary))
     xkb_value = output("pkg-config", "--variable=xkb_base", "xkeyboard-config")
     if not xkb_value:
         raise SystemExit("xkeyboard-config pkg-config metadata does not define xkb_base")
@@ -209,16 +213,12 @@ def collect(root, binary, *, gpui=False):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 3 or sys.argv[3:] not in ([], ["--gui"]):
-        raise SystemExit(f"Usage: {sys.argv[0]} STAGING_DIR DESTINATION_DIR [--gui]")
+    if len(sys.argv) != 3:
+        raise SystemExit(f"Usage: {sys.argv[0]} STAGING_DIR DESTINATION_DIR")
     root, destination = (Path(value).resolve() for value in sys.argv[1:3])
     if not root.is_dir() or root.is_relative_to(destination) or destination.is_relative_to(root):
         raise SystemExit("Linux staging and destination must be existing, separate directories")
-    if sys.argv[3:]:
-        collect(root, root.parent / "arcana-world", gpui=True)
-        publish(root, destination, ".arcana-gui-files.json")
-    else:
-        collect(root, root / "arcana-world-overlay-native")
-        # 原生 helper 原本由 go build 直接覆盖；升级旧输出时接管这个明确的构建产物。
-        publish(root, destination, ".arcana-native-files.json",
-                build_outputs=(Path("arcana-world-overlay-native"),))
+    collect(root, root / "arcana-world-overlay")
+    # 原生 helper 原本由 go build 直接覆盖；升级旧输出时接管这个明确的构建产物。
+    publish(root, destination, ".arcana-native-files.json",
+            build_outputs=(Path("arcana-world-overlay"),))

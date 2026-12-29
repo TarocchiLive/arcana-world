@@ -180,15 +180,15 @@ func (m *Model) perform(action string) tea.Cmd {
 	case "exit-obs-stop":
 		cfg := m.config
 		cfg.ExitOBSStopDisabled = !cfg.ExitOBSStopDisabled
-		return m.saveConfig(cfg, false)
+		return m.saveConfig(cfg)
 	case "exit-live-stop":
 		cfg := m.config
 		cfg.ExitLiveStopDisabled = !cfg.ExitLiveStopDisabled
-		return m.saveConfig(cfg, false)
+		return m.saveConfig(cfg)
 	case "update-auto-check":
 		cfg := m.config
 		cfg.UpdateCheckDisabled = !cfg.UpdateCheckDisabled
-		return m.saveConfig(cfg, false)
+		return m.saveConfig(cfg)
 	case "update-check":
 		return m.checkUpdate(true)
 	case "chat-toggle":
@@ -197,15 +197,15 @@ func (m *Model) perform(action string) tea.Cmd {
 		}
 		cfg := m.config
 		cfg.DanmakuDisabled = false
-		return m.saveConfig(cfg, false)
+		return m.saveConfig(cfg)
 	case "chat-disable":
 		cfg := m.config
 		cfg.DanmakuDisabled = true
-		return m.saveConfig(cfg, false)
+		return m.saveConfig(cfg)
 	case "chat-other":
 		cfg := m.config
 		cfg.DanmakuShowOther = !cfg.DanmakuShowOther
-		return m.saveConfig(cfg, false)
+		return m.saveConfig(cfg)
 	case "chat-limit":
 		return m.form("chat-limit", i18n.T(i18n.DanmakuLimit), strconv.Itoa(m.config.DanmakuLimit), false)
 	case "blocklist":
@@ -357,7 +357,7 @@ func (m *Model) perform(action string) tea.Cmd {
 		} else {
 			cfg.OBSAutoStream = !cfg.OBSAutoStream
 		}
-		return m.saveConfig(cfg, false)
+		return m.saveConfig(cfg)
 	}
 	return nil
 }
@@ -466,7 +466,7 @@ func (m *Model) choose() tea.Cmd {
 	case "theme":
 		cfg := m.config
 		cfg.TUITheme = ch.value
-		return m.saveConfig(cfg, false)
+		return m.saveConfig(cfg)
 	case "tts-provider":
 		return m.selectTTSProvider(ch.value)
 	case "delete":
@@ -478,7 +478,7 @@ func (m *Model) choose() tea.Cmd {
 	case "protocol":
 		cfg := m.config
 		cfg.Protocol = ch.value
-		return m.saveConfig(cfg, false)
+		return m.saveConfig(cfg)
 	}
 	return nil
 }
@@ -505,12 +505,12 @@ func (m *Model) submitForm() tea.Cmd {
 		return m.loadModerationUsers(value, false)
 	}
 	if kind == "clear-data" {
-		if m.input.Value() != "arcanaworldclear" {
+		if err := app.ConfirmClearData(m.input.Value()); err != nil {
 			m.mode = ""
 			m.input.SetValue("")
 			m.input.Blur()
 			m.view.GotoTop()
-			m.warn(i18n.T(i18n.TUISettingsClearDataMismatch))
+			m.warn(err.Error())
 			return nil
 		}
 		m.clearDataOnExit = true
@@ -541,7 +541,7 @@ func (m *Model) submitForm() tea.Cmd {
 	switch kind {
 	case "chat-limit":
 		n, err := strconv.Atoi(value)
-		if err != nil || n < 1 || n > 1000 {
+		if err != nil || !app.ValidChatLimit(n) {
 			m.warnStatus(i18n.T(i18n.DanmakuLimitInvalid))
 			return nil
 		}
@@ -587,11 +587,11 @@ func (m *Model) submitForm() tea.Cmd {
 	case "chat-limit":
 		cfg := m.config
 		cfg.DanmakuLimit, _ = strconv.Atoi(value)
-		return m.saveConfig(cfg, false)
+		return m.saveConfig(cfg)
 	case "tts-volume":
 		cfg := m.config
 		cfg.TTS.Volume, _ = strconv.Atoi(value)
-		return m.saveConfig(cfg, false)
+		return m.saveConfig(cfg)
 	case "announcement":
 		room := m.room.ID
 		return work(m, announcementOperation(), func(ctx context.Context) (*string, error) {
@@ -613,20 +613,14 @@ func (m *Model) submitForm() tea.Cmd {
 	case "proxy":
 		cfg := m.config
 		cfg.Proxy = value
-		return m.saveConfig(cfg, true)
+		return m.saveConfig(cfg)
 	}
 	return nil
 }
-func (m *Model) saveConfig(cfg config.Config, replaceClient bool) tea.Cmd {
-	if replaceClient {
-		return m.rebuildClientAndSave(configOperation(), cfg.Proxy, func() error { return m.store.SaveConfig(cfg) })
-	}
+func (m *Model) saveConfig(cfg config.Config) tea.Cmd {
+	account := m.account
 	return work(m, configOperation(), func(ctx context.Context) (*bili.Client, error) {
-		if err := m.session.Lock(ctx); err != nil {
-			return nil, err
-		}
-		defer m.session.Unlock()
-		return nil, m.store.SaveConfig(cfg)
+		return m.session.SaveSettings(ctx, account, cfg)
 	})
 }
 

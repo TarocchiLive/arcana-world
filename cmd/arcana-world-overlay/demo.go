@@ -17,30 +17,13 @@ func loadDemoLines() []string {
 
 func setDemoChat(cfg *overlay.Config, lines []string, first, count int) {
 	var text strings.Builder
-	var messages []overlay.ChatMessage
-	withSpeakers := cfg.Backend == overlay.BackendGPUI
-	if withSpeakers {
-		messages = make([]overlay.ChatMessage, 0, count)
-	}
 	for i := range count {
-		index := (first + i) % len(lines)
-		line := lines[index]
 		if i != 0 {
 			text.WriteByte('\n')
 		}
-		text.WriteString(line)
-		if withSpeakers {
-			var medalLevel int64
-			if index%2 == 0 {
-				medalLevel = int64(8 + index)
-			}
-			messages = append(messages, overlay.NewPreviewMessage(line, i, medalLevel))
-		}
+		text.WriteString(lines[(first+i)%len(lines)])
 	}
 	cfg.Text, cfg.TextRoles = text.String(), strings.Repeat("n", count)
-	if withSpeakers {
-		cfg.SetChatMessages(messages, 0)
-	}
 }
 
 func streamDemo(ctx context.Context, cfg overlay.Config, lines []string, updates chan<- overlay.Config) {

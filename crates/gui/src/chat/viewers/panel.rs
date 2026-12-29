@@ -163,7 +163,7 @@ impl Viewers {
                         .ghost()
                         .text_color(cx.theme().primary)
                         .on_click(move |_, _, cx| {
-                            cx.open_url(&format!("https://space.bilibili.com/{uid}"))
+                            crate::open_link(cx, &format!("https://space.bilibili.com/{uid}"))
                         }),
                 )
             })

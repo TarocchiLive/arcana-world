@@ -1,5 +1,5 @@
 name: Desktop toolchains
-description: Install the native overlay, Elegant overlay, and speech helper build dependencies
+description: Install the desktop host, Rust window, overlays and speech helper build dependencies
 inputs:
   graphics:
     description: Install graphics dependencies in addition to speech dependencies
@@ -18,7 +18,7 @@ runs:
       shell: bash
       run: |
         sudo apt-get install -y xkb-data fontconfig-config libwayland-dev libpango1.0-dev libcairo2-dev \
-          libfontconfig1-dev libfreetype-dev libxcb1-dev libxkbcommon-x11-dev libxcursor1
+          libfontconfig1-dev libfreetype-dev libxcb1-dev libxkbcommon-x11-dev libxcursor1 libegl1 libgl1 libwayland-egl1
     - name: Install macOS build tools
       if: runner.os == 'macOS'
       shell: bash

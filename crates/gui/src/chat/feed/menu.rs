@@ -167,7 +167,7 @@ impl Shell {
                 self.feedback(crate::tr("已复制。", "Copied.").into(), false, cx);
             }
             2 => self.view_sender(&message, None, window, cx),
-            3 => cx.open_url(&format!("https://space.bilibili.com/{}", message.uid)),
+            3 => crate::open_link(cx, &format!("https://space.bilibili.com/{}", message.uid)),
             4 => self.view_sender(&message, Some(ViewerGroup::Mutes), window, cx),
             5 => self.view_sender(&message, Some(ViewerGroup::Blocks), window, cx),
             6 => self.view_sender(&message, Some(ViewerGroup::Admins), window, cx),

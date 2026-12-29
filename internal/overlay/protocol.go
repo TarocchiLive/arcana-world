@@ -1,86 +1,84 @@
 package overlay
 
 import (
-	"bytes"
-	"encoding/binary"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"io"
-	"net"
-	"time"
+
+	"arcana-world/internal/ipc"
+	"arcana-world/internal/ipc/wire"
 )
 
-// 每帧为四字节大端长度加 UTF-8 JSON；不依赖控制台编码，
-// 文本中的换行不会被误当作消息边界。接收前先限制长度，再解析内容。
-// 第七版加入一次性解锁请求和拖放后的偏移回执。
-const protocolVersion = 7
-const maxFrameBytes = 6*(MaxTextBytes+64*1024) + 16*1024
-const tokenEnvironment = "ARCANA_OVERLAY_TOKEN"
-const writeTimeout = 2 * time.Second
-const hostCapabilities = "config-v7,displays-v1"
+const (
+	snapshotCapability = "snapshot-v1"
+	dropCapability     = "drop-v1"
+)
 
-// Drop 只在完成拖动后回传，坐标仍以原锚点为基准。
-type Drop struct {
-	ID uint64  `json:"id"`
-	X  float64 `json:"x"`
-	Y  float64 `json:"y"`
-}
+func component(backend Backend) string { return "overlay-" + string(backend) }
 
-type wireFrame struct {
-	Version      int     `json:"version"`
-	Type         string  `json:"type"`
-	Token        string  `json:"token,omitempty"`
-	Config       *Config `json:"config,omitempty"`
-	Drop         *Drop   `json:"drop,omitempty"`
-	Error        string  `json:"error,omitempty"`
-	Backend      Backend `json:"backend,omitempty"`
-	Capabilities string  `json:"capabilities,omitempty"`
-}
-
-func readFrame(r io.Reader) (wireFrame, error) {
-	var frame wireFrame
-	var header [4]byte
-	if _, err := io.ReadFull(r, header[:]); err != nil {
-		return frame, err
-	}
-	size := binary.BigEndian.Uint32(header[:])
-	if size == 0 || size > maxFrameBytes {
-		return frame, fmt.Errorf("overlay: invalid frame size %d", size)
-	}
-	data := make([]byte, int(size))
-	if _, err := io.ReadFull(r, data); err != nil {
-		return frame, err
-	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&frame); err != nil {
-		return frame, fmt.Errorf("overlay: invalid frame: %w", err)
-	}
-	var extra any
-	if err := decoder.Decode(&extra); err != io.EOF {
-		return frame, fmt.Errorf("overlay: trailing frame data")
-	}
-	if frame.Version != protocolVersion {
-		return frame, fmt.Errorf("overlay: protocol version %d, want %d", frame.Version, protocolVersion)
-	}
-	return frame, nil
-}
-
-func writeFrame(conn net.Conn, frame wireFrame) error {
-	frame.Version = protocolVersion
-	data, err := json.Marshal(frame)
+// 只向精美浮层发送头像、表情与动画配置；原生后端只需正文、角色、颜色与布局。
+func writeConfig(enc *ipc.Encoder, w io.Writer, cfg Config) error {
+	displays, err := cfg.SelectedDisplays()
 	if err != nil {
 		return err
 	}
-	if len(data) > maxFrameBytes {
-		return fmt.Errorf("overlay: frame exceeds %d bytes", maxFrameBytes)
+	s := &wire.OverlaySnapshot{
+		Backend: string(cfg.Backend), Text: cfg.Text, TextRoles: cfg.TextRoles,
+		Width: cfg.Width, Height: cfg.Height, Anchor: string(cfg.Position.Anchor), X: cfg.Position.X, Y: cfg.Position.Y,
+		Top: cfg.Padding.Top, Right: cfg.Padding.Right, Bottom: cfg.Padding.Bottom, Left: cfg.Padding.Left,
+		Family: cfg.Font.Family, Size: cfg.Font.Size, Weight: int32(cfg.Font.Weight), Italic: cfg.Font.Italic,
+		Outline: cfg.Outline, TextAlpha: cfg.TextAlpha, BackgroundAlpha: cfg.BackgroundAlpha,
+		DisplayId: cfg.DisplayID, Output: cfg.Output, ExplicitDisplays: displays != nil, Displays: displays,
+		Background: cfg.Colors.Background, Foreground: cfg.Colors.Text, Captain: cfg.Colors.Captain,
+		Admiral: cfg.Colors.Admiral, Governor: cfg.Colors.Governor, SuperChat: cfg.Colors.SuperChat,
 	}
-	if err = conn.SetWriteDeadline(time.Now().Add(writeTimeout)); err != nil {
-		return err
+	if cfg.Backend == BackendGPUI {
+		s.UnlockId = cfg.UnlockID
+		s.ChatMessages = cfg.ChatMessages.wireMessages()
+		a := cfg.Elegant
+		s.Elegant = &wire.Appearance{
+			ShowInTaskbar: a.ShowInTaskbar, Alignment: a.Alignment, HistoryScale: a.HistoryScale, LatestScale: a.LatestScale,
+			LineSpacing: a.LineSpacing, MessageSpacing: a.MessageSpacing, HistoryAlpha: a.HistoryAlpha,
+			MaxMessages: int32(a.MaxMessages), MaxLines: int32(a.MaxLines), Gradient: a.Gradient,
+			AccentStart: a.AccentStart, AccentEnd: a.AccentEnd, CornerRadius: a.CornerRadius,
+			BorderAlpha: a.BorderAlpha, ShadowStrength: a.ShadowStrength, AnimationEnabled: a.AnimationEnabled,
+			AnimationDurationMs: int32(a.AnimationDurationMS), AnimationDistance: a.AnimationDistance,
+			IdleHideEnabled: a.IdleHideEnabled, IdleHideSeconds: int32(a.IdleHideSeconds),
+		}
 	}
-	var header [4]byte
-	binary.BigEndian.PutUint32(header[:], uint32(len(data)))
-	buffers := net.Buffers{header[:], data}
-	_, err = buffers.WriteTo(conn)
-	return err
+	return enc.Write(w, ipc.OverlayLimit, &wire.OverlayFrame{Body: &wire.OverlayFrame_Config{Config: s}})
+}
+
+func readNativeConfig(r io.Reader) (Config, error) {
+	var frame wire.OverlayFrame
+	if err := ipc.Read(r, ipc.OverlayLimit, &frame); err != nil {
+		return Config{}, err
+	}
+	s := frame.GetConfig()
+	if s == nil || Backend(s.Backend) != BackendNative {
+		return Config{}, errors.New("overlay: expected native overlay configuration")
+	}
+	cfg := Config{
+		Backend: BackendNative, Text: s.Text, TextRoles: s.TextRoles,
+		Width: s.Width, Height: s.Height, Position: Position{Anchor: Anchor(s.Anchor), X: s.X, Y: s.Y},
+		Padding: Insets{Top: s.Top, Right: s.Right, Bottom: s.Bottom, Left: s.Left},
+		Font:    Font{Family: s.Family, Size: s.Size, Weight: int(s.Weight), Italic: s.Italic},
+		Outline: s.Outline, TextAlpha: s.TextAlpha, BackgroundAlpha: s.BackgroundAlpha,
+		DisplayID: s.DisplayId, Output: s.Output,
+		Colors: Colors{Background: s.Background, Text: s.Foreground, Captain: s.Captain, Admiral: s.Admiral, Governor: s.Governor, SuperChat: s.SuperChat},
+	}
+	// Protobuf 不区分空列表和未指定；显式空列表必须保持隐藏，而非回退到默认屏。
+	if s.ExplicitDisplays {
+		cfg.Displays = "[]"
+		if len(s.Displays) != 0 {
+			ids, err := json.Marshal(s.Displays)
+			if err != nil {
+				return Config{}, err
+			}
+			cfg.Displays = string(ids)
+		}
+	} else if len(s.Displays) != 0 {
+		return Config{}, errors.New("overlay: display list without explicit selection")
+	}
+	return cfg.Normalize()
 }

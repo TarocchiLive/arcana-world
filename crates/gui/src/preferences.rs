@@ -39,21 +39,29 @@ pub(crate) struct UpdateInfo {
 }
 
 impl UpdateInfo {
-    pub(crate) fn accept(&mut self, reply: &mut Reply) {
-        self.result = if reply.error.is_empty() {
-            reply.notice.clone().into()
-        } else {
-            reply.error.clone().into()
-        };
+    pub(super) fn restore(&mut self, url: String, result: String) {
+        self.result = result.into();
         // 顶栏和设置页共用已经核对来源的发布链接。
-        self.url = if reply
-            .update_url
-            .starts_with("https://github.com/TarocchiLive/arcana-world/releases/tag/")
+        self.url = if url.starts_with("https://github.com/TarocchiLive/arcana-world/releases/tag/")
         {
-            std::mem::take(&mut reply.update_url)
+            url
         } else {
             String::new()
         };
+    }
+
+    pub(super) fn snapshot(&self, state: &mut arcana_bridge::WindowState) {
+        state.update_url = self.url.clone();
+        state.update_result = self.result.to_string();
+    }
+
+    fn accept(&mut self, reply: &mut Reply) {
+        let result = if reply.error.is_empty() {
+            reply.notice.clone()
+        } else {
+            reply.error.clone()
+        };
+        self.restore(std::mem::take(&mut reply.update_url), result);
     }
 }
 
@@ -213,7 +221,7 @@ impl Shell {
                             .primary()
                             .on_click(cx.listener(
                                 |shell, _, _, cx| {
-                                    cx.open_url(shell.preferences.update_url());
+                                    crate::open_link(cx, shell.preferences.update_url());
                                 },
                             )),
                         )

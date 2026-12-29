@@ -88,6 +88,8 @@
   "overlay.ui.last_error": "浮层最近错误：%s\n",
   "overlay.ui.unexpected_exit": "浮层意外退出",
   "overlay.error.startup": "浮层启动失败，请查看应用日志了解详情",
+  "overlay.error.incompatible": "浮层组件协议不兼容，请安装与主程序配套的版本。",
+  "overlay.error.missing": "找不到浮层组件，请检查路径或使用完整的发行包。",
   "overlay.error.runtime": "浮层异常停止，请查看应用日志了解详情",
   "overlay.error.displays": "无法获取显示器列表，请查看应用日志了解详情",
   "overlay.ui.invalid_number": "请输入有效数字",

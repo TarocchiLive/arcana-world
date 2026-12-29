@@ -88,6 +88,8 @@
   "overlay.ui.last_error": "Last overlay error: %s\n",
   "overlay.ui.unexpected_exit": "Overlay exited unexpectedly",
   "overlay.error.startup": "Could not start the overlay. Check the application log for details",
+  "overlay.error.incompatible": "Incompatible overlay helper. Install the version bundled with this application.",
+  "overlay.error.missing": "Overlay helper not found. Check its path or install the complete release package.",
   "overlay.error.runtime": "The overlay stopped unexpectedly. Check the application log for details",
   "overlay.error.displays": "Could not list displays. Check the application log for details",
   "overlay.ui.invalid_number": "Enter a valid number",

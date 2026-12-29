@@ -54,12 +54,9 @@ func (m *Model) selectTTSProvider(provider string) tea.Cmd {
 		}
 		return cmd
 	}
+	account := m.account
 	return work(m, op, func(ctx context.Context) (*bili.Client, error) {
-		if err := m.session.Lock(ctx); err != nil {
-			return nil, err
-		}
-		defer m.session.Unlock()
-		return nil, m.store.SaveConfig(cfg)
+		return m.session.SaveSettings(ctx, account, cfg)
 	})
 }
 
@@ -134,15 +131,11 @@ func (m *Model) performTTSModel(action string) tea.Cmd {
 				// 旧进程的关闭错误由 syncTTS 展示，不应让模型任务失败。
 			}
 		}
-		if action == "tts-model-verify" {
-			job.err = models.Verify(ctx, models.DefaultDir(appDir, job.provider), job.provider)
-		} else {
-			job.err = models.Install(ctx, appDir, proxy, job.provider, func(p models.Progress) {
-				job.mu.Lock()
-				job.progress = p
-				job.mu.Unlock()
-			})
-		}
+		job.err = app.VoiceModel(ctx, appDir, proxy, job.provider, action != "tts-model-verify", func(p models.Progress) {
+			job.mu.Lock()
+			job.progress = p
+			job.mu.Unlock()
+		})
 	}()
 	return nil
 }

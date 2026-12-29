@@ -1,5 +1,7 @@
 {
   "native.timeout": "The operation timed out. Check the connection and refresh.",
+  "native.incompatible": "Incompatible window helper. Install the version bundled with this application.",
+  "native.missing_gui": "Cannot run the window helper %s. Install the complete release package.",
   "native.initialized": "Session already initialized.",
   "native.unknown": "Unknown action.",
   "native.large_reply": "Response too large. Narrow your selection and try again.",

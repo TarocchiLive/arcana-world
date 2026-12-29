@@ -85,7 +85,7 @@ func (m *Model) toggleOutputEvent(id string) tea.Cmd {
 	} else {
 		cfg.OverlayDisabledEvents = disabled
 	}
-	return m.saveConfig(cfg, false)
+	return m.saveConfig(cfg)
 }
 
 func (m *Model) ttsProvider() tts.Provider {
@@ -176,7 +176,7 @@ func (m *Model) saveTTSField(id, value string) tea.Cmd {
 			return m.saveTTSSecret(id, settings.Values()[id])
 		}
 		cfg.TTS = settings
-		return m.saveConfig(cfg, false)
+		return m.saveConfig(cfg)
 	}
 	return nil
 }

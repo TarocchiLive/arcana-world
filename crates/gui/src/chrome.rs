@@ -352,9 +352,9 @@ impl Shell {
                         .text_color(cx.theme().warning)
                         .text_size(px(12.))
                         .px_1()
-                        .on_click(
-                            cx.listener(|s, _, _, cx| cx.open_url(s.preferences.update_url())),
-                        ),
+                        .on_click(cx.listener(|s, _, _, cx| {
+                            crate::open_link(cx, s.preferences.update_url())
+                        })),
                 )
             })
     }
@@ -471,16 +471,16 @@ impl Shell {
     }
 
     fn lite_button(&self, cx: &Context<Self>) -> Button {
-        let available = cx.global::<Desktop>().can_probe();
+        let desktop = cx.global::<Desktop>();
         Button::new("lite-mode")
             .ghost()
             .icon(assets::IconName::MonitorDown)
             .text_color(cx.theme().muted_foreground)
             .accessibility_label(crate::tr("轻量模式", "Lite Mode"))
-            .disabled(!available)
-            .tooltip(if available {
+            .disabled(!desktop.available || !desktop.can_enter_lite())
+            .tooltip(if desktop.available {
                 crate::tr(
-                    "轻量模式：收起主窗口，直播和输出继续运行。",
+                    "轻量模式：关闭主窗口，直播和输出继续运行。",
                     "Lite Mode: Close the main window and keep the broadcast and outputs running.",
                 )
             } else {

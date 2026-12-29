@@ -3,6 +3,8 @@ package i18n
 // 浮层是可选展示端，启动或运行失败不阻断 TUI。
 const (
 	OverlayStartupFailed               Key = "overlay.error.startup"
+	OverlayIncompatible                Key = "overlay.error.incompatible"
+	OverlayMissing                     Key = "overlay.error.missing"
 	OverlayRuntimeFailed               Key = "overlay.error.runtime"
 	OverlayDisplaysFailed              Key = "overlay.error.displays"
 	CLIOverlayUsage                    Key = "overlay.cli.enable"

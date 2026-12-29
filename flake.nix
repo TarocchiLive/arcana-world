@@ -27,7 +27,7 @@
         ];
         # WGPU 和窗口后端按需加载这些库，链接器无法自动保留其搜索路径。
         runtimePath = pkgs.lib.makeLibraryPath (pkgs.lib.optionals linux [
-          pkgs.vulkan-loader pkgs.libGL pkgs.wayland pkgs.libxcursor pkgs.libxkbcommon
+          pkgs.vulkan-loader pkgs.libglvnd pkgs.wayland pkgs.libxcursor pkgs.libxkbcommon
         ]);
       };
     in
@@ -38,8 +38,7 @@
           pkgs = import nixpkgs { inherit system; };
           vendorHash = "sha256-pczP2+cgD4jM1R+HnSOEL9PqIaquqJ8yU9LT3PIhtlI=";
           goSources = pkgs.lib.fileset.unions [
-            ./go.mod ./go.sum ./cmd ./LICENSE
-            (pkgs.lib.fileset.difference ./internal ./internal/native)
+            ./go.mod ./go.sum ./cmd ./internal ./LICENSE
           ];
           gui = guiEnv pkgs;
         in
@@ -89,15 +88,14 @@
           arcana-world-gui = pkgs.stdenv.mkDerivation {
             pname = "arcana-world-gui";
             inherit (arcana-world) version;
-            # 两个程序共用 Cargo 构建目录，但独立输出，精美浮层不会进入仅原生版的运行时闭包。
+            # 托盘、窗口和精美浮层共用 Cargo 缓存，浮层独立输出，不进入仅原生版的运行时闭包。
             outputs = [ "out" "overlay" ];
             src = pkgs.lib.fileset.toSource {
               root = ./.;
               fileset = pkgs.lib.fileset.unions [
                 # 两端生成的协议代码随源码构建，不需要 protoc。
-                goSources ./internal/native ./scripts/build.sh ./scripts/deploy-gpui.py ./scripts/runtime_files.py
-                ./Cargo.toml ./Cargo.lock ./rust-toolchain.toml ./crates
-                ./assets/arcana-world-icon.webp
+                goSources ./scripts/build.sh ./scripts/deploy-gpui.py ./scripts/runtime_files.py
+                ./Cargo.toml ./Cargo.lock ./rust-toolchain.toml ./crates ./extensions/gnome
               ];
             };
             nativeBuildInputs = gui.nativeBuildInputs ++ [ pkgs.rustPlatform.cargoSetupHook pkgs.python3 ]
@@ -118,9 +116,10 @@
             buildPhase = ''
               runHook preBuild
               export HOME="$TMPDIR" CARGO_BUILD_JOBS="$NIX_BUILD_CORES"
-              VERSION="$version" bash scripts/build.sh gui
               # Nix 通过 store 引用提供运行库，不复制便携包的动态库和系统数据。
-              GPUI_SYSTEM_RUNTIME=1 bash scripts/build.sh overlay-gpui
+              export GPUI_SYSTEM_RUNTIME=1
+              VERSION="$version" bash scripts/build.sh gui
+              OUT_DIR=overlay-build bash scripts/build.sh overlay-gpui
               runHook postBuild
             '';
             doCheck = true;
@@ -128,22 +127,32 @@
               runHook preCheck
               bash scripts/build.sh check-gui
               bin/arcana-world --help 2>&1 | grep -E -- '^[[:space:]]+--?gui([[:space:]]|$)'
-              bin/libexec/"${pkgs.lib.optionalString pkgs.stdenv.isDarwin "Arcana World Elegant Overlay.app/Contents/MacOS/"}arcana-world-overlay-gpui" -help
+              bin/libexec/arcana-world-gui --help
+              overlay-build/libexec/"${pkgs.lib.optionalString pkgs.stdenv.isDarwin "Arcana World Elegant Overlay.app/Contents/MacOS/"}arcana-world-overlay-gpui" -help
               runHook postCheck
             '';
             installPhase = ''
               runHook preInstall
               install -Dm755 bin/arcana-world "$out/bin/arcana-world"
+              cp -a bin/libexec "$out/bin/"
+              ${pkgs.lib.optionalString pkgs.stdenv.isLinux ''
+                cp -R bin/share "$out/"
+              ''}
               install -Dm644 LICENSE "$out/share/licenses/arcana-world/LICENSE"
-              mkdir -p "$overlay/libexec"
-              cp -R bin/libexec/* "$overlay/libexec/"
+              mkdir -p "$overlay"
+              cp -a overlay-build/libexec "$overlay/"
+              ${pkgs.lib.optionalString pkgs.stdenv.isLinux ''
+                mkdir -p "$overlay/share/gnome-shell/extensions"
+                cp -R extensions/gnome/. "$overlay/share/gnome-shell/extensions/"
+              ''}
               install -Dm644 LICENSE "$overlay/share/licenses/arcana-world-overlay/LICENSE"
               runHook postInstall
             '';
             postFixup = if pkgs.stdenv.isLinux then ''
-              patchelf --add-rpath '${gui.runtimePath}' "$out/bin/arcana-world"
+              patchelf --add-rpath '${gui.runtimePath}' "$out/bin/libexec/arcana-world-gui"
               patchelf --add-rpath '${gui.runtimePath}' "$overlay/libexec/arcana-world-overlay-gpui"
             '' else ''
+              codesign --force --sign - "$out/bin/libexec/Arcana World.app"
               codesign --force --sign - "$overlay/libexec/Arcana World Elegant Overlay.app"
             '';
             meta = arcana-world.meta // {
@@ -169,7 +178,7 @@
             ldflags = [ "-s" "-w" ];
             postInstall = ''
               mkdir -p "$out/libexec"
-              mv "$out/bin/arcana-world-overlay" "$out/libexec/arcana-world-overlay-native"
+              mv "$out/bin/arcana-world-overlay" "$out/libexec/arcana-world-overlay"
               rmdir "$out/bin"
               install -Dm644 LICENSE "$out/share/licenses/arcana-world-overlay/LICENSE"
             '';
@@ -278,25 +287,30 @@
             };
           } ''
             # 与 scripts/build.sh 使用的便携发行包布局保持一致。
-            install -Dm755 ${arcana-world-gui}/bin/arcana-world "$out/bin/arcana-world"
-            install -Dm755 ${arcana-world-overlay-native}/libexec/arcana-world-overlay-native "$out/bin/libexec/arcana-world-overlay-native"
-            mkdir -p "$out/bin/libexec" "$out/share/licenses"
+            mkdir -p "$out/bin" "$out/share/licenses"
+            cp -a ${arcana-world-gui}/bin/. "$out/bin/"
+            chmod u+w "$out/bin" "$out/bin/libexec"
+            install -Dm755 ${arcana-world-overlay-native}/libexec/arcana-world-overlay "$out/bin/libexec/arcana-world-overlay"
             cp -R ${arcana-world-tts}/bin/. "$out/bin/libexec/"
             cp -R ${arcana-world-tts}/share/licenses/. "$out/share/licenses/"
             mkdir -p "$out/bin/lib"
             ln -s ${pkgs.lib.getLib pkgs.srt}/lib/libsrt.${if pkgs.stdenv.isDarwin then "dylib" else "so"} \
               "$out/bin/lib/libsrt.${if pkgs.stdenv.isDarwin then "dylib" else "so"}"
-            install -Dm644 ${arcana-world-gui}/share/licenses/arcana-world/LICENSE \
-              "$out/share/licenses/arcana-world/LICENSE"
+            cp -R ${arcana-world-gui}/share/. "$out/share/"
           '';
           arcana-world-desktop = pkgs.runCommand "arcana-world-desktop-${arcana-world.version}" {
             meta = arcana-world.meta // { description = "Arcana World TUI and GUI with both overlays and speech helper"; };
           } ''
             mkdir -p "$out/bin/libexec"
-            cp -R ${arcana-world-desktop-native}/bin/. "$out/bin/"
-            cp -R ${arcana-world-overlay-gpui}/libexec/. "$out/bin/libexec/"
+            cp -a ${arcana-world-desktop-native}/bin/. "$out/bin/"
+            chmod u+w "$out/bin/libexec"
+            cp -a ${arcana-world-overlay-gpui}/libexec/. "$out/bin/libexec/"
             mkdir -p "$out/share"
             cp -R ${arcana-world-desktop-native}/share/. "$out/share/"
+            ${pkgs.lib.optionalString pkgs.stdenv.isLinux ''
+              cp -R ${arcana-world-overlay-gpui}/share/gnome-shell "$out/share/"
+            ''}
+            "$out/bin/libexec/arcana-world-gui" --help
           '';
         }
       );
@@ -334,12 +348,13 @@
           });
           arcana-world-gui = pkgs.mkShell (guiShell // {
             inherit (gui) nativeBuildInputs buildInputs;
+            packages = [ pkgs.python3 ];
             CGO_ENABLED = "1";
             GOFLAGS = "-mod=readonly";
           });
           arcana-world-overlay-gpui = pkgs.mkShell {
             inputsFrom = [ arcana-world-gui ];
-            packages = [ pkgs.python3 ] ++ pkgs.lib.optionals pkgs.stdenv.isLinux [
+            packages = pkgs.lib.optionals pkgs.stdenv.isLinux [
               pkgs.patchelf pkgs.xkeyboard_config
             ];
             CGO_ENABLED = "1";

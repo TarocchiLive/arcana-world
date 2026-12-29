@@ -2,6 +2,8 @@ package i18n
 
 const (
 	NativeTimeout          Key = "native.timeout"
+	NativeIncompatible     Key = "native.incompatible"
+	NativeMissingGUI       Key = "native.missing_gui"
 	NativeInitialized      Key = "native.initialized"
 	NativeUnknown          Key = "native.unknown"
 	NativeLargeReply       Key = "native.large_reply"

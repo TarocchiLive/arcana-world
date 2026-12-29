@@ -197,16 +197,12 @@ func VoiceModelProgress(p models.Progress) string {
 	}
 }
 
-func VoiceModel(ctx context.Context, s *store.Store, provider string, install bool, progress func(models.Progress)) error {
+func VoiceModel(ctx context.Context, appDir, proxy, provider string, install bool, progress func(models.Progress)) error {
 	if _, ok := models.SpecFor(provider); !ok {
 		return errors.New(i18n.T(i18n.NativeLocalVoice))
 	}
-	appDir, err := helperpath.ApplicationDir()
-	if err != nil {
-		return err
-	}
 	if install {
-		return models.Install(ctx, appDir, s.Config().Proxy, provider, progress)
+		return models.Install(ctx, appDir, proxy, provider, progress)
 	}
 	return models.Verify(ctx, models.DefaultDir(appDir, provider), provider)
 }

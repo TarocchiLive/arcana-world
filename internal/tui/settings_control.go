@@ -4,22 +4,13 @@ import (
 	"context"
 
 	"arcana-world/internal/bili"
-	"arcana-world/internal/store"
 	tea "charm.land/bubbletea/v2"
 )
 
 func (m *Model) resetSettings() tea.Cmd {
-	return m.rebuildClientAndSave(settingsResetOperation(), store.DefaultConfig().Proxy, func() error {
-		_, err := m.store.ResetSettings()
-		return err
-	})
-}
-
-// 在会话锁保护下重建并保存，保存成功后才转移客户端所有权。
-func (m *Model) rebuildClientAndSave(op operation[*bili.Client], proxy string, save func() error) tea.Cmd {
 	account := m.account
-	return work(m, op, func(ctx context.Context) (*bili.Client, error) {
-		return m.session.RebuildClientAndSave(ctx, account, proxy, save)
+	return work(m, settingsResetOperation(), func(ctx context.Context) (*bili.Client, error) {
+		return m.session.ResetSettings(ctx, account)
 	})
 }
 

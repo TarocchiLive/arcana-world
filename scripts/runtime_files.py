@@ -8,8 +8,9 @@ import tempfile
 # 旧版精美浮层的清单只用于迁移，避免清理时误删其他组件仍需的运行库。
 LEGACY_OVERLAY = ".arcana-qt-files.json"
 GPUI_OVERLAY = ".arcana-gpui-files.json"
-MANIFESTS = (LEGACY_OVERLAY, GPUI_OVERLAY, ".arcana-native-files.json", ".arcana-srt-files.json",
-             ".arcana-tts-files.json", ".arcana-gui-files.json")
+GPUI_WINDOW = ".arcana-gui-files.json"
+MANIFESTS = (LEGACY_OVERLAY, GPUI_OVERLAY, GPUI_WINDOW, ".arcana-native-files.json", ".arcana-srt-files.json",
+             ".arcana-tts-files.json")
 
 
 def validate_parent(destination, relative):

@@ -7,11 +7,13 @@ import (
 	"debug/pe"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 
 	"arcana-world/internal/overlay"
+	"arcana-world/internal/process"
 )
 
 func (r *doctorReport) inspectBinary(topic, path string, required bool) {
@@ -99,7 +101,17 @@ func (r *doctorReport) inspectBinary(topic, path string, required bool) {
 		r.line("WARN", topic+" dependencies", "no direct imports reported; runtime-loaded libraries and device access remain unverified")
 	}
 	info, buildErr := buildinfo.ReadFile(path)
+	if topic == "gui" || topic == "overlay" && r.overlayBackend == overlay.BackendGPUI {
+		if buildErr == nil {
+			r.issue(required, topic+" build", "expected the standalone Rust helper; install the matching release")
+		}
+		return
+	}
 	if buildErr != nil {
+		if topic == "overlay" && strings.EqualFold(strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)), process.Elegant) {
+			r.issue(required, "overlay build", "the selected native overlay cannot use the Elegant overlay helper")
+			return
+		}
 		r.line("WARN", topic+" build", "Go build metadata unavailable; helper feature support not verified")
 		return
 	}
@@ -116,13 +128,8 @@ func (r *doctorReport) inspectBinary(topic, path string, required bool) {
 		}
 	}
 	buildTags := strings.FieldsFunc(tags, func(c rune) bool { return c == ',' || c == ' ' })
-	gpui := slices.Contains(buildTags, "gpui")
 	switch {
-	case r.overlayBackend == overlay.BackendGPUI:
-		if !gpui || cgo != "1" {
-			r.issue(required, "overlay build", "the Elegant overlay requires CGO_ENABLED=1 and the gpui build tag")
-		}
-	case gpui:
+	case slices.Contains(buildTags, "gpui"):
 		r.issue(required, "overlay build", "the selected native overlay cannot use the Elegant overlay helper")
 	case runtime.GOOS == "linux":
 		if cgo != "1" || !slices.Contains(buildTags, "wayland") {

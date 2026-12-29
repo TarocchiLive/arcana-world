@@ -352,27 +352,18 @@ dependencies = [
 ]
 
 [[package]]
-name = "arcana-ffi"
-version = "0.1.0"
-dependencies = [
- "arcana-bridge",
- "arcana-gui",
-]
-
-[[package]]
 name = "arcana-gui"
 version = "0.1.0"
 dependencies = [
  "arcana-bridge",
- "async-channel",
  "gpui-kit",
  "image",
  "jiff 1.1.1",
- "ksni",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "open",
  "rust-embed",
- "tray-icon",
 ]
 
 [[package]]
@@ -380,10 +371,13 @@ name = "arcana-overlay"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "arcana-bridge",
  "async-channel",
+ "ctrlc",
  "futures-lite",
  "gpui-kit",
  "image",
+ "jiff 1.1.1",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
@@ -401,6 +395,20 @@ dependencies = [
  "windows-sys 0.61.2",
  "x11rb",
  "zbus 5.19.0",
+]
+
+[[package]]
+name = "arcana-tray"
+version = "0.1.0"
+dependencies = [
+ "dispatch2",
+ "ksni",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "png",
+ "tokio",
+ "tray-icon",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1447,6 +1455,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ctrlc"
+version = "3.5.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9e3856ec917bc75acd6f710368fe26b352b5d274c20642d2c0a3ee620e27f818"
+dependencies = [
+ "dispatch2",
+ "nix",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "ctutils"
 version = "0.4.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1551,6 +1570,7 @@ checksum = "1e0e367e4e7da84520dedcac1901e4da967309406d1e51017ae1abfb97adbd38"
 dependencies = [
  "bitflags 2.13.2",
  "block2 0.6.2",
+ "libc",
  "objc2 0.6.5",
 ]
 
@@ -4579,6 +4599,18 @@ name = "new_debug_unreachable"
 version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
+
+[[package]]
+name = "nix"
+version = "0.32.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "77730ed34f01f4990cb2ea67fec715ecebc6fab9a6396cf83c5529b13f581bdc"
+dependencies = [
+ "bitflags 2.13.2",
+ "cfg-if",
+ "cfg_aliases",
+ "libc",
+]
 
 [[package]]
 name = "no_std_io2"

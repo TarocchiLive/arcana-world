@@ -61,16 +61,15 @@ pub(crate) fn same_unlock_geometry(old: &api::Outputs, new: &api::Outputs) -> bo
 }
 
 impl Outputs {
-    pub(super) fn release_view(&mut self) {
-        self.form.leave();
-    }
-
     pub(super) fn ready_for_lite(&self) -> bool {
         self.queued.is_empty() && self.dropped.is_none() && !self.close_preview
     }
 
-    pub(super) fn take_unlock(&mut self) -> Option<(u64, api::Outputs)> {
-        self.unlock_id.take().map(|id| (id, self.draft()))
+    pub(super) fn snapshot_unlock(&self, state: &mut api::WindowState) {
+        if let Some(id) = self.unlock_id {
+            state.unlock_id = id;
+            state.outputs = Some(self.draft());
+        }
     }
 
     pub(super) fn restore_unlock(&mut self, id: u64, offset: Option<api::OverlayOffset>) {

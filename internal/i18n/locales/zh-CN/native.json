@@ -1,5 +1,7 @@
 {
   "native.timeout": "操作超时，请检查连接并刷新状态。",
+  "native.incompatible": "窗口组件协议不兼容，请安装与主程序配套的版本。",
+  "native.missing_gui": "无法运行窗口组件 %s，请使用完整的发行包。",
   "native.initialized": "会话已初始化",
   "native.unknown": "无法识别的操作",
   "native.large_reply": "返回数据过大，请缩小范围后重试。",

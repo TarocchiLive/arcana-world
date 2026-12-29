@@ -5,11 +5,11 @@ package main
 import (
 	"runtime"
 
-	"arcana-world/internal/native"
+	"arcana-world/internal/desktop"
 )
 
 func init() {
-	// AppKit 要求窗口事件循环运行在进程初始线程；进入 main 后再锁可能已经换线程。
+	// AppKit 托盘事件循环必须在进程初始线程运行。
 	runtime.LockOSThread()
-	runNativeGUI = native.Run
+	runNativeGUI = desktop.Run
 }

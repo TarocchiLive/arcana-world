@@ -19,6 +19,7 @@ import (
 
 	"arcana-world/internal/helperpath"
 	"arcana-world/internal/overlay"
+	"arcana-world/internal/overlay/native"
 )
 
 func init() { runtime.LockOSThread() }
@@ -29,7 +30,7 @@ var startupContext string
 func main() {
 	if err := run(); err != nil {
 		// 父进程把本进程 stderr 收入日志；输出单行英文诊断，包含后端、显示器与原因。
-		line := "arcana-world-overlay: fatal: backend=" + string(backendID)
+		line := "arcana-world-overlay: fatal: backend=native"
 		if startupContext != "" {
 			line += " " + startupContext
 		}
@@ -39,9 +40,8 @@ func main() {
 	}
 }
 func run() error {
-	flags := flag.NewFlagSet("arcana-world-overlay-"+string(backendID), flag.ContinueOnError)
+	flags := flag.NewFlagSet("arcana-world-overlay", flag.ContinueOnError)
 	cfg := overlay.DefaultConfig()
-	cfg.Backend = backendID
 	flags.StringVar(&cfg.Text, "text", cfg.Text, "text to display")
 	anchor := flags.String("anchor", string(cfg.Position.Anchor), "top-left, top, top-right, left, center, right, bottom-left, bottom, bottom-right")
 	flags.Float64Var(&cfg.Position.X, "x", cfg.Position.X, "horizontal anchor offset in logical points; positive points inward at edges")
@@ -67,12 +67,11 @@ func run() error {
 	reducedMotion := flags.Bool("reduced-motion", false, "disable Elegant overlay motion")
 	unlocked := flags.Bool("unlocked", false, "allow dragging the Elegant overlay")
 	flags.BoolVar(&cfg.Elegant.ShowInTaskbar, "show-in-taskbar", false, "show Elegant overlay in macOS Dock or Windows taskbar; inactive on Linux; does not guarantee capture")
-	registerBackendFlags(flags, &cfg)
 	duration := flags.Duration("duration", 0, "close automatically after this duration; 0 waits for Ctrl+C")
-	socket := flags.String("socket", "", "managed host Unix socket; cannot be combined with standalone options")
+	managed := flags.Bool("managed", false, "use stdin/stdout for the managed overlay protocol; cannot be combined with standalone options")
 	flags.Usage = func() {
 		fmt.Fprintf(flags.Output(), "Usage: %s [options]\n", flags.Name())
-		fmt.Fprintln(flags.Output(), backendHelp)
+		fmt.Fprintln(flags.Output(), "Native click-through overlay: macOS, Windows 10 1803+, KDE/niri Wayland. Linux requires layer-shell; no ordinary-window or X11 fallback.")
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(os.Args[1:]); err != nil {
@@ -86,13 +85,13 @@ func run() error {
 	}
 	mode := "standalone"
 	switch {
-	case *socket != "":
+	case *managed:
 		mode = "managed"
 	case *listDisplays:
 		mode = "list-displays"
 	}
 	if mode == "managed" {
-		startupContext = "mode=managed" // 显示器选择由父进程经套接字下发。
+		startupContext = "mode=managed" // 显示器选择由父进程经管道下发。
 	} else {
 		startupContext = fmt.Sprintf("mode=%s display=%d output=%q displays=%q", mode, *display, cfg.Output, cfg.Displays)
 	}
@@ -107,7 +106,7 @@ func run() error {
 			explicitTaskbar = true
 		}
 	})
-	if explicitTaskbar && backendID != overlay.BackendGPUI {
+	if explicitTaskbar {
 		return errors.New("-show-in-taskbar requires the Elegant overlay helper")
 	}
 	if explicitDisplays && legacyDisplay {
@@ -121,6 +120,12 @@ func run() error {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	if *managed {
+		if flags.NFlag() != 1 {
+			return errors.New("-managed cannot be combined with standalone options")
+		}
+		return overlay.Serve(ctx, os.Stdin, os.Stdout, native.Run)
+	}
 	if *listDisplays {
 		if flags.NFlag() != 1 && !(flags.NFlag() == 2 && *displayConfigStdin) {
 			return errors.New("-list-displays cannot be combined with other options")
@@ -140,11 +145,8 @@ func run() error {
 			if err != nil {
 				return err
 			}
-			if cfg.Backend != backendID {
-				return errors.New("display selection backend does not match this helper")
-			}
 		}
-		displays, err := listBackendDisplays(ctx, cfg)
+		displays, err := native.ListDisplays(ctx, cfg)
 		if err != nil {
 			return err
 		}
@@ -155,12 +157,6 @@ func run() error {
 	}
 	if *displayConfigStdin {
 		return errors.New("-display-config-stdin requires -list-displays")
-	}
-	if *socket != "" {
-		if flags.NFlag() != 1 {
-			return errors.New("-socket cannot be combined with standalone options")
-		}
-		return overlay.Serve(ctx, *socket, backendID, runBackend)
 	}
 	if uint64(*display) > uint64(^uint32(0)) {
 		return errors.New("-display must fit in an unsigned 32-bit integer")
@@ -182,8 +178,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	if err := configureBackend(*reducedMotion, *unlocked); err != nil {
-		return err
+	if *reducedMotion || *unlocked {
+		return errors.New("-reduced-motion and -unlocked require the Elegant overlay helper")
 	}
 	var demoLines []string
 	if *demo {
@@ -244,7 +240,7 @@ func run() error {
 			}
 		}()
 	}
-	err = runBackend(ctx, cfg, updates, func() { fmt.Fprintln(os.Stderr, "Arcana World Overlay: ready; Ctrl+C to close") }, nil)
+	err = native.Run(ctx, cfg, updates, func() { fmt.Fprintln(os.Stderr, "Arcana World Overlay: ready; Ctrl+C to close") })
 	select {
 	case inputErr := <-inputError:
 		return inputErr

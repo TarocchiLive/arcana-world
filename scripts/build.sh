@@ -3,11 +3,13 @@ set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: bash scripts/build.sh [build|gui|check-gui|overlay|overlay-gpui|tts|rtmpsrt|desktop|desktop-native]
+Usage: bash scripts/build.sh [build|gui|gui-window|tray|check-gui|overlay|overlay-gpui|tts|rtmpsrt|desktop|desktop-native]
 
 build           Minimal version: standalone pure Go TUI (CGO_ENABLED=0).
-gui             Build only the main executable with both --tui and native --gui.
-check-gui       Test the Go native adapter with the same Rust linkage as gui.
+gui             Build the Go host with --tui and --gui, the tray, and the Rust GUI window.
+gui-window      Build and deploy only the Rust GUI window.
+tray            Build only the Rust tray static library in the Cargo release directory.
+check-gui       Test the Go desktop package with the same tray linkage as gui.
 desktop         Full version (default): TUI, GUI, speech helper and both overlay backends.
 desktop-native  Desktop version without the Elegant overlay; remove its previously installed files.
 overlay         Build the native overlay helper.
@@ -17,12 +19,14 @@ rtmpsrt         Deploy optional libsrt and its dependencies beside an existing T
 
 Environment: GOOS, GOARCH, VERSION, OUT_DIR (default: bin), BUILD_JOBS (default: 2).
 Relative OUT_DIR paths are resolved from the project root.
-GUI, Elegant overlay and desktop builds require native Go, C/C++ and Rust (rust-toolchain.toml) toolchains.
+Desktop components require native Go, C/C++ and Rust (rust-toolchain.toml) toolchains.
+GPUI deployment requires Python 3. Set GPUI_DRIVER_BUILD=1 only for trusted GUI automation builds.
 Linux GPUI builds need pkg-config, FreeType, fontconfig, Wayland, XCB and xkbcommon-x11 development files.
 Windows GPUI builds need Python 3, the Windows SDK (fxc.exe), llvm-mingw (GUI_CC, GUI_CXX)
 and a matching Rust *-pc-windows-gnullvm toolchain.
-Elegant overlay deployment requires Python 3 and, on Linux, the Vulkan loader and Xcursor.
-Linux overlay builds also require Python 3, patchelf, pkg-config, and xkeyboard-config data.
+On Linux, gui and gui-window use system libraries; desktop and overlay-gpui bundle the Vulkan, EGL, GL,
+Wayland and Xcursor loaders. GPUI_SYSTEM_RUNTIME=0 forces portable libraries, 1 skips them.
+Portable Linux builds also require patchelf, pkg-config, and xkeyboard-config data.
 LINUX_LICENSE_DIR optionally supplies redistribution licenses and SOURCE.txt for non-Debian builds.
 RTMPSRT packaging requires SRT_LIBRARY and SRT_LICENSE_DIR (including SOURCE.txt).
 The normal TUI build does not require or bundle libsrt.
@@ -55,7 +59,7 @@ if (( $# > 1 )); then
 fi
 case "$target" in
   -h|--help) usage; exit 0 ;;
-  build|gui|check-gui|overlay|overlay-gpui|tts|rtmpsrt|desktop|desktop-native) ;;
+  build|gui|gui-window|tray|check-gui|overlay|overlay-gpui|tts|rtmpsrt|desktop|desktop-native) ;;
   *) usage >&2; exit 2 ;;
 esac
 if [[ -n "${BUILD_JOBS:-}" && ! "$BUILD_JOBS" =~ ^[1-9][0-9]*$ ]]; then
@@ -91,6 +95,13 @@ if [[ -n "$version" ]]; then
   tui_ldflags+=" -X main.version=${version#v}"
 fi
 
+build_go() {
+  local command="$1" output="$2" cgo="$3" tags="$4" flags="$5"
+  mkdir -p "$(dirname "$output")"
+  CGO_ENABLED="$cgo" go build -tags "$tags" -trimpath -buildvcs=false \
+    -ldflags="$flags" -o "$output" "./cmd/$command"
+}
+
 # Linux 原生后端独立收集运行库，不能借用其他组件部署的副本。
 build_native_linux() (
   local stage_dir install_dir
@@ -102,8 +113,7 @@ build_native_linux() (
   install_dir="$(cd "$out_dir" && pwd -P)/libexec"
   stage_dir="$(mktemp -d "$out_dir/.overlay-native-stage.XXXXXX")"
   trap 'rm -rf -- "$stage_dir"' EXIT
-  CGO_ENABLED=1 go build -tags "$overlay_tags" -trimpath -buildvcs=false \
-    -ldflags="$ldflags" -o "$stage_dir/arcana-world-overlay-native" ./cmd/arcana-world-overlay
+  build_go arcana-world-overlay "$stage_dir/arcana-world-overlay" 1 "$overlay_tags" "$ldflags"
   python3 scripts/deploy_linux.py "$stage_dir" "$install_dir"
 )
 
@@ -133,134 +143,114 @@ build_tts() (
     exit "$status"
   fi
   export TTS_NATIVE_DIR="$stage_dir"
-  CGO_ENABLED=1 go build -tags tts -trimpath -buildvcs=false \
-    -ldflags="$ldflags" -o "$stage_dir/arcana-world-tts$suffix" ./cmd/arcana-world-tts
+  build_go arcana-world-tts "$stage_dir/arcana-world-tts$suffix" 1 tts "$ldflags"
   python3 scripts/deploy-tts.py "$stage_dir" "$out_dir/libexec" "$GOOS" "$GOARCH"
 )
 
-# Rust 只输出静态归档。由 rustc 列出 GPUI 在当前平台需要的系统链接参数。
-build_gpui() (
-  if [[ "$GOOS" != "$(go env GOHOSTOS)" || "$GOARCH" != "$(go env GOHOSTARCH)" ]]; then
-    echo 'GPUI requires the matching native Go, Rust and C toolchains.' >&2
-    exit 2
-  fi
-  local component="$1" crate=arcana-ffi tags=nativegui command=arcana-world go_flags="$tui_ldflags"
-  local target_dir="$project_dir/target" archive libs flags stage_dir='' output="$out_dir/arcana-world$suffix"
-  if [[ "$component" == overlay-gpui ]]; then
-    crate=arcana-overlay; tags=gpui; command=arcana-world-overlay; go_flags="$ldflags"
-  fi
-  local args=(--release --locked -p "$crate")
-  if [[ "$component" == gui && "${GPUI_DRIVER_BUILD:-0}" == 1 ]]; then
-    args+=(--features driver)
-    target_dir+="/driver"
-  fi
-  mkdir -p "$target_dir"
-  if [[ "$GOOS" == windows ]]; then
-    local arch=x86_64
-    if [[ "$GOARCH" == arm64 ]]; then arch=aarch64; fi
-    if [[ "$(rustc --print host-tuple)" != "$arch-pc-windows-gnullvm" ]]; then
-      echo "Use the $arch-pc-windows-gnullvm Rust toolchain with llvm-mingw for GPUI." >&2
-      exit 2
-    fi
-    export CC="${GUI_CC:-$arch-w64-mingw32-clang}" CXX="${GUI_CXX:-$arch-w64-mingw32-clang++}"
-    local compiler
-    compiler="$(command -v "$(cygpath -u "$CC")")"
-    export PATH="$(dirname "$compiler"):$PATH"
-    target_dir="$(cygpath -m "$target_dir")"
-  fi
-  archive="$target_dir/release/lib${crate//-/_}.a"
-  args+=(--target-dir "$target_dir")
-  # cargo 可能直接复用上次编译结果，各静态库的链接参数不能互相覆盖。
-  local libs_file="$target_dir/$crate-native-libs.txt"
-  local print_libs="native-static-libs=$libs_file"
-  # 保留静态注册的 GPUI 动作；归档只传给最终链接器，不参与 cgo 的中间探测。
-  if [[ "$GOOS" == windows ]]; then
-    flags="$(cargo rustc "${args[@]}" --message-format=json-render-diagnostics -- --print "$print_libs" |
-      python3 scripts/gui-windows.py "$archive")"
+build_overlay() {
+  if [[ "$GOOS" == linux ]]; then
+    build_native_linux
   else
-    cargo rustc "${args[@]}" -- --print "$print_libs"
-    if [[ "$GOOS" == darwin ]]; then
-      flags="-Wl,-dead_strip '-Wl,-force_load,$archive'"
-    else
-      flags="-Wl,--gc-sections -Wl,--whole-archive '$archive' -Wl,--no-whole-archive"
-    fi
+    build_go arcana-world-overlay "$out_dir/libexec/arcana-world-overlay$suffix" \
+      "$overlay_cgo" "$overlay_tags" "$ldflags"
   fi
-  libs="$(<"$libs_file")"
-  # 静态归档路径固定时，用内容摘要区分 Go 外部链接缓存；非 GPUI 构建仍保留空 buildid。
-  local archive_hash
-  if command -v sha256sum >/dev/null 2>&1; then
-    archive_hash="$(sha256sum < "$archive" | awk '{print $1}')"
-  elif command -v shasum >/dev/null 2>&1; then
-    archive_hash="$(shasum -a 256 < "$archive" | awk '{print $1}')"
-  else
-    echo 'GPUI builds require sha256sum or shasum.' >&2
-    exit 2
-  fi
-  go_flags="${go_flags/-buildid=/-buildid=$archive_hash}"
-  local link_flags="$go_flags -linkmode=external \"-extldflags=$flags $libs\""
+}
+
+# 托盘是 Go 唯一需要链接的 Rust 库；窗口和精美浮层由 Cargo 直接生成可执行文件。
+build_host() {
+  cargo build --release --locked -p arcana-tray
+  if [[ "$target" == tray ]]; then return; fi
+
+  local flags="'$CARGO_TARGET_DIR/release/libarcana_tray.a'"
+  case "$GOOS" in
+    darwin)
+      flags+=" -Wl,-dead_strip -framework AppKit -framework Foundation -framework CoreFoundation -framework CoreGraphics -lobjc -liconv"
+      ;;
+    linux)
+      # 常驻程序不依赖 libexec 中的图形库，移除窗口后仍能单独运行 TUI。
+      flags+=" -Wl,--gc-sections -static-libgcc -ldl -lpthread -lm"
+      ;;
+    windows)
+      flags+=" -Wl,--gc-sections --unwindlib=libunwind -static-libgcc -lntdll -luserenv -lws2_32 -lbcrypt"
+      local res="$CARGO_TARGET_DIR/release/arcana-world.res"
+      windres -O res -DARCANA_TRAY_HOST -I crates/icons -i crates/icons/arcana-world.rc -o "$res"
+      flags+=" '$res'"
+      ;;
+  esac
+  local link_flags="-linkmode=external \"-extldflags=$flags\""
   if [[ "$target" == check-gui ]]; then
-    CGO_ENABLED=1 go test -count=1 -tags nativegui -ldflags="$link_flags" ./internal/native
-    return
+    CGO_ENABLED=1 go test -count=1 -tags nativegui -ldflags="$link_flags" ./internal/desktop
+  else
+    build_go arcana-world "$out_dir/arcana-world$suffix" 1 nativegui "$tui_ldflags $link_flags"
   fi
-  mkdir -p "$out_dir"
-  # 单独的 gui 构建使用系统运行库；便携版主程序与 helper 共用 libexec。
-  if [[ "$component" == overlay-gpui || ( "$GOOS" == linux && "$target" != gui ) ]]; then
-    stage_dir="$(mktemp -d "$out_dir/.$component-stage.XXXXXX")"
-    trap 'rm -rf -- "$stage_dir"' EXIT
-    mkdir "$stage_dir/libexec"
-    output="$stage_dir/arcana-world"
-    if [[ "$component" == overlay-gpui ]]; then
-      local helper_dir="$stage_dir/libexec"
-      if [[ "$GOOS" == darwin ]]; then
-        local app="$helper_dir/Arcana World Elegant Overlay.app"
-        helper_dir="$app/Contents/MacOS"
-        mkdir -p "$helper_dir"
-        cp internal/overlay/gpui/Info.plist "$app/Contents/"
-      fi
-      output="$helper_dir/arcana-world-overlay-gpui$suffix"
+}
+
+build_gpui() (
+  local component="$1" name=arcana-world-gui package=arcana-gui
+  local args=(--release --locked)
+  if [[ "$component" == overlay ]]; then
+    package=arcana-overlay
+    name=arcana-world-overlay-gpui
+  else
+    if [[ "${GPUI_DRIVER_BUILD:-0}" == 1 ]]; then
+      # GPUI Kit 默认禁止发行模式驱动，只有显式的自动化构建才允许启动。
+      args+=(--features driver,gpui-kit/driver-in-release)
+    fi
+    if [[ "$target" == gui || "$target" == gui-window ]]; then
+      export GPUI_SYSTEM_RUNTIME="${GPUI_SYSTEM_RUNTIME:-1}"
     fi
   fi
-  CGO_ENABLED=1 go build -tags "$tags" -trimpath -buildvcs=false \
-    -ldflags="$link_flags" -o "$output" "./cmd/$command"
-  if [[ "$component" == overlay-gpui ]]; then
-    if [[ "$GOOS" == darwin ]]; then
-      codesign --force --sign - "$app"
-    fi
-    python3 scripts/deploy-gpui.py "$stage_dir/libexec" "$out_dir/libexec"
-  elif [[ -n "$stage_dir" ]]; then
-    python3 scripts/deploy_linux.py "$stage_dir/libexec" "$out_dir/libexec" --gui
-    mv -f -- "$output" "$out_dir/arcana-world"
+  # 只裁剪最终程序，避免为托盘和窗口的共用依赖生成不同的编译缓存。
+  cargo build "${args[@]}" -p "$package" --bin "$name" --config "profile.release.package.$package.strip=true"
+  python3 scripts/deploy-gpui.py "$component" "$CARGO_TARGET_DIR/release/$name$suffix" "$out_dir/libexec"
+  if [[ "$component" == gui && "$target" != gui-window && "$GOOS" == linux ]]; then
+    local id=org.tarocchilive.arcana-world
+    install -Dm644 "crates/icons/$id.desktop" "$out_dir/share/applications/$id.desktop"
+    install -Dm644 crates/icons/arcana-world.png "$out_dir/share/icons/hicolor/256x256/apps/$id.png"
   fi
 )
 
-build() {
-  local component="$1" cgo tags='' output flags="$ldflags" command
-  if [[ "$component" == tts ]]; then
-    build_tts
-    return
+build_desktop() (
+  if [[ "$GOOS" != "$(go env GOHOSTOS)" || "$GOARCH" != "$(go env GOHOSTARCH)" ]]; then
+    echo 'Desktop builds require matching native Go, Rust and C toolchains.' >&2
+    exit 2
   fi
-  if [[ "$component" == overlay && "$GOOS" == linux ]]; then
-    build_native_linux
-    return
+  local target_dir="${CARGO_TARGET_DIR:-target}"
+  mkdir -p "$target_dir"
+  CARGO_TARGET_DIR="$(cd "$target_dir" && pwd -P)"
+  export CARGO_TARGET_DIR
+  if [[ "$GOOS" == windows ]]; then
+    local arch=x86_64 compiler
+    if [[ "$GOARCH" == arm64 ]]; then arch=aarch64; fi
+    if [[ "$(rustc --print host-tuple)" != "$arch-pc-windows-gnullvm" ]]; then
+      echo "Use the $arch-pc-windows-gnullvm Rust toolchain with llvm-mingw for desktop builds." >&2
+      exit 2
+    fi
+    export CC="${GUI_CC:-$arch-w64-mingw32-clang}" CXX="${GUI_CXX:-$arch-w64-mingw32-clang++}"
+    compiler="$(command -v "$(cygpath -u "$CC")")"
+    export PATH="$(dirname "$compiler"):$PATH"
+    CARGO_TARGET_DIR="$(cygpath -m "$CARGO_TARGET_DIR")"
   fi
-  case "$component" in
-    build)
-      cgo=0; command=arcana-world
-      output="arcana-world$suffix"; flags="$tui_ldflags"
+  case "$target" in
+    tray|check-gui) build_host ;;
+    gui-window) build_gpui gui ;;
+    overlay-gpui) build_gpui overlay ;;
+    gui|desktop|desktop-native)
+      build_host
+      build_gpui gui
+      if [[ "$target" == desktop ]]; then
+        build_gpui overlay
+      elif [[ "$target" == desktop-native ]]; then
+        python3 scripts/deploy-gpui.py --remove "$out_dir/libexec"
+      fi
       ;;
-    overlay)
-      cgo="$overlay_cgo"; tags="$overlay_tags"; command=arcana-world-overlay
-      output="libexec/arcana-world-overlay-native$suffix"
-      ;;
-    *) echo "Unknown Go component: $component" >&2; exit 2 ;;
   esac
-  mkdir -p "$(dirname "$out_dir/$output")"
-  CGO_ENABLED="$cgo" go build -tags "$tags" -trimpath -buildvcs=false \
-    -ldflags="$flags" -o "$out_dir/$output" "./cmd/$command"
-}
+)
 
 case "$target" in
-  gui|check-gui) build_gpui gui ;;
+  build) build_go arcana-world "$out_dir/arcana-world$suffix" 0 '' "$tui_ldflags" ;;
+  overlay) build_overlay ;;
+  tts) build_tts ;;
   rtmpsrt)
     if [[ "$GOOS" != "$(go env GOHOSTOS)" || "$GOARCH" != "$(go env GOHOSTARCH)" ]]; then
       echo 'RTMPSRT runtime deployment requires the matching native host.' >&2
@@ -268,16 +258,10 @@ case "$target" in
     fi
     python3 scripts/deploy-srt.py "$out_dir"
     ;;
-  overlay-gpui) build_gpui overlay-gpui ;;
   desktop|desktop-native)
-    build_gpui gui
-    build overlay
-    build tts
-    if [[ "$target" == desktop ]]; then
-      build_gpui overlay-gpui
-    else
-      python3 scripts/deploy-gpui.py --remove "$out_dir/libexec"
-    fi
+    build_desktop
+    build_overlay
+    build_tts
     ;;
-  *) build "$target" ;;
+  *) build_desktop ;;
 esac

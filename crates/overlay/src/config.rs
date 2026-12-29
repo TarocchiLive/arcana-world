@@ -1,16 +1,21 @@
+mod snapshot;
+
+use anyhow::{Result, ensure};
 use gpui_kit::gpui::{
     Bounds, Font, FontFallbacks, FontStyle, FontWeight, Pixels, SharedString, point, px, size,
 };
 use serde::{Deserialize, Deserializer};
 use std::sync::LazyLock;
 
-// 配置由 Go 归一化，Rust 只处理平台相关的显示器、字形和逻辑点转换。
-#[derive(Deserialize, PartialEq)]
+pub const MAX_TEXT_BYTES: usize = 1024 * 1024;
+
+// 托管快照直接转成渲染所需的类型；只有独立显示器查询接受用户 JSON。
+#[derive(Deserialize, PartialEq, Clone)]
+#[serde(default, deny_unknown_fields)]
 pub struct Config {
     pub text: String,
-    #[serde(default)]
     pub text_roles: String,
-    #[serde(default)]
+    #[serde(deserialize_with = "messages")]
     pub chat_messages: Vec<Message>,
     pub position: Position,
     pub width: f32,
@@ -19,12 +24,39 @@ pub struct Config {
     pub output: String,
     #[serde(deserialize_with = "display_list")]
     pub displays: Option<Vec<String>>,
+    #[serde(skip)]
     pub unlocked: bool,
-    #[serde(default)]
     pub unlock_id: u64,
+    #[serde(skip)]
     pub reduced_motion: bool,
     #[serde(flatten)]
     pub style: Style,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            text: "Arcana World".into(),
+            text_roles: String::new(),
+            chat_messages: Vec::new(),
+            position: Position::default(),
+            width: 420.,
+            height: 180.,
+            display_id: 0,
+            output: String::new(),
+            displays: None,
+            unlocked: false,
+            unlock_id: 0,
+            reduced_motion: false,
+            style: Style::default(),
+        }
+    }
+}
+
+pub fn parse_displays(ids: &str) -> Result<Vec<String>> {
+    ensure!(ids.len() <= 64 * 1024, "display selection exceeds 64 KiB");
+    serde_json::from_str(ids)
+        .map_err(|_| anyhow::anyhow!("displays must be a JSON array of stable display IDs"))
 }
 
 fn display_list<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Vec<String>>, D::Error> {
@@ -32,13 +64,17 @@ fn display_list<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Vec<String>>, 
     if ids.is_empty() {
         return Ok(None);
     }
-    serde_json::from_str(&ids)
+    parse_displays(&ids)
         .map(Some)
         .map_err(serde::de::Error::custom)
 }
 
-#[derive(Deserialize, Default, PartialEq)]
-#[serde(default)]
+fn messages<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Message>, D::Error> {
+    Ok(Option::<Vec<Message>>::deserialize(d)?.unwrap_or_default())
+}
+
+#[derive(Deserialize, Default, PartialEq, Clone)]
+#[serde(default, deny_unknown_fields)]
 pub struct Message {
     pub line: usize,
     pub room_id: i64,
@@ -56,15 +92,16 @@ impl Message {
 }
 
 // 相对模板渲染后整行的 UTF-8 字节区间，原文始终保留在 text 中。
-#[derive(Deserialize, PartialEq)]
+#[derive(Deserialize, PartialEq, Clone)]
+#[serde(deny_unknown_fields)]
 pub struct Emote {
     pub start: usize,
     pub end: usize,
     pub url: String,
 }
 
-#[derive(Deserialize, Default, PartialEq)]
-#[serde(default)]
+#[derive(Deserialize, Default, PartialEq, Clone)]
+#[serde(default, deny_unknown_fields)]
 pub struct Author {
     pub username: String,
     pub name_start: usize,
@@ -74,14 +111,26 @@ pub struct Author {
     pub medal_level: u64,
 }
 
-#[derive(Deserialize, PartialEq)]
+#[derive(Deserialize, PartialEq, Clone)]
+#[serde(default, deny_unknown_fields)]
 pub struct Position {
-    anchor: String,
-    x: f32,
-    y: f32,
+    pub anchor: String,
+    pub x: f32,
+    pub y: f32,
 }
 
-#[derive(Deserialize, PartialEq)]
+impl Default for Position {
+    fn default() -> Self {
+        Self {
+            anchor: "left".into(),
+            x: 0.,
+            y: 0.,
+        }
+    }
+}
+
+#[derive(Deserialize, PartialEq, Clone)]
+#[serde(default)]
 pub struct Style {
     pub colors: Colors,
     pub font: Typeface,
@@ -92,7 +141,22 @@ pub struct Style {
     pub elegant: Appearance,
 }
 
-#[derive(Deserialize, PartialEq)]
+impl Default for Style {
+    fn default() -> Self {
+        Self {
+            colors: Colors::default(),
+            font: Typeface::default(),
+            padding: Insets::default(),
+            text_alpha: 1.,
+            background_alpha: 0.35,
+            outline: true,
+            elegant: Appearance::default(),
+        }
+    }
+}
+
+#[derive(Deserialize, PartialEq, Clone)]
+#[serde(default, deny_unknown_fields)]
 pub struct Insets {
     pub top: f32,
     pub right: f32,
@@ -100,12 +164,35 @@ pub struct Insets {
     pub left: f32,
 }
 
-#[derive(Deserialize, PartialEq)]
+impl Default for Insets {
+    fn default() -> Self {
+        Self {
+            top: 12.,
+            right: 16.,
+            bottom: 12.,
+            left: 16.,
+        }
+    }
+}
+
+#[derive(Deserialize, PartialEq, Clone)]
+#[serde(default, deny_unknown_fields)]
 pub struct Typeface {
     pub size: f32,
-    family: SharedString,
-    weight: f32,
-    italic: bool,
+    pub family: SharedString,
+    pub weight: f32,
+    pub italic: bool,
+}
+
+impl Default for Typeface {
+    fn default() -> Self {
+        Self {
+            size: 16.,
+            family: SharedString::default(),
+            weight: 500.,
+            italic: false,
+        }
+    }
 }
 
 impl Typeface {
@@ -141,16 +228,26 @@ impl Typeface {
 #[derive(PartialEq, Clone, Copy)]
 pub struct Color(pub u32);
 
-impl<'de> Deserialize<'de> for Color {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let value = String::deserialize(d)?;
-        u32::from_str_radix(value.trim_start_matches('#'), 16)
-            .map(Self)
-            .map_err(serde::de::Error::custom)
+impl Color {
+    pub fn parse(value: &str) -> Result<Self> {
+        ensure!(
+            value.len() == 7
+                && value.starts_with('#')
+                && value[1..].bytes().all(|b| b.is_ascii_hexdigit()),
+            "color must be #RRGGBB"
+        );
+        Ok(Self(u32::from_str_radix(&value[1..], 16)?))
     }
 }
 
-#[derive(Deserialize, PartialEq)]
+impl<'de> Deserialize<'de> for Color {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Self::parse(&String::deserialize(d)?).map_err(serde::de::Error::custom)
+    }
+}
+
+#[derive(Deserialize, PartialEq, Clone)]
+#[serde(default, deny_unknown_fields)]
 pub struct Colors {
     pub background: Color,
     pub text: Color,
@@ -158,6 +255,19 @@ pub struct Colors {
     admiral: Color,
     governor: Color,
     super_chat: Color,
+}
+
+impl Default for Colors {
+    fn default() -> Self {
+        Self {
+            background: Color(0x181c24),
+            text: Color(0xffffff),
+            captain: Color(0xe88c8c),
+            admiral: Color(0xe88c8c),
+            governor: Color(0xe88c8c),
+            super_chat: Color(0xe6c77a),
+        }
+    }
 }
 
 impl Colors {
@@ -172,7 +282,8 @@ impl Colors {
     }
 }
 
-#[derive(Deserialize, PartialEq)]
+#[derive(Deserialize, PartialEq, Clone)]
+#[serde(default, deny_unknown_fields)]
 pub struct Appearance {
     pub show_in_taskbar: bool,
     pub alignment: String,
@@ -197,6 +308,32 @@ pub struct Appearance {
     pub idle_hide_seconds: u64,
 }
 
+impl Default for Appearance {
+    fn default() -> Self {
+        Self {
+            show_in_taskbar: false,
+            alignment: "left".into(),
+            history_scale: 1.,
+            latest_scale: 1.,
+            line_spacing: 3.,
+            message_spacing: 8.,
+            history_alpha: 0.95,
+            max_messages: 100,
+            max_lines: 4,
+            gradient: false,
+            accent_start: Color(0xff4fa3),
+            accent_end: Color(0xff8fcb),
+            corner_radius: 16.,
+            border_alpha: 0.18,
+            shadow_strength: 0.3,
+            animation_enabled: true,
+            animation_duration_ms: 320,
+            animation_distance: 10.,
+            idle_hide_enabled: false,
+            idle_hide_seconds: 6,
+        }
+    }
+}
 impl Config {
     pub fn frame(&self, bounds: Bounds<Pixels>) -> Bounds<Pixels> {
         let anchor = &self.position.anchor;

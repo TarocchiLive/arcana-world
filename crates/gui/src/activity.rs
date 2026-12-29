@@ -52,9 +52,30 @@ pub(super) struct Activity {
 }
 
 impl Activity {
-    pub(super) fn detach_view(&mut self) {
-        self.paused = None;
-        self.list = None;
+    pub(super) fn restore(&mut self, records: Vec<arcana_bridge::ActivityRecord>) {
+        let skip = records.len().saturating_sub(LIMIT);
+        self.records = records
+            .into_iter()
+            .skip(skip)
+            .enumerate()
+            .map(|(index, record)| Record {
+                id: index as u64 + 1,
+                time: record.time.into(),
+                message: record.message.into(),
+                warning: record.warning,
+            })
+            .collect();
+    }
+
+    pub(super) fn snapshot(&self) -> Vec<arcana_bridge::ActivityRecord> {
+        self.records
+            .iter()
+            .map(|record| arcana_bridge::ActivityRecord {
+                time: record.time.to_string(),
+                message: record.message.to_string(),
+                warning: record.warning,
+            })
+            .collect()
     }
 
     pub(super) fn following(&self) -> bool {

@@ -1,7 +1,7 @@
 mod capture;
 
 use crate::{
-    Update,
+    Mode, Update,
     config::{Config, Message},
     platform::{self, Platform, Screen, policy::WindowPolicy},
     window::{Resources, panel::Panel, unlock::Unlock},
@@ -279,16 +279,15 @@ impl Controller {
     async fn serve(
         &mut self,
         cx: &mut AsyncApp,
-        ready: impl FnOnce(),
+        mode: &Mode,
         released: Receiver<()>,
-        moved: impl Fn(u64, f32, f32),
     ) -> Result<()> {
         self.sync(cx, None, false, true).await?;
         if self.updates.is_closed() {
             return Ok(());
         }
         let start = Instant::now();
-        let mut ready = Some(ready);
+        let mut starting = true;
         let mut capture = Capture::new(start)?;
         let mut poll = start;
         let mut shown: Option<Instant> = None;
@@ -315,9 +314,9 @@ impl Controller {
                     if self.resources.unlock.get() == Unlock::Dragging {
                         self.resources.unlock.set(Unlock::Locked);
                         let cfg = self.cfg.clone();
-                        self.sync(cx, Some(&cfg), true, ready.is_some()).await?;
+                        self.sync(cx, Some(&cfg), true, starting).await?;
                     } else {
-                        self.sync(cx, None, false, ready.is_some()).await?;
+                        self.sync(cx, None, false, starting).await?;
                     }
                     idle = self.idle_deadline(now);
                     can_scroll = None;
@@ -328,17 +327,18 @@ impl Controller {
                     .borrow_mut()
                     .ready()
                     .context("wait for overlay placement")?;
-                if placed && let Some(notify) = ready.take() {
+                if placed && starting {
                     // GPUI 在窗口映射前就会预绘制。等首轮原生放置完成后再开始计时，
                     // 避免字体加载、Wayland configure 或 GPU 初始化耗尽首条动效。
                     for (_, window) in &self.windows {
                         window.update(cx, |panel, _, cx| panel.placed(now, cx))?;
                     }
                     idle = self.idle_deadline(now);
-                    notify();
+                    mode.ready()?;
+                    starting = false;
                 }
                 ensure!(
-                    ready.is_none() || start.elapsed() < Duration::from_secs(5),
+                    !starting || start.elapsed() < Duration::from_secs(5),
                     "initial window placement timed out"
                 );
                 poll = now + Duration::from_millis(if placed { 500 } else { 16 });
@@ -349,7 +349,7 @@ impl Controller {
                 let cfg = self.cfg.clone();
                 self.sync(cx, Some(&cfg), true, false).await?;
                 if let Unlock::Released(x, y) = unlock {
-                    moved(cfg.unlock_id, x, y);
+                    mode.moved(cfg.unlock_id, x, y)?;
                 }
                 idle = self.idle_deadline(now);
                 can_scroll = None;
@@ -448,7 +448,10 @@ impl Controller {
                 let was_unlocked = old.unlocked || unlock.get().active();
                 if self.cfg.unlock_id != old.unlock_id && self.cfg.unlock_id != 0 {
                     unlock.set(Unlock::request(now));
-                } else if !old.same_geometry(&self.cfg) || old.displays != self.cfg.displays {
+                } else if self.cfg.unlock_id == 0
+                    || !old.same_geometry(&self.cfg)
+                    || old.displays != self.cfg.displays
+                {
                     unlock.set(Unlock::Locked);
                 }
                 let lock_changed = was_unlocked != (self.cfg.unlocked || unlock.get().active());
@@ -484,11 +487,10 @@ pub async fn run(
     cx: &mut AsyncApp,
     cfg: Config,
     updates: Receiver<Update>,
-    list: bool,
-    ready: impl FnOnce(),
-    moved: impl Fn(u64, f32, f32),
+    mode: Mode,
     fonts: Arc<dyn PlatformTextSystem>,
 ) -> Result<Option<String>> {
+    let list = matches!(mode, Mode::List);
     if !list && updates.is_closed() {
         return Ok(None);
     }
@@ -525,8 +527,11 @@ pub async fn run(
             .collect();
         return Ok(Some(serde_json::to_string(&displays)?));
     }
+    if host.cfg.unlock_id != 0 {
+        host.resources.unlock.set(Unlock::request(Instant::now()));
+    }
     // 部分窗口初始化失败时仍须逐个清理；后续清理错误不能覆盖首个失败原因。
-    let mut outcome = host.serve(cx, ready, releases, moved).await;
+    let mut outcome = host.serve(cx, &mode, releases).await;
     while !host.windows.is_empty() {
         outcome = outcome.and(host.close(0, cx));
     }
