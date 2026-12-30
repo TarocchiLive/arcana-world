@@ -1,0 +1,37 @@
+text-to-phonemes
+Copyright (c) 2026 Partii Games LLC. Licensed under the MIT license or the Apache License, Version 2.0, at your option
+(LICENSE-MIT, LICENSE-APACHE).
+
+This crate embeds data derived from the CMU Pronouncing Dictionary (CMUdict):
+  source:  https://github.com/cmusphinx/cmudict
+  commit:  74790861f652b15e4ac49015a90074ad62a27690
+  file:    data/cmudict.dict (unmodified; sha256 81917843c7f44ce2b094ac63873c2c7a4cf802040792c455ba3ca406891c3d22)
+  derived: the compact lexicon table built from it by build.rs, and data/oov.model, a letter-context model
+           trained only on that file (g2p-tool train)
+Binaries that ship this crate must reproduce the CMUdict notice below (also in LICENSE-CMUDICT).
+
+espeak-ng (GPL-3.0-or-later) is NOT part of this crate: it is not a dependency, not linked and never shipped.
+It is used only by the repository's farm test scripts (tools/, not in the published package), through the
+piper-tts wheel, as an offline reference to tune the mapping rules.
+
+MIT License
+
+Copyright (c) 2026 Partii Games LLC
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

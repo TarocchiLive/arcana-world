@@ -17,9 +17,9 @@ description: "语音播报弹幕、礼物和醒目留言：选择语音、试听
 | Edge（默认） | 免费，无需注册，10 种中文音色，偶尔暂时无法连接 | 联网 |
 | 千问 | 付费云端语音 | 阿里云百炼 API Key |
 | 豆包 | 付费云端语音，音色多 | 火山引擎 API Key |
-| MeloTTS | 本地，中英双语，一个女声 | 下载约 164 MB 模型 |
-| Kokoro v1.1 | 本地，中英双语，103 个音色 | 下载约 365 MB 模型 |
-| Piper | 本地，仅英语 | 下载约 67 MB 模型 |
+| MeloTTS | 本地，中英双语，一个女声 | 下载约 175 MB |
+| Kokoro v1.1 | 本地，中英双语，103 个音色 | 下载约 405 MB |
+| Piper | 本地，仅英语 | 下载约 72 MB |
 
 本地语音安装后可离线使用，合成时会占用 CPU 或 GPU。各供应商的设置单独保存。
 
@@ -36,23 +36,14 @@ API Key 保存后不再显示，如需更换，直接重新填写。
 
 ### 安装本地模型 {#install-models}
 
-选择本地语音后按提示下载，或在设置中点击「安装模型」。显示「模型已安装」后即可使用。下载支持断点续传。模型保存在主程序旁的 `models/tts/`，请将程序放在可写入的位置。
+选择本地语音，在设置中点击「安装模型」。模型保存在主程序旁的 `models/tts/`，请将程序放在可写入的位置。**旧版 ONNX 模型需要重新安装。**
 
-本地语音默认使用显卡合成。提示 GPU 语音合成失败时，更新显卡驱动，或将「运行设备」改为「CPU」。
+如果 GPU 合成失败，更新显卡驱动，或将「运行设备」改为「CPU」。Linux 播放声音需要 ALSA，GPU 合成还需要 Vulkan 驱动。
 
-::: details 应用内下载过慢：手动安装模型
-手动下载模型包：
+::: details 手动下载或离线安装
+从[魔搭](https://www.modelscope.cn/models/lingluo121/arcana-world-tts-burn)或 [Hugging Face](https://huggingface.co/LingLambda/arcana-world-tts-burn) 下载所需目录：MeloTTS 选 `melo/`，Kokoro 选 `kokoro/`，Piper 选 `piper/`。
 
-| 模型 | 下载 | 模型文件夹（在 `models/tts/` 里） |
-| --- | --- | --- |
-| MeloTTS | [ZIP](https://dl.hdslb.com/bili/bililive/win/sherpa-onnx-shared-resources/27d5522a87dd49aa7f34f01fd5d9f9ee.zip) | `melo-zh-en/` |
-| Kokoro v1.1 | [tar.bz2](https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-multi-lang-v1_1.tar.bz2) | `kokoro-multi-lang-v1_1/` |
-| Piper | [tar.bz2](https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-ljspeech-medium.tar.bz2) | `vits-piper-en_US-ljspeech-medium/` |
-
-然后任选一种方式：
-
-- 将压缩包放到设置中「手动安装压缩包」显示的路径，点击「安装模型」。
-- 将压缩包内的文件解压到「模型目录」显示的文件夹（不要多嵌套一层目录），点击「校验模型」。
+将整个目录复制到 `models/tts/`，再点「安装模型」。例如，MeloTTS 需要 `models/tts/melo/melo.bpk` 和 `models/tts/melo/assets.tar.gz`，不用解压。
 :::
 
 ## 3. 试听 {#preview}

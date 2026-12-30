@@ -24,13 +24,13 @@ make
 | `make` 或 `make all` | 构建主程序、浮层和语音组件 |
 | `make gui` | 构建带原生 GUI 的主程序，用 `./bin/arcana-world --gui` 打开原生窗口 |
 | `make overlay` | 单独构建原生浮层 |
-| `make tts` | 单独构建语音程序，首次编译后缓存原生运行库 |
+| `make tts` | 单独构建 Rust 语音程序 |
 | `bash scripts/build.sh overlay-gpui` | 单独构建精美浮层 |
 | `bash scripts/build.sh check-gui` | 测试原生界面适配器 |
 | `make check` | Go 测试和静态检查 |
 | `make check-rust` | Rust 格式检查和 Clippy |
 | `make proto` | 更新 Go 和 Rust 协议代码 |
-| `make clean` | 清理构建产物和语音编译缓存，保留模型 |
+| `make clean` | 清理构建产物，保留模型和 Cargo 缓存 |
 
 代码组织见[架构概览](https://github.com/TarocchiLive/arcana-world/blob/main/docs/architecture.md)。
 
@@ -69,5 +69,5 @@ Arcana World 采用 [GPL-3.0-only](https://github.com/TarocchiLive/arcana-world/
 - [Lip Gloss](https://github.com/charmbracelet/lipgloss)
 - [edge-tts](https://github.com/rany2/edge-tts)
 - [Haivision SRT](https://github.com/Haivision/srt)
-- [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)、[ONNX Runtime](https://github.com/microsoft/onnxruntime)、[MeloTTS](https://github.com/myshell-ai/MeloTTS)
+- [Burn](https://github.com/tracel-ai/burn)、[MeloTTS](https://github.com/myshell-ai/MeloTTS)
 - [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh)、[Piper](https://github.com/rhasspy/piper)、[LJ Speech](https://keithito.com/LJ-Speech-Dataset/)、[eSpeak NG](https://github.com/espeak-ng/espeak-ng)

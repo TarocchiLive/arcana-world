@@ -9,13 +9,15 @@ on:
     paths: &speech-paths
       - internal/tts/**
       - internal/helperpath/**
-      - cmd/arcana-world-tts/**
+      - internal/ipc/**
+      - protocol/**
+      - crates/tts/**
+      - crates/bridge/**
+      - Cargo.toml
+      - Cargo.lock
+      - rust-toolchain.toml
       - scripts/build.sh
-      - scripts/build-tts-native.py
-      - scripts/deploy-tts.py
-      - scripts/deploy_linux.py
-      - scripts/runtime_files.py
-      - scripts/tts-native/**
+      - scripts/fetch-tts-graphs.py
       - go.mod
       - go.sum
       - .github/actions/setup-desktop/**
@@ -92,18 +94,15 @@ jobs:
         shell: bash
         run: |
           bash scripts/build.sh tts
-          "./bin/libexec/arcana-world-tts$(go env GOEXE)" -help
+          "./bin/libexec/arcana-world-tts$(go env GOEXE)" --managed </dev/null >/dev/null
           # 测试程序放在应用目录，按发行包布局定位 libexec/ 中的 helper 与 models/tts/。
           CGO_ENABLED=0 go test -c -tags ttssmoke -o "bin/tts-smoke.test$(go env GOEXE)" ./internal/tts
-      # 模型压缩包与平台无关，按固定清单跨系统共用；安装时仍完整校验 SHA256。
-      - name: Cache verified model archives after successful synthesis
+      # 权重和资源与平台无关，命中缓存后仍由安装程序校验。
+      - name: Cache Burn models after successful synthesis
         uses: actions/cache@v5
         with:
-          path: |
-            bin/models/tts/melo-zh-en.zip
-            bin/models/tts/kokoro-multi-lang-v1_1.tar.bz2
-            bin/models/tts/vits-piper-en_US-ljspeech-medium.tar.bz2
-          key: tts-models-${{ hashFiles('internal/tts/models/manifest*.go') }}
+          path: bin/models/tts
+          key: tts-burn-${{ hashFiles('internal/tts/models/**') }}
           enableCrossOsArchive: true
       - name: Synthesize with local models
         shell: bash

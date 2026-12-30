@@ -1,0 +1,11 @@
+{
+  "sources": [
+    "https://www.modelscope.cn/models/lingluo121/arcana-world-tts-burn/resolve/643a884d9e6be76fa08597d75d9229eb2f6fe5ae/source",
+    "https://huggingface.co/LingLambda/arcana-world-tts-burn/resolve/593b7796ae9ed0aa49565921165c3416eba58bb8/source"
+  ],
+  "sha256": {
+    "melo.rs": "cef86004a5ad78b220fef1eca28608a9a899424b9694c13a2c9ce4284f638abe",
+    "kokoro.rs": "a3a3c0e51924f21519fb243a2e68e23c0085dbe790ba4d4288f3d4232207006b",
+    "piper.rs": "c64e16503d280077473795f27d630dbad03a2ea4129563f3917cc6963d8c1477"
+  }
+}

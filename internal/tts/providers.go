@@ -6,7 +6,6 @@ import (
 	"strconv"
 
 	"arcana-world/internal/i18n"
-	"arcana-world/internal/tts/models"
 )
 
 // Option 是固定选项字段的一个可选值。
@@ -32,7 +31,7 @@ type Provider struct {
 	Fields        []Field
 	Model         bool // 需要先安装本地语音模型。
 	Validate      func(map[string]string) error
-	Factory       func(values map[string]string, appDir, proxy string) (Synthesizer, error)
+	cloud         func(values map[string]string, proxy string) (cloudSynthesizer, error)
 }
 
 var chineseVoices = []Option{
@@ -60,7 +59,7 @@ var providers = []Provider{
 			}
 			return errors.New(i18n.T(i18n.OutputVoiceUnsupported))
 		},
-		Factory: func(values map[string]string, _, proxy string) (Synthesizer, error) {
+		cloud: func(values map[string]string, proxy string) (cloudSynthesizer, error) {
 			return newEdge(values["voice"], proxy)
 		},
 	},
@@ -77,9 +76,7 @@ var providers = []Provider{
 			{ID: "language", Label: i18n.TTSLanguage, Default: qwenDefaultLanguage},
 		},
 		Validate: validateQwen,
-		Factory: func(values map[string]string, _, proxy string) (Synthesizer, error) {
-			return newQwen(values, proxy)
-		},
+		cloud:    newQwen,
 	},
 	{
 		ID: "doubao", Name: i18n.TTSDoubao, SettingsTitle: i18n.TTSDoubaoSettings,
@@ -90,16 +87,18 @@ var providers = []Provider{
 			{ID: "voice", Label: i18n.OutputVoice, Default: doubaoDefaultVoice},
 		},
 		Validate: validateDoubao,
-		Factory: func(values map[string]string, _, proxy string) (Synthesizer, error) {
-			return newDoubao(values, proxy)
-		},
+		cloud:    newDoubao,
 	},
 }
 
 func localProvider(id string, name, title i18n.Key, voices []Option, defaultVoice string) Provider {
+	backend := "webgpu"
+	if id == "piper" {
+		backend = "cpu"
+	}
 	fields := []Field{
-		{ID: "backend", Label: i18n.TTSMeloBackend, Default: DefaultLocalBackend, Options: []Option{{"webgpu", i18n.TTSMeloBackendWebGPU}, {"cpu", i18n.TTSMeloBackendCPU}}},
-		{ID: "threads", Label: i18n.TTSThreads, Default: strconv.Itoa(DefaultLocalThreads)},
+		{ID: "backend", Label: i18n.TTSMeloBackend, Default: backend, Options: []Option{{"webgpu", i18n.TTSMeloBackendWebGPU}, {"cpu", i18n.TTSMeloBackendCPU}}},
+		{ID: "threads", Label: i18n.TTSThreads, Default: "4"},
 		{ID: "speed", Label: i18n.TTSSpeed, Default: "1"},
 	}
 	if len(voices) != 0 {
@@ -128,12 +127,6 @@ func localProvider(id string, name, title i18n.Key, voices []Option, defaultVoic
 				return errors.New(i18n.T(i18n.OutputVoiceUnsupported))
 			}
 			return nil
-		},
-		Factory: func(values map[string]string, appDir, _ string) (Synthesizer, error) {
-			threads, _ := strconv.Atoi(values["threads"])
-			speed, _ := strconv.ParseFloat(values["speed"], 64)
-			speaker, _ := strconv.Atoi(values["voice"])
-			return NewLocal(LocalOptions{Provider: id, ModelDir: models.DefaultDir(appDir, id), Backend: values["backend"], Threads: threads, Speaker: speaker, Speed: speed})
 		},
 	}
 }
@@ -180,13 +173,4 @@ func providerByID(id string) (Provider, bool) {
 		}
 	}
 	return Provider{}, false
-}
-
-func NewSynthesizer(settings Settings, appDir, proxy string) (Synthesizer, error) {
-	settings, err := settings.Normalize()
-	if err != nil {
-		return nil, err
-	}
-	provider, _ := providerByID(settings.Provider)
-	return provider.Factory(settings.Providers[settings.Provider], appDir, proxy)
 }

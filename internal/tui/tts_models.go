@@ -60,7 +60,7 @@ func (m *Model) selectTTSProvider(provider string) tea.Cmd {
 	})
 }
 
-// 确认前只检查本地压缩包，不创建目录、不启动下载或模型任务。
+// 确认前只检查本地安装文件，不创建目录、不启动下载或模型任务。
 func (m *Model) confirmTTSModelInstall(firstChoice bool) tea.Cmd {
 	provider := m.config.TTS.Provider
 	spec, ok := models.SpecFor(provider)
@@ -69,12 +69,19 @@ func (m *Model) confirmTTSModelInstall(firstChoice bool) tea.Cmd {
 	}
 	archive := models.ArchivePath(m.appDir, provider)
 	sizeMB := (spec.ArchiveSize + 500000) / 1000000
-	prompt := fmt.Sprintf(i18n.T(i18n.TTSModelInstallDownloadConfirm), filepath.Base(archive), sizeMB)
-	if _, err := os.Lstat(archive); err == nil {
-		prompt = fmt.Sprintf(i18n.T(i18n.TTSModelInstallLocalConfirm), filepath.Base(archive))
-	} else if !errors.Is(err, os.ErrNotExist) {
-		m.warn(m.safe(err.Error()))
-		return nil
+	weights := provider + ".bpk"
+	local := true
+	for _, file := range []string{archive, filepath.Join(filepath.Dir(archive), weights)} {
+		if _, err := os.Lstat(file); errors.Is(err, os.ErrNotExist) {
+			local = false
+		} else if err != nil {
+			m.warn(m.safe(err.Error()))
+			return nil
+		}
+	}
+	prompt := fmt.Sprintf(i18n.T(i18n.TTSModelInstallDownloadConfirm), weights, sizeMB)
+	if local {
+		prompt = fmt.Sprintf(i18n.T(i18n.TTSModelInstallLocalConfirm), weights)
 	} else if firstChoice {
 		info, _ := tts.ProviderByID(provider)
 		prompt = fmt.Sprintf(i18n.T(i18n.TTSModelDownloadConfirm), sizeMB, i18n.T(info.SettingsTitle))
@@ -174,19 +181,15 @@ func (m *Model) ttsModelText() string {
 	if m.tts != nil && m.tts.modelStatus.Dir == status.Dir {
 		status = m.tts.modelStatus
 	}
-	state := i18n.T(i18n.TTSModelMissing)
-	if status.Installed {
-		state = i18n.T(i18n.TTSModelInstalled)
-	}
 	if m.tts != nil {
 		if job := m.tts.modelJob; job != nil {
 			job.mu.Lock()
 			p := job.progress
 			job.mu.Unlock()
-			state = app.VoiceModelProgress(p)
+			return app.VoiceModelProgress(p)
 		}
 	}
-	return fmt.Sprintf(i18n.T(i18n.TTSModelStatus), state, status.Dir, status.Archive)
+	return status.String()
 }
 
 // 取消按钮只描述当前阶段。

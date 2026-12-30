@@ -52,7 +52,7 @@ jobs:
           ./arcana-world -help
           ./libexec/arcana-world-gui --help
           ./libexec/arcana-world-overlay -help
-          ./libexec/arcana-world-tts -help
+          ./libexec/arcana-world-tts --managed </dev/null >/dev/null
           "$app/Contents/MacOS/arcana-world-overlay-gpui" -demo -duration 2s
 
   # 本地 Nix 环境与 Ubuntu 工具链默认参数不同，单独构建完整 flake 包。
@@ -77,10 +77,10 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: Install native dependencies
-        run: sudo apt-get update && sudo apt-get install -y libwayland-dev libpango1.0-dev libcairo2-dev libasound2-dev pkg-config
+        run: sudo apt-get update && sudo apt-get install -y libwayland-dev libpango1.0-dev libcairo2-dev pkg-config
       - name: Install vulnerability scanner
         run: go install golang.org/x/vuln/cmd/govulncheck@v1.8.0
       - name: Scan Go core
         run: CGO_ENABLED=0 govulncheck ./...
-      - name: Scan native desktop and speech code
-        run: CGO_ENABLED=1 govulncheck -tags=nativegui,wayland,tts ./...
+      - name: Scan native desktop code
+        run: CGO_ENABLED=1 govulncheck -tags=nativegui,wayland ./...

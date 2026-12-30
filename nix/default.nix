@@ -10,7 +10,7 @@ let
     platforms = systems;
     mainProgram = "arcana-world";
   };
-  # 原生依赖的 lib/ 目录不能用 go mod vendor 收集，宿主和辅助程序共用模块代理。
+  # 主程序和原生浮层共用模块代理。
   goPackage = args: pkgs.buildGoModule ({
     inherit version vendorHash;
     src = source goFiles;
@@ -38,7 +38,7 @@ let
     inherit pkgs rust source goFiles linux meta version;
     inherit (overlay) goModules;
   };
-  tts = import ./tts.nix { inherit pkgs goPackage source linux meta; };
+  tts = import ./tts.nix { inherit pkgs rust source linux meta version; };
   srt = "libsrt.${if stdenv.isDarwin then "dylib" else "so"}";
   all = pkgs.runCommand "arcana-world-${version}" {
     inherit version;
@@ -61,10 +61,6 @@ let
   '';
   app = package: program: { type = "app"; inherit program; meta.description = package.meta.description; };
   shell = args: pkgs.mkShell ({ CGO_ENABLED = "1"; GOFLAGS = "-mod=readonly"; } // args);
-  # espeak-ng 的 -Wno-format 与 Nix 默认的 -Werror=format-security 冲突。
-  speechEnv = { hardeningDisable = [ "format" ]; } // lib.optionalAttrs stdenv.isLinux {
-    TTS_VULKAN_LIBRARY = "${lib.getLib pkgs.vulkan-loader}/lib/libvulkan.so.1";
-  };
 in {
   packages = {
     default = all;
@@ -83,10 +79,10 @@ in {
   };
   devShells = rec {
     default = arcana-world;
-    arcana-world = shell (speechEnv // {
+    arcana-world = shell {
       inputsFrom = [ arcana-world-gui arcana-world-overlay-native arcana-world-tts ];
       packages = [ pkgs.git pkgs.protobuf pkgs.protoc-gen-go pkgs.protoc-gen-prost ];
-    });
+    };
     arcana-world-gui = shell {
       inherit (gui) buildInputs;
       packages = [ pkgs.go rust pkgs.pkg-config pkgs.python3 ] ++ linux [
@@ -103,9 +99,12 @@ in {
       packages = linux [ pkgs.python3 pkgs.patchelf pkgs.xkeyboard-config pkgs.fontconfig ];
       GOFLAGS = "-mod=readonly" + lib.optionalString stdenv.isLinux " -tags=wayland";
     };
-    arcana-world-tts = shell (speechEnv // {
-      packages = [ pkgs.go pkgs.cmake pkgs.ninja pkgs.python3 ] ++ linux [ pkgs.pkg-config pkgs.patchelf ];
-      buildInputs = linux [ pkgs.alsa-lib pkgs.vulkan-loader ];
-    });
+    arcana-world-tts = shell {
+      inherit (tts) buildInputs;
+      packages = [ pkgs.go rust pkgs.python3 ] ++ linux [ pkgs.pkg-config pkgs.patchelf ];
+      shellHook = lib.optionalString stdenv.isLinux ''
+        export LD_LIBRARY_PATH="${lib.getLib pkgs.vulkan-loader}/lib''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+      '';
+    };
   };
 }

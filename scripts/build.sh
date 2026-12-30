@@ -9,11 +9,11 @@ all           Build Arcana World with both interfaces, overlays and speech (defa
 gui           Rebuild the host, tray and GUI window.
 overlay       Native overlay.
 overlay-gpui  Elegant overlay.
-tts           Speech helper and native runtime.
+tts           Rust speech helper.
 check-gui     Test the desktop adapter with tray linkage.
 rtmpsrt       Deploy optional libsrt beside an existing installation.
 
-Environment: GOOS, GOARCH, VERSION, OUT_DIR (default: bin), BUILD_JOBS (default: 2).
+Environment: GOOS, GOARCH, VERSION, OUT_DIR (default: bin), CARGO_BUILD_JOBS.
 See docs/building.md for toolchains, deployment and offline builds.
 EOF
 }
@@ -28,10 +28,6 @@ case "$target" in
   all|gui|check-gui|overlay|overlay-gpui|tts|rtmpsrt) ;;
   *) usage >&2; exit 2 ;;
 esac
-if [[ -n "${BUILD_JOBS:-}" && ! "$BUILD_JOBS" =~ ^[1-9][0-9]*$ ]]; then
-  echo 'BUILD_JOBS must be a positive integer.' >&2
-  exit 2
-fi
 
 # 源码定位不依赖调用目录；相对输出路径保持以项目根目录为基准。
 project_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
@@ -83,25 +79,18 @@ build_native_linux() (
   python3 scripts/deploy_linux.py "$stage_dir" "$install_dir"
 )
 
-# 所有受支持目标均使用固定版本的 WebGPU 原生运行库。
-build_tts() (
-  if [[ "$GOOS" != "$(go env GOHOSTOS)" || "$GOARCH" != "$(go env GOHOSTARCH)" ]]; then
-    echo 'TTS packaging requires a matching native host/toolchain.' >&2
-    exit 2
+build_tts() {
+  local name="arcana-world-tts$suffix"
+  python3 scripts/fetch-tts-graphs.py
+  cargo build --release --locked -p arcana-tts --bin arcana-world-tts \
+    --config 'profile.release.package.arcana-tts.strip=true'
+  mkdir -p "$out_dir/libexec"
+  install -m755 "$CARGO_TARGET_DIR/release/$name" "$out_dir/libexec/$name"
+  if [[ "$GOOS" == linux ]]; then
+    # 完整发行包共用窗口的 Vulkan 加载器，单独构建时使用系统库。
+    patchelf --add-rpath '$ORIGIN' "$out_dir/libexec/$name"
   fi
-  export CC="${TTS_CC:-${CC:-cc}}" CXX="${TTS_CXX:-${CXX:-c++}}"
-  export OBJDUMP="${TTS_OBJDUMP:-${OBJDUMP:-objdump}}"
-  if [[ "$GOOS" == windows ]]; then
-    export CGO_LDFLAGS="${CGO_LDFLAGS:-} -static-libgcc"
-  fi
-  local stage_dir native_dir="$out_dir/.tts-native-$GOOS-$GOARCH"
-  python3 scripts/build-tts-native.py "$native_dir" "$GOOS" "$GOARCH"
-  stage_dir="$(mktemp -d "$out_dir/.tts-stage.XXXXXX")"
-  trap 'rm -rf -- "$stage_dir"' EXIT
-  export TTS_NATIVE_DIR="$native_dir/stage"
-  build_go arcana-world-tts "$stage_dir/arcana-world-tts$suffix" 1 tts "$ldflags"
-  python3 scripts/deploy-tts.py "$stage_dir" "$out_dir/libexec" "$GOOS" "$GOARCH"
-)
+}
 
 build_overlay() {
   if [[ "$GOOS" == linux ]]; then
@@ -112,7 +101,7 @@ build_overlay() {
   fi
 }
 
-# 托盘是 Go 唯一需要链接的 Rust 库；窗口和精美浮层由 Cargo 直接生成可执行文件。
+# 托盘是 Go 唯一需要链接的 Rust 库；窗口、精美浮层和语音由 Cargo 直接生成可执行文件。
 build_host() {
   cargo build --release --locked -p arcana-tray
 
@@ -188,18 +177,21 @@ build_desktop() (
   fi
   case "$target" in
     check-gui) build_host ;;
+    tts) build_tts ;;
     overlay-gpui) build_gpui overlay ;;
     gui|all)
       build_host
       build_gpui gui
-      if [[ "$target" == all ]]; then build_gpui overlay; fi
+      if [[ "$target" == all ]]; then
+        build_gpui overlay
+        build_tts
+      fi
       ;;
   esac
 )
 
 case "$target" in
   overlay) build_overlay ;;
-  tts) build_tts ;;
   rtmpsrt)
     if [[ "$GOOS" != "$(go env GOHOSTOS)" || "$GOARCH" != "$(go env GOHOSTARCH)" ]]; then
       echo 'RTMPSRT runtime deployment requires the matching native host.' >&2
@@ -210,7 +202,6 @@ case "$target" in
   all)
     build_desktop
     build_overlay
-    build_tts
     ;;
   *) build_desktop ;;
 esac

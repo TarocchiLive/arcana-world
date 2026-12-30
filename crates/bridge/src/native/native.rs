@@ -1134,4 +1134,124 @@ pub struct Appearance {
     #[prost(int32, tag="20")]
     pub idle_hide_seconds: i32,
 }
+/// 一个连接只服务一份语音配置。宿主串行下发任务，取消帧沿用目标任务号。
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TtsRequest {
+    #[prost(uint64, tag="1")]
+    pub id: u64,
+    #[prost(uint32, tag="2")]
+    pub volume: u32,
+    #[prost(oneof="tts_request::Command", tags="3, 4, 5")]
+    pub command: ::core::option::Option<tts_request::Command>,
+}
+/// Nested message and enum types in `TtsRequest`.
+pub mod tts_request {
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Command {
+        #[prost(message, tag="3")]
+        Speak(super::TtsSpeech),
+        #[prost(bytes, tag="4")]
+        Audio(::prost::alloc::vec::Vec<u8>),
+        #[prost(bool, tag="5")]
+        Cancel(bool),
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TtsSpeech {
+    #[prost(string, tag="1")]
+    pub text: ::prost::alloc::string::String,
+    #[prost(string, tag="2")]
+    pub provider: ::prost::alloc::string::String,
+    #[prost(string, tag="3")]
+    pub model_dir: ::prost::alloc::string::String,
+    #[prost(bool, tag="4")]
+    pub gpu: bool,
+    #[prost(uint32, tag="5")]
+    pub speaker: u32,
+    #[prost(float, tag="6")]
+    pub speed: f32,
+    /// 无声卡的真实合成检查也走相同的推理路径，只返回音频统计量。
+    #[prost(bool, tag="7")]
+    pub measure_only: bool,
+}
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct TtsMeasurement {
+    #[prost(uint32, tag="1")]
+    pub sample_rate: u32,
+    #[prost(uint32, tag="2")]
+    pub samples: u32,
+    #[prost(float, tag="3")]
+    pub peak: f32,
+}
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct TtsEvent {
+    #[prost(uint64, tag="1")]
+    pub id: u64,
+    #[prost(oneof="tts_event::Result", tags="2, 3, 4, 5")]
+    pub result: ::core::option::Option<tts_event::Result>,
+}
+/// Nested message and enum types in `TtsEvent`.
+pub mod tts_event {
+    #[derive(Clone, Copy, PartialEq, ::prost::Oneof)]
+    pub enum Result {
+        #[prost(bool, tag="2")]
+        Playing(bool),
+        #[prost(bool, tag="3")]
+        Completed(bool),
+        #[prost(enumeration="super::TtsError", tag="4")]
+        Failed(i32),
+        #[prost(message, tag="5")]
+        Measured(super::TtsMeasurement),
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum TtsError {
+    None = 0,
+    Empty = 1,
+    Limit = 2,
+    Format = 3,
+    Device = 4,
+    Cancelled = 5,
+    Model = 6,
+    Gpu = 7,
+    Synthesis = 8,
+    Invalid = 9,
+}
+impl TtsError {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::None => "TTS_ERROR_NONE",
+            Self::Empty => "TTS_ERROR_EMPTY",
+            Self::Limit => "TTS_ERROR_LIMIT",
+            Self::Format => "TTS_ERROR_FORMAT",
+            Self::Device => "TTS_ERROR_DEVICE",
+            Self::Cancelled => "TTS_ERROR_CANCELLED",
+            Self::Model => "TTS_ERROR_MODEL",
+            Self::Gpu => "TTS_ERROR_GPU",
+            Self::Synthesis => "TTS_ERROR_SYNTHESIS",
+            Self::Invalid => "TTS_ERROR_INVALID",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "TTS_ERROR_NONE" => Some(Self::None),
+            "TTS_ERROR_EMPTY" => Some(Self::Empty),
+            "TTS_ERROR_LIMIT" => Some(Self::Limit),
+            "TTS_ERROR_FORMAT" => Some(Self::Format),
+            "TTS_ERROR_DEVICE" => Some(Self::Device),
+            "TTS_ERROR_CANCELLED" => Some(Self::Cancelled),
+            "TTS_ERROR_MODEL" => Some(Self::Model),
+            "TTS_ERROR_GPU" => Some(Self::Gpu),
+            "TTS_ERROR_SYNTHESIS" => Some(Self::Synthesis),
+            "TTS_ERROR_INVALID" => Some(Self::Invalid),
+            _ => None,
+        }
+    }
+}
 // @@protoc_insertion_point(module)

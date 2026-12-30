@@ -361,12 +361,12 @@ MeloTTS、Kokoro、Piper：本地语音，第一次要下载模型，之后不�
 API Key 保存后不再显示，需要更换时直接重新填写。
 
 本地模型
-MeloTTS：中英双语，一个女声，约 164 MB。
-Kokoro v1.1：中英双语，103 个音色，约 365 MB。
-Piper：只说英语，美式女声，约 67 MB。
+MeloTTS：中英双语，一个女声，约 175 MB。
+Kokoro v1.1：中英双语，103 个音色，约 405 MB。
+Piper：只说英语，美式女声，约 72 MB。
 选择本地模型后点「安装模型」。下载可以随时取消，下次接着下。模型放在主程序旁的 models/tts 文件夹，这个文件夹需要能写入。
-网络不方便时可以手动下载，方法见：https://github.com/TarocchiLive/arcana-world/blob/main/cmd/arcana-world-tts/README.md
-本地语音默认用显卡合成；提示 GPU 无法启动时，在设置里把「运行设备」改成 CPU。
+网络不方便时可以手动下载，方法见：https://github.com/TarocchiLive/arcana-world/blob/main/crates/tts/README.md
+MeloTTS 和 Kokoro 默认使用 GPU，Piper 默认使用 CPU；提示 GPU 无法启动时，在设置里把「运行设备」改成 CPU。
 
 没有声音怎么办？
 试听也没声音：检查这台电脑的输出设备、系统音量和 TTS 音量。
@@ -397,12 +397,12 @@ Voice list: https://www.volcengine.com/docs/6561/1257544
 A saved API key is not shown again. To change it, just enter a new one.
 
 Local models
-MeloTTS: Chinese and English, one female voice, about 164 MB.
-Kokoro v1.1: Chinese and English, 103 voices, about 365 MB.
-Piper: English only, an American female voice, about 67 MB.
+MeloTTS: Chinese and English, one female voice, about 175 MB.
+Kokoro v1.1: Chinese and English, 103 voices, about 405 MB.
+Piper: English only, an American female voice, about 72 MB.
 Choose Install model in the settings. You can cancel a download at any time and it picks up where it left off next time. Models are kept in the models/tts folder next to the main program, which must be writable.
-If downloading in the app is a problem, you can download a model yourself: https://github.com/TarocchiLive/arcana-world/blob/main/cmd/arcana-world-tts/README.en.md
-Local voices use the graphics card by default. If you see an error that the GPU cannot start, change Run on to CPU in the settings.
+If downloading in the app is a problem, you can download a model yourself: https://github.com/TarocchiLive/arcana-world/blob/main/crates/tts/README.en.md
+MeloTTS and Kokoro default to GPU, Piper to CPU. If you see an error that the GPU cannot start, change Run on to CPU in the settings.
 
 Why is there no sound?
 The preview is silent too: check this computer's output device, the system volume, and the TTS volume.

@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := all
-.PHONY: all gui overlay tts check check-rust proto clean
+.PHONY: all gui overlay tts tts-graphs check check-rust proto clean
 
 OUT_DIR ?= bin
 
@@ -15,7 +15,10 @@ proto:
 	protoc -I protocol --go_out=paths=source_relative:internal/ipc/wire \
 		--prost_opt=boxed=.native.OverlayFrame.body.config --prost_out=crates/bridge/src protocol/*.proto
 
-check-rust:
+tts-graphs:
+	python3 scripts/fetch-tts-graphs.py
+
+check-rust: tts-graphs
 	cargo fmt --all -- --check
 	cargo clippy --locked --workspace --all-targets -- -D warnings
 
@@ -23,4 +26,4 @@ clean:
 	rm -f "$(OUT_DIR)/arcana-world" "$(OUT_DIR)/arcana-world.exe"
 	rm -f "$(OUT_DIR)/share/applications/org.tarocchilive.arcana-world.desktop" \
 		"$(OUT_DIR)/share/icons/hicolor/256x256/apps/org.tarocchilive.arcana-world.png"
-	rm -rf "$(OUT_DIR)/libexec" "$(OUT_DIR)"/.tts-native-*
+	rm -rf "$(OUT_DIR)/libexec"

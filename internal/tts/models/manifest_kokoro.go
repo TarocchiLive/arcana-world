@@ -2,11 +2,10 @@
 package models
 
 var kokoroSpec = Spec{
-	Name:        "kokoro-multi-lang-v1_1",
-	ArchiveURL:  "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-multi-lang-v1_1.tar.bz2",
-	ArchiveSize: 364816464, SampleRate: 24000, Speakers: 103,
-	extension: ".tar.bz2", prefix: "kokoro-multi-lang-v1_1",
-	archiveSHA256: "a3f4c73d043860e3fd2e5b06f36795eb81de0fc8e8de6df703245edddd87dbad",
+	Name: "kokoro-multi-lang-v1_1", SampleRate: 24000, Speakers: 103,
+	weights: asset{346991728, "854bf953371fab1244cbd2152196130c6201c79ab84edc5052318e6097d53988"},
+	archive: asset{57554679, "76f45e9f43bd8eb0487bf17e65cb044324af9adf8401fe12a5cdc7c1c72627da"},
+	legacy:  "model.onnx",
 	assets: map[string]asset{
 		"LICENSE":                                   {11358, "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"},
 		"README.md":                                 {114, "e2d39356ea4d67ac15c39a7e5a238ea12b0f6fb8a55bb0c87bc2f659eb1cf7ac"},
@@ -380,7 +379,6 @@ var kokoroSpec = Spec{
 		"lexicon-gb-en.txt":                         {6366635, "c4cbb37316f62210dff52718a7afcaae24f50c032cc75ab47ae67b831d1049e7"},
 		"lexicon-us-en.txt":                         {5956885, "7daaab53a181be9885b853a8582bf1838186317e5dadacbcef9c426d6fa0da14"},
 		"lexicon-zh.txt":                            {2119465, "11111d8cd695fba2ace1367a1d0a708b586e6ef5c1f9be91da5d7eef129b651c"},
-		"model.onnx":                                {325631784, "acc4adc175b9d9986106cd20060329673ad5a2e12ef3c557d2d3745b694f8b38"},
 		"number-zh.fst":                             {64482, "743f402181fcfebf76cc2f0546b71fa26476e626fbe4e460fb7b4c3a7a8bd5bd"},
 		"phone-zh.fst":                              {88630, "1ac2b6fa56b1442320c4de7db08353bab8963a2b57f365eebcdd3a2d3562f8d7"},
 		"tokens.txt":                                {1111, "931ab2df2400cd65d580a22402024c2347ced8ae9ea300e545144b1aacc48e14"},

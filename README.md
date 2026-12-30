@@ -28,7 +28,7 @@ Arcana World 是基于 Golang 和 Rust 的高性能跨平台 bilibili 直播姬 
 
 - 扫码登录，编辑直播间，连接 OBS 一键开播
 - 收发弹幕、查看[历史记录](docs/danmaku-whitelist.md)、管理观众和[屏蔽词](docs/blocklist.md)
-- 鼠标可穿透的[桌面浮层](cmd/arcana-world-overlay/README.md)，支持云端和本地[语音播报](cmd/arcana-world-tts/README.md)
+- 鼠标可穿透的[桌面浮层](cmd/arcana-world-overlay/README.md)，支持云端和本地[语音播报](crates/tts/README.md)
 - [WebSocket 弹幕广播](docs/websocket-broadcast.md)，可接入 OBS 浏览器源或自定义脚本
 - 在 TUI 模式或 GUI 轻量模式下，常驻内存仅 20-30MB ，GUI 有头模式下，内存占用仅增长 60MB。
 
@@ -62,5 +62,5 @@ Arcana World 是基于 Golang 和 Rust 的高性能跨平台 bilibili 直播姬 
 - [Lip Gloss](https://github.com/charmbracelet/lipgloss)
 - [edge-tts](https://github.com/rany2/edge-tts)
 - [Haivision SRT](https://github.com/Haivision/srt)
-- [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)、[ONNX Runtime](https://github.com/microsoft/onnxruntime)、[MeloTTS](https://github.com/myshell-ai/MeloTTS)
+- [Burn](https://github.com/tracel-ai/burn)、[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)、[ONNX Runtime](https://github.com/microsoft/onnxruntime)、[MeloTTS](https://github.com/myshell-ai/MeloTTS)
 - [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh)、[Piper](https://github.com/rhasspy/piper)、[LJ Speech](https://keithito.com/LJ-Speech-Dataset/)、[eSpeak NG](https://github.com/espeak-ng/espeak-ng)

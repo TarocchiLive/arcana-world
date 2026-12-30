@@ -7,7 +7,7 @@ import tempfile
 
 GPUI_OVERLAY = ".arcana-gpui-files.json"
 GPUI_WINDOW = ".arcana-gui-files.json"
-MANIFESTS = (GPUI_OVERLAY, GPUI_WINDOW, ".arcana-native-files.json", ".arcana-srt-files.json", ".arcana-tts-files.json")
+MANIFESTS = (GPUI_OVERLAY, GPUI_WINDOW, ".arcana-native-files.json", ".arcana-srt-files.json")
 
 
 def validate_parent(destination, relative):

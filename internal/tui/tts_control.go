@@ -170,7 +170,7 @@ func (m *Model) startTTSManager() {
 	if r.manager != nil || r.failed || r.secretSaving || len(r.retired) != 0 || r.modelJob != nil || (!r.preview && (!r.enabled || m.config.DanmakuDisabled)) {
 		return
 	}
-	synthesizer, ready, err := m.newTTSSynthesizer()
+	voice, ready, err := m.newTTSVoice()
 	if !ready {
 		return
 	}
@@ -180,20 +180,11 @@ func (m *Model) startTTSManager() {
 		m.ttsError(err)
 		return
 	}
-	player, err := tts.NewPlayer(tts.PlayerOptions{Volume: m.config.TTS.Volume})
-	if err != nil {
-		_ = synthesizer.Close()
-		r.failed = true
-		logger.Error("tts playback backend unavailable", "err", err)
-		m.ttsError(err)
-		return
-	}
 	ctx, cancel := context.WithCancel(m.ctx)
-	manager, err := tts.New(ctx, tts.Options{Synthesizer: synthesizer, Player: player})
+	manager, err := tts.New(ctx, tts.Options{Voice: voice})
 	if err != nil {
 		cancel()
-		_ = synthesizer.Close()
-		_ = player.Close()
+		_ = voice.Close()
 		r.failed = true
 		logger.Error("tts manager start failed", "err", err)
 		m.ttsError(err)
@@ -224,18 +215,11 @@ func (m *Model) performTTS(action string) tea.Cmd {
 		if !r.enabled {
 			r.retire()
 		}
-	case "tts-stop":
-		r.preview = false
-		r.retire()
-	case "tts-preview":
-		// 空闲时复用已加载的模型；忙碌时先取消旧播报，避免试听排在队尾。
+	case "tts-stop", "tts-preview":
+		r.preview = action == "tts-preview"
 		if r.manager != nil {
-			state := r.manager.Snapshot()
-			if state.Phase != tts.PhaseIdle || state.Pending != 0 {
-				r.retire()
-			}
+			r.manager.Interrupt()
 		}
-		r.preview = true
 	default:
 		return nil
 	}
@@ -253,7 +237,11 @@ func (m *Model) updateTTS() tea.Cmd {
 	m.pollTTSModel()
 	m.startTTSManager()
 	if r.manager != nil {
-		m.ttsError(r.manager.Snapshot().LastError)
+		state := r.manager.Snapshot()
+		m.ttsError(state.LastError)
+		if state.Phase == tts.PhaseStopping {
+			return nil
+		}
 		if r.preview {
 			r.preview = false
 			m.ttsError(r.manager.Enqueue(app.VoicePreviewText(m.config.TTS.Provider)))
@@ -317,6 +305,8 @@ func (m *Model) ttsStateText() string {
 			state = i18n.T(i18n.TTSSynthesizing)
 		case tts.PhasePlaying:
 			state = i18n.T(i18n.TTSPlaying)
+		case tts.PhaseStopping:
+			state = i18n.T(i18n.TTSStopping)
 		}
 		state += fmt.Sprintf(i18n.T(i18n.TTSQueueCounts), snapshot.Pending, snapshot.Dropped)
 	}

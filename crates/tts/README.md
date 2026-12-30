@@ -21,9 +21,9 @@
 | Edge | 免费，多种中文音色，偶尔会暂时连不上 | 联网 |
 | 千问 | 云端合成，可选模型和语言 | 阿里云百炼 API Key |
 | 豆包 | 云端合成，可选资源和音色 | 火山引擎 API Key |
-| MeloTTS | 本地，中英双语，一个女声 | 下载约 164 MB 模型 |
-| Kokoro v1.1 | 本地，中英双语，103 个音色 | 下载约 365 MB 模型 |
-| Piper | 本地，只说英语，美式女声 | 下载约 67 MB 模型 |
+| MeloTTS | 本地，中英双语，一个女声 | 下载约 175 MB |
+| Kokoro v1.1 | 本地，中英双语，103 个音色 | 下载约 405 MB |
+| Piper | 本地，只说英语，美式女声 | 下载约 72 MB |
 
 在线语音会把文字发给供应商，千问和豆包可能收费。本地模型装好后可离线使用。
 
@@ -38,32 +38,27 @@ API Key 保存后隐藏，重新填写即可更换。「恢复默认设置」保
 
 ## 本地模型
 
-在供应商设置点「安装模型」。应用优先校验已有模型和压缩包，缺少时才下载。取消后再次安装可续传（需服务器支持）。
+**从旧版升级时，请同时替换主程序和 `libexec/`，再为用到的本地语音重新安装模型。** 旧版 ONNX 模型不能直接使用。在线语音不需要安装模型。
 
-模型保存在主程序实际安装目录的 `models/tts/`，与 `--config-dir` 无关。只读安装（如 Nix store）可改用解压到可写目录的发行包。恢复设置或清除应用数据会保留模型，升级时可将该目录一并迁移。
+在供应商设置点「安装模型」。应用优先从[魔搭](https://www.modelscope.cn/models/lingluo121/arcana-world-tts-burn)下载 Burn 权重和配套资源，失败时改用 [Hugging Face](https://huggingface.co/LingLambda/arcana-world-tts-burn)。安装完成后先试听，再开启播报。
 
-### 手动安装
+模型保存在主程序实际安装目录的 `models/tts/`，与 `--config-dir` 无关。「恢复默认设置」和「清除应用数据」都保留模型。只读安装（如 Nix store）请改用解压到可写目录的发行包。
 
-| 模型 | 下载 | 模型文件夹（在 `models/tts/` 里） |
+### 离线安装
+
+在联网电脑上从上面任一仓库下载所需模型的整个目录，保留许可文件。把目录复制到离线电脑的 `models/tts/` 下，再点「安装模型」。例如，MeloTTS 需要 `models/tts/melo/melo.bpk` 和 `models/tts/melo/assets.tar.gz`，不必手动解压。
+
+| 模型 | 下载目录 | 安装后目录（相对 `models/tts/`） |
 | --- | --- | --- |
-| MeloTTS | [ZIP](https://dl.hdslb.com/bili/bililive/win/sherpa-onnx-shared-resources/27d5522a87dd49aa7f34f01fd5d9f9ee.zip) | `melo-zh-en/` |
-| Kokoro v1.1 | [tar.bz2](https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-multi-lang-v1_1.tar.bz2) | `kokoro-multi-lang-v1_1/` |
-| Piper | [tar.bz2](https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-ljspeech-medium.tar.bz2) | `vits-piper-en_US-ljspeech-medium/` |
+| MeloTTS | `melo/` | `melo-zh-en/` |
+| Kokoro v1.1 | `kokoro/` | `kokoro-multi-lang-v1_1/` |
+| Piper | `piper/` | `vits-piper-en_US-ljspeech-medium/` |
 
-下载后保留包内许可证，任选一种方式安装：
-
-- 按设置中的路径和文件名放好压缩包（如将 MeloTTS 的 ZIP 改名为 `melo-zh-en.zip`），点「安装模型」。
-- 将全部文件直接解压到对应模型文件夹，避免多套一层目录，点「校验模型」。
+若另一台电脑已安装同版模型，可直接复制表中「安装后目录」，确保 `.bpk` 文件和 `assets/` 并列，再点「校验模型」。
 
 ## GPU 还是 CPU
 
-本地语音默认使用 GPU。启动失败时，把「运行设备」改为 CPU。设置中也可调整 CPU 线程数和语速。
-
-| 系统 | GPU 要求 |
-| --- | --- |
-| macOS | Apple 芯片，macOS 14 及以上 |
-| Windows | x64、ARM64 |
-| Linux | x64、ARM64，需支持 Vulkan 的显卡驱动。发行包自带 Vulkan 加载器，NixOS 自动识别系统驱动 |
+本地语音可在「运行设备」中选择 GPU 或 CPU。如果 GPU 启动失败，更新显卡驱动或改用 CPU。Linux 使用 GPU 需要 Vulkan 驱动，播放声音需要 ALSA。
 
 ## 常见问题
 
@@ -73,7 +68,7 @@ API Key 保存后隐藏，重新填写即可更换。「恢复默认设置」保
 | 试听正常，直播时不读 | 检查语音播报开关、弹幕监听和事件选择；只会读打开播报后收到的新事件 |
 | 提示 API Key 不正确或服务未开通 | 重新填写 API Key，并确认账号已开通语音合成和所选音色 |
 | 提示无法连接 | 检查网络和代理；千问、豆包还要检查服务地址 |
-| 模型校验失败 | 核对目录层级和模型版本。如果压缩包损坏，先移走该文件，再点「安装模型」重新下载 |
+| 模型校验失败 | 核对目录层级，确保 `.bpk` 和 `assets.tar.gz` 来自同一模型。移走损坏的下载文件后重新安装 |
 | 提示文件夹无法写入 | 把整套程序移到可以写入的位置再安装模型 |
 | 找不到语音组件 | 重新解压发行包，保留主程序旁的 `libexec/`，升级时一起替换。macOS 按包内「看我.txt」处理下载隔离标记 |
 

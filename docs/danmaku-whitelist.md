@@ -38,6 +38,6 @@
 1. **检查监听。** 登录并载入自己的直播间。终端开启「设置 → 登录后自动监听弹幕」，原生窗口开启「设置 → 弹幕 → 接收弹幕」。暂停列表期间仍会接收消息，断线期间的消息不会补收。
 2. **查找历史。** 主列表首次载入近 24 小时最多 10 条可见记录，之后默认保留 30 条（可设为 1–1000 条）。终端「弹幕 → 浏览历史」可按本地时间查询近七天收到的事件，不受主列表条数限制。
 3. **检查过滤。** [全局屏蔽词](blocklist.md)也适用于历史。排行榜、跨房广播、互关等白名单外事件始终隐藏。显示过滤保留本地原始记录。
-4. **检查输出。** [浮层](../cmd/arcana-world-overlay/README.md)和[语音](../cmd/arcana-world-tts/README.md)分别从默认事件中选择内容。[WebSocket 广播](websocket-broadcast.md)使用独立白名单，可转发互关通知。
+4. **检查输出。** [浮层](../cmd/arcana-world-overlay/README.md)和[语音](../crates/tts/README.md)分别从默认事件中选择内容。[WebSocket 广播](websocket-broadcast.md)使用独立白名单，可转发互关通知。
 
 完整分类见[默认事件目录](../internal/presentation/events.go)和[附加事件规则](../internal/presentation/chat.go)。

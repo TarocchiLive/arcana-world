@@ -207,8 +207,8 @@ fn model_controls(
         .child(button("outputs-model-install", tr("安装模型", "Install model")).ghost()
             .on_click(cx.listener(move |_, _, window, cx| {
                 confirm(Action::InstallVoiceModel, id.clone(), tr("安装语音模型？", "Install voice model?"),
-                    tr_format!("{name} 将优先使用本地压缩包，没有时下载约 {size} MB。校验通过后替换现有模型。",
-                        "Use a local archive for {name} if available, or download about {size} MB. Replace the current model after verification."),
+                    tr_format!("{name} 将优先使用本地权重和资源包，下载缺失的文件（最多约 {size} MB）。校验通过后替换现有模型。",
+                        "Use local weights and assets for {name} and download missing files (up to {size} MB). Replace the current model after verification."),
                     window, cx);
             })))
         .child(button("outputs-model-verify", tr("校验模型", "Verify model")).ghost()

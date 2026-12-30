@@ -12,20 +12,20 @@ runs:
       shell: bash
       run: |
         sudo apt-get update
-        sudo apt-get install -y build-essential cmake ninja-build pkg-config patchelf python3 libasound2-dev libvulkan1
+        sudo apt-get install -y build-essential pkg-config patchelf libasound2-dev python3
     - name: Install Linux desktop dependencies
       if: runner.os == 'Linux' && inputs.graphics == 'true'
       shell: bash
       run: |
-        sudo apt-get install -y xkb-data fontconfig-config libwayland-dev libpango1.0-dev libcairo2-dev \
+        sudo apt-get install -y libvulkan1 xkb-data fontconfig-config libwayland-dev libpango1.0-dev libcairo2-dev \
           libfontconfig1-dev libfreetype-dev libxcb1-dev libxkbcommon-x11-dev libxcursor1 libegl1 libgl1 libwayland-egl1
     - name: Install macOS build tools
-      if: runner.os == 'macOS'
+      if: runner.os == 'macOS' && inputs.graphics == 'true'
       shell: bash
-      run: brew install cmake ninja gnu-tar xz
-    # 语音辅助程序的 Windows 运行库来自 Visual Studio 可再分发目录，需要先加载其环境变量。
-    - name: Configure Windows speech runtime environment
-      if: runner.os == 'Windows'
+      run: brew install gnu-tar xz
+    # 窗口和精美浮层编译着色器时需要 Windows SDK 的 fxc.exe。
+    - name: Configure Windows SDK for graphics
+      if: runner.os == 'Windows' && inputs.graphics == 'true'
       uses: ilammy/msvc-dev-cmd@v1
       with:
         arch: ${{ env.GOARCH == 'arm64' && 'amd64_arm64' || 'amd64' }}
@@ -40,7 +40,7 @@ runs:
           digest=167e9afb1288f6d8c68d0d38f5236d34d3c773768b6d885a39a344c733e46977
         fi
         name="llvm-mingw-20250709-ucrt-$host"
-        root="$(cygpath -u "$RUNNER_TEMP")/tts-toolchain"
+        root="$(cygpath -u "$RUNNER_TEMP")/desktop-toolchain"
         mkdir -p "$root"
         curl --fail --location --retry 3 "https://github.com/mstorsjo/llvm-mingw/releases/download/20250709/$name.zip" -o "$root/compiler.zip"
         printf '%s  %s\n' "$digest" "$root/compiler.zip" | sha256sum --check --strict
@@ -48,11 +48,9 @@ runs:
         target=x86_64
         if [[ "$GOARCH" == arm64 ]]; then target=aarch64; fi
         prefix="$(cygpath -m "$root/$name/bin")"
-        echo "TTS_CC=$prefix/$target-w64-mingw32-clang.exe" >> "$GITHUB_ENV"
-        echo "TTS_CXX=$prefix/$target-w64-mingw32-clang++.exe" >> "$GITHUB_ENV"
-        echo "TTS_OBJDUMP=$prefix/llvm-objdump.exe" >> "$GITHUB_ENV"
+        echo "GUI_CC=$prefix/$target-w64-mingw32-clang.exe" >> "$GITHUB_ENV"
+        echo "GUI_CXX=$prefix/$target-w64-mingw32-clang++.exe" >> "$GITHUB_ENV"
     - name: Select pinned Rust toolchain
-      if: inputs.graphics == 'true'
       shell: bash
       run: |
         toolchain="$(awk -F '"' '/^channel =/ {print $2}' rust-toolchain.toml)"
@@ -64,15 +62,7 @@ runs:
         rustup toolchain install "$toolchain" --profile minimal --no-self-update --force-non-host
         echo "RUSTUP_TOOLCHAIN=$toolchain" >> "$GITHUB_ENV"
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      if: inputs.graphics == 'true'
       with:
-        shared-key: desktop-${{ runner.os }}-${{ env.GOARCH }}
+        shared-key: desktop-${{ runner.os }}-${{ env.GOARCH }}-graphics-${{ inputs.graphics }}
         cache-bin: false
         save-if: ${{ github.ref == 'refs/heads/main' }}
-    - name: Cache speech runtime and licenses
-      uses: actions/cache@v5
-      with:
-        path: |
-          bin/.tts-native-*/stage
-          bin/.tts-native-*/cache.json
-        key: tts-runtime-${{ runner.os }}-${{ env.GOARCH }}-${{ env.VCToolsRedistDir }}-${{ hashFiles('scripts/build-tts-native.py', 'scripts/tts-native/**', '.github/actions/setup-desktop/action.yml') }}

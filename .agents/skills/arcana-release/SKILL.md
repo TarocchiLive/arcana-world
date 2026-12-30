@@ -93,13 +93,13 @@ git merge --no-ff --no-commit dev
 
 ```sh
 make check
-CGO_ENABLED=1 go test -tags tts ./internal/tts/... ./cmd/arcana-world-tts
 make all VERSION=
+./bin/libexec/arcana-world-tts --managed </dev/null >/dev/null
 version_output="$(./bin/arcana-world --version)"
 test "${version_output%%$'\n'*}" = "arcana-world ${TAG#v}"
 ```
 
-核对主程序 `--version` 和语音程序 `-help`（Windows 带 `.exe`）。本地使用源码中的版本号，发行包由工作流另行验证标签注入。
+核对主程序 `--version` 和语音程序 `--managed` 在输入结束后正常退出（Windows 带 `.exe`）。本地使用源码中的版本号，发行包由工作流另行验证标签注入。
 
 缺少原生构建依赖时，明确记录本地验证边界，并以对应原生 CI 构建补充。编译通过不等于图形运行验证；本次修改过图形行为时，按 `AGENTS.md` 另做实际后端验证。
 
@@ -130,6 +130,6 @@ git push --atomic origin main dev "$TAG"
 - 远端发布分支、已同步的开发分支与标签指向预期提交。
 - 对应 Release 已公开，版本类型正确，双语正文与 changelog 提取结果一致。
 - 当前构建矩阵的发行包齐全，另有 `checksums.txt`；所有资产上传完成且非空。
-- 下载本机可运行的发行包，核对 SHA-256，执行版本和 helper 帮助检查，并实际验证两种浮层的显示、更新与退出；完成后再公开草稿。
+- 下载本机可运行的发行包，核对 SHA-256，检查主程序版本和语音程序启动与退出，并实际验证两种浮层的显示、更新与退出；完成后再公开草稿。
 - 清理不再需要的临时程序、下载和解压目录；验证记录可留在 `.local/`。
 - 最后报告 Release 链接、版本、提交、实际验证结果和未验证边界。只有工作区确实干净时才称其干净，不把用户保留的无关文件纳入提交。

@@ -1,5 +1,7 @@
 /bin/
 /target/
+/crates/tts/graphs/
+/crates/tts/src/graphs/
 *.test
 coverage.out
 /dist/

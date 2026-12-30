@@ -16,7 +16,7 @@ type ttsSecretsJob struct {
 }
 
 // 密钥环可能等待系统授权，读取放在后台，界面只轮询已完成的结果。
-func (m *Model) newTTSSynthesizer() (tts.Synthesizer, bool, error) {
+func (m *Model) newTTSVoice() (*tts.Voice, bool, error) {
 	provider := m.ttsProvider()
 	settings := m.config.TTS
 	needsSecrets := false
@@ -54,8 +54,8 @@ func (m *Model) newTTSSynthesizer() (tts.Synthesizer, bool, error) {
 			return nil, false, nil
 		}
 	}
-	synthesizer, err := tts.NewSynthesizer(settings, m.appDir, m.tts.proxy)
-	return synthesizer, true, err
+	voice, err := tts.NewVoice(settings, m.appDir, m.tts.proxy)
+	return voice, true, err
 }
 
 var ttsSecretOperation = operation[struct{}]{label: i18n.TTSSecretSave, handle: (*Model).handleTTSSecretResult}

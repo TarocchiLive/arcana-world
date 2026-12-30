@@ -46,20 +46,15 @@ jobs:
       - uses: ./.github/actions/setup-desktop
       - name: Build and package Arcana World
         run: bash scripts/ci-desktop.sh
-      - name: Check native helpers without device access
+      - name: Check native overlay without device access
         if: inputs.version == ''
         run: |
           overlay_cgo=1
           overlay_tags=
           case "$GOOS" in
             linux) overlay_tags=wayland ;;
-            windows)
-              overlay_cgo=0
-              export CC="$TTS_CC" CXX="$TTS_CXX"
-              export PATH="$PWD/bin/libexec:$PATH"
-              ;;
+            windows) overlay_cgo=0 ;;
           esac
-          CGO_ENABLED=1 go test -tags tts ./internal/tts/... ./cmd/arcana-world-tts
           CGO_ENABLED="$overlay_cgo" go test -tags "$overlay_tags" ./internal/overlay/...
       # 发版时由发布任务汇总生成一份校验文件，避免各平台上传同名文件。
       - name: Generate verification checksums

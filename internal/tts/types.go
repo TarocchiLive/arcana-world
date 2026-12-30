@@ -5,15 +5,13 @@ import (
 	"errors"
 	"strings"
 	"unicode/utf8"
-
-	"arcana-world/internal/tts/meloproto"
 )
 
 const (
 	DefaultQueueCapacity = 5
 	MaxTextRunes         = 500
 	MaxTextBytes         = 4 << 10
-	MaxAudioBytes        = meloproto.MaxFrame
+	MaxAudioBytes        = 16 << 20
 )
 
 var (
@@ -23,18 +21,13 @@ var (
 	ErrInvalidText = errors.New("tts: invalid text")
 )
 
-type Synthesizer interface {
+type cloudSynthesizer interface {
 	Synthesize(context.Context, string) ([]byte, error)
-	Close() error
-}
-type Player interface {
-	Play(context.Context, []byte) error
 	Close() error
 }
 type Options struct {
 	QueueCapacity int
-	Synthesizer   Synthesizer
-	Player        Player
+	Voice         *Voice
 }
 type Phase string
 

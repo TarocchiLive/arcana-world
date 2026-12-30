@@ -1,0 +1,54 @@
+syntax = "proto3";
+package native;
+option go_package = "arcana-world/internal/ipc/wire";
+
+// 一个连接只服务一份语音配置。宿主串行下发任务，取消帧沿用目标任务号。
+message TtsRequest {
+  uint64 id = 1;
+  uint32 volume = 2;
+  oneof command {
+    TtsSpeech speak = 3;
+    bytes audio = 4;
+    bool cancel = 5;
+  }
+}
+
+message TtsSpeech {
+  string text = 1;
+  string provider = 2;
+  string model_dir = 3;
+  bool gpu = 4;
+  uint32 speaker = 5;
+  float speed = 6;
+  // 无声卡的真实合成检查也走相同的推理路径，只返回音频统计量。
+  bool measure_only = 7;
+}
+
+enum TtsError {
+  TTS_ERROR_NONE = 0;
+  TTS_ERROR_EMPTY = 1;
+  TTS_ERROR_LIMIT = 2;
+  TTS_ERROR_FORMAT = 3;
+  TTS_ERROR_DEVICE = 4;
+  TTS_ERROR_CANCELLED = 5;
+  TTS_ERROR_MODEL = 6;
+  TTS_ERROR_GPU = 7;
+  TTS_ERROR_SYNTHESIS = 8;
+  TTS_ERROR_INVALID = 9;
+}
+
+message TtsMeasurement {
+  uint32 sample_rate = 1;
+  uint32 samples = 2;
+  float peak = 3;
+}
+
+message TtsEvent {
+  uint64 id = 1;
+  oneof result {
+    bool playing = 2;
+    bool completed = 3;
+    TtsError failed = 4;
+    TtsMeasurement measured = 5;
+  }
+}

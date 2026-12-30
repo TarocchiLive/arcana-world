@@ -1,4 +1,4 @@
-// Package ipc 提供辅助进程的分帧与版本协商。音频旧协议显式指定小端序。
+// Package ipc 提供辅助进程的四字节大端分帧与版本协商。
 package ipc
 
 import (
@@ -41,12 +41,12 @@ func checkLength(n uint64, max int) error {
 }
 
 // ReadFrame 只有在帧边界关闭才返回 EOF；头部之后即使没有正文也是截断。
-func ReadFrame(r io.Reader, order binary.ByteOrder, max int, buf []byte) ([]byte, error) {
+func ReadFrame(r io.Reader, max int, buf []byte) ([]byte, error) {
 	var header [4]byte
 	if _, err := io.ReadFull(r, header[:]); err != nil {
 		return nil, err
 	}
-	n := order.Uint32(header[:])
+	n := binary.BigEndian.Uint32(header[:])
 	if err := checkLength(uint64(n), max); err != nil {
 		return nil, err
 	}
@@ -72,20 +72,8 @@ func write(w io.Writer, data []byte) error {
 	return err
 }
 
-func WriteFrame(w io.Writer, order binary.ByteOrder, max int, data []byte) error {
-	if err := checkLength(uint64(len(data)), max); err != nil {
-		return err
-	}
-	var header [4]byte
-	order.PutUint32(header[:], uint32(len(data)))
-	if err := write(w, header[:]); err != nil {
-		return err
-	}
-	return write(w, data)
-}
-
 func Read(r io.Reader, max int, msg proto.Message) error {
-	data, err := ReadFrame(r, binary.BigEndian, max, nil)
+	data, err := ReadFrame(r, max, nil)
 	if err != nil {
 		return err
 	}

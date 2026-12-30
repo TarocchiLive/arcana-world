@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/bridge", "crates/gui", "crates/overlay", "crates/tray"]
+members = ["crates/bridge", "crates/gui", "crates/overlay", "crates/tray", "crates/tts"]
 
 [workspace.package]
 version = "0.1.0"
@@ -20,3 +20,9 @@ debug = 0
 
 [profile.release]
 opt-level = "s"
+
+[profile.release.package.arcana-tts]
+opt-level = 3
+
+[profile.release.package.burn-flex]
+opt-level = 3

@@ -98,11 +98,13 @@ func runDoctor(ctx context.Context, out io.Writer, dir string, options store.Opt
 					status := models.Inspect(appDir, cfg.TTS.Provider)
 					if status.Installed {
 						r.line("OK", "tts model", "%s model files found; checksums are verified before synthesis", cfg.TTS.Provider)
+					} else if status.Legacy {
+						r.issue(ttsEnabled, "tts model", "legacy ONNX model at %q; reinstall %s for Burn", status.Dir, cfg.TTS.Provider)
 					} else {
 						r.issue(ttsEnabled, "tts model", "%s model is missing or incomplete: %q", cfg.TTS.Provider, status.Dir)
 					}
 				}
-				r.line("WARN", "tts runtime", "Local TTS uses the helper's bundled native libraries; runtime compatibility not probed")
+				r.line("WARN", "tts runtime", "Local speech uses Burn; device compatibility not probed")
 			}
 		}
 		r.credentials(ctx, resolved, options.CredentialBackend)

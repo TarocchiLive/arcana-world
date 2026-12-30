@@ -1,0 +1,31 @@
+[package]
+name = "arcana-tts"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "arcana-world-tts"
+path = "src/main.rs"
+
+[build-dependencies]
+serde_json = "1"
+sha2 = "0.10"
+
+[dependencies]
+arcana-bridge.workspace = true
+burn = { version = "=0.22.0", default-features = false, features = ["std", "flex", "rayon", "simd", "wgpu"] }
+burn-store = "=0.22.0"
+cpal = "0.18.2"
+regex = "1"
+symphonia = { version = "0.6.1", default-features = false, features = ["flac", "mp3", "ogg", "vorbis", "opt-simd"] }
+text-to-phonemes = "0.1.0"
+unicode-normalization = "0.1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+burn = { version = "=0.22.0", default-features = false, features = ["metal"] }
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+burn = { version = "=0.22.0", default-features = false, features = ["vulkan"] }

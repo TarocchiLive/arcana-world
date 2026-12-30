@@ -15,40 +15,40 @@ make
 
 Windows 用 `./bin/arcana-world.exe`。`--gui` 打开图形界面，`--tui` 打开终端界面。移动程序时保留同级的 `libexec/`；主程序从实际安装目录查找窗口、浮层和语音程序。
 
-`make`、`make all` 和 `bash scripts/build.sh` 等价。默认输出到 `bin/`，首次构建会下载依赖并编译语音运行库。可调整输出目录、版本号和编译并发数：
+`make`、`make all` 和 `bash scripts/build.sh` 等价。默认输出到 `bin/`，首次构建会下载依赖。可调整输出目录、版本号和编译并发数：
 
 ```sh
-make all OUT_DIR=bin/dev VERSION=v0.4.8 BUILD_JOBS=4 CARGO_BUILD_JOBS=4
+make all OUT_DIR=bin/dev VERSION=v0.4.8 CARGO_BUILD_JOBS=4
 ```
 
-`OUT_DIR` 相对项目根目录。`VERSION` 覆盖主程序版本号，自动去除前导 `v`。`BUILD_JOBS` 控制语音原生库编译（默认 2），`CARGO_BUILD_JOBS` 控制 Rust 编译。
+`OUT_DIR` 相对项目根目录。`VERSION` 覆盖主程序版本号，自动去除前导 `v`。`CARGO_BUILD_JOBS` 控制 Rust 编译并发数。
 
 ## 依赖
 
-安装 Go 1.26.8+、rustup、Python 3.9+、C/C++ 工具链和 CMake 3.24+。Rust 版本由 `rust-toolchain.toml` 指定。macOS 和 Linux 默认使用 Ninja。
+安装 Go 1.26.8+、rustup、Python 3.9+ 和 C/C++ 工具链。Rust 版本由 `rust-toolchain.toml` 指定。
 
 ### macOS
 
-安装 Xcode 和 Metal 工具链，再运行 `brew install cmake ninja`。语音 GPU 加速需要 macOS 14 或更高版本。
+安装 Xcode 和 Metal 工具链。
 
 ### Windows
 
-- 使用带 `cygpath` 的 Bash，安装 Windows SDK（含 `fxc.exe`）、llvm-mingw 和 Visual Studio 2022 或 2026 的 C++ 工具。VS 2026 需要 CMake 4.2+。在目标架构的 VS 开发者环境中构建。
+- 使用带 `cygpath` 的 Bash，安装 llvm-mingw。构建图形界面还需要 Windows SDK，确保可在命令行运行 `fxc.exe`。
 - 选择与机器架构匹配的 Rust 宿主工具链。`rustc --print host-tuple` 应为 `x86_64-pc-windows-gnullvm` 或 `aarch64-pc-windows-gnullvm`。安装示例见 [CI 工具链](../.github/actions/setup-desktop/action.yml)。
-- 用 `GUI_CC`、`GUI_CXX` 和 `TTS_CC`、`TTS_CXX`、`TTS_OBJDUMP` 指定 llvm-mingw 工具。语音原生库使用 MSVC，从 `VCToolsRedistDir` 或 `TTS_MSVC_REDIST_DIR` 读取对应的 `x64/` 或 `arm64/` 运行库。再分发须遵守 Visual Studio 许可，离线可用 `TTS_MSVC_LICENSE_FILE` 指定许可文件。
+- 用 `GUI_CC`、`GUI_CXX` 指定桌面组件共用的 llvm-mingw 编译器。
 
 ### Linux
 
 Debian / Ubuntu 可安装以下依赖，发行包以 Ubuntu 24.04 为基线：
 
 ```sh
-sudo apt-get install build-essential cmake ninja-build python3 pkg-config patchelf \
+sudo apt-get install build-essential python3 pkg-config patchelf \
   libasound2-dev libwayland-dev libpango1.0-dev libcairo2-dev libfreetype-dev \
   libfontconfig1-dev libxcb1-dev libxkbcommon-x11-dev libvulkan1 libxcursor1 \
   libegl1 libgl1 libwayland-egl1 xkb-data fontconfig-config
 ```
 
-`make all` 打包图形运行库、字体配置和键盘数据。glibc、字体、桌面会话及显卡驱动由系统提供。可用 `TTS_VULKAN_LIBRARY` 指定 `libvulkan.so.1` 路径。
+`make all` 打包图形运行库、字体配置和键盘数据。glibc、ALSA、字体、桌面会话及显卡驱动由系统提供。
 
 Linux 桌面入口和图标生成在 `bin/share/`。把主程序加入 `PATH`，再将 `share/applications` 和 `share/icons` 安装到 `~/.local/share/`，即可从桌面启动图形界面。
 
@@ -61,12 +61,12 @@ Linux 桌面入口和图标生成在 `bin/share/`。把主程序加入 `PATH`，
 | `make gui` | 重建主程序、托盘和窗口 |
 | `make overlay` | 重建原生浮层 |
 | `bash scripts/build.sh overlay-gpui` | 重建精美浮层 |
-| `make tts` | 重建语音程序及运行库 |
+| `make tts` | 重建 Rust 语音程序 |
 | `make check` | Go 竞态测试和静态检查 |
 | `bash scripts/build.sh check-gui` | 链接托盘库，检查主程序和桌面会话 |
 | `make check-rust` | 检查 Rust 格式并运行 Clippy |
 | `make proto` | 修改 `protocol/*.proto` 后重新生成 Go 和 Rust 协议代码，需 `protoc`、`protoc-gen-go` 和 `protoc-gen-prost` |
-| `make clean` | 清理当前输出目录下的主程序、`libexec/`、桌面入口和语音编译缓存，保留模型和 Cargo 缓存 |
+| `make clean` | 清理当前输出目录下的主程序、`libexec/` 和桌面入口，保留模型和 Cargo 缓存 |
 
 各组件可在同一 `OUT_DIR` 里分别重建。若提示已有未受管理的运行库，请换用新目录。清理 Rust 缓存用 `cargo clean`。进程和协议见[架构概览](architecture.md)。
 
@@ -84,19 +84,11 @@ Go 主程序静态链接 Rust 托盘库；窗口是独立进程。`make gui` 在
 
 ### 语音
 
-`make tts` 和 `make all` 共用 `OUT_DIR/.tts-native-<goos>-<goarch>` 缓存。构建脚本、[依赖清单](../scripts/tts-native/sources.json)或 WebGPU 头文件变化时重新编译。升级工具链后如需强制重建，删除该目录。下载文件按清单校验 SHA256；网络受限时可设置 `https_proxy` 和 `http_proxy`。
+`make tts` 用桌面 Rust 工具链构建 `arcana-tts`，将 `arcana-world-tts` 安装到 `OUT_DIR/libexec/`。Linux 需要 `pkg-config`、`libasound2-dev` 和 `patchelf`，单独构建时 GPU 推理还需要系统 Vulkan 加载器。
 
-### 环境变量
+`make`、`make tts` 和 `make check-rust` 会从魔搭或 Hugging Face 下载约 3 MiB 的计算图源码到 `crates/tts/graphs/`，按 `crates/tts/graphs.lock.json` 校验。直接使用 Cargo 或编辑器前，先运行 `make tts-graphs`。离线构建前再运行 `cargo fetch --locked`，之后可用 `CARGO_NET_OFFLINE=true make tts`。模型权重在使用时按需安装。
 
-| 变量 | 作用 |
-| --- | --- |
-| `TTS_SHERPA_SOURCE` | 使用已解包的指定版本 sherpa-onnx 源码，在副本上应用补丁 |
-| `TTS_WEBGPU_PACKAGE` | 指定符合清单校验值的 WebGPU `.nupkg` 文件 |
-| `TTS_NATIVE_DEPS_DIR` | 使用已解包的离线 CMake 依赖，子目录名取清单中的 `cmake_name`，示例见 [Nix 配置](../nix/tts.nix) |
-| `TTS_NATIVE_CMAKE_ARGS` | 追加 CMake 配置参数 |
-| `TTS_NATIVE_CMAKE_GENERATOR` | 指定 CMake 生成器 |
-
-使用外部源码、离线依赖、WebGPU 包、MSVC 再分发文件、自定义 CMake 参数或 `CMAKE_TOOLCHAIN_FILE` 时会重新构建。离线依赖目录由提供者校验。
+语音程序仅支持主程序通过 `--managed` 启动。升级时请一并重建主程序。构建不下载模型；旧版 ONNX 模型需要在语音设置中重新安装。
 
 ### 语音冒烟验证
 
@@ -109,7 +101,7 @@ ARCANA_TTS_SMOKE=edge,melo,kokoro,piper ARCANA_TTS_SMOKE_BACKEND=cpu \
   "./$smoke" -test.run '^TestRealSynthesis$' -test.v -test.timeout 45m
 ```
 
-`ARCANA_TTS_SMOKE` 可只选需要的服务。支持 GPU 的机器可将 `cpu` 换为 `webgpu`。模型安装和音频问题见[语音说明](../cmd/arcana-world-tts/README.md)。
+`ARCANA_TTS_SMOKE` 可只选需要的服务。支持 GPU 的机器可将 `cpu` 换为 `webgpu`。模型安装和音频问题见[语音说明](../crates/tts/README.md)。
 
 ## RTMPSRT 运行库
 

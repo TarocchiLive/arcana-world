@@ -13,7 +13,7 @@
       mkOutputs = pkgs: import ./nix {
         inherit pkgs systems;
         version = "0.4.8";
-        vendorHash = "sha256-uqnSAS0zQIvnDxYP+mW1UpzK7uw8pii6ehl91ndpp2E=";
+        vendorHash = "sha256-wxfdDIvDxeuwCoFb2Wpa1UNfx3u/KwxCRsdxry/O9vU=";
         rust = (rust-overlay.lib.mkRustBin { } pkgs).fromRustupToolchainFile ./rust-toolchain.toml;
       };
       perSystem = nixpkgs.lib.genAttrs systems (system: mkOutputs nixpkgs.legacyPackages.${system});

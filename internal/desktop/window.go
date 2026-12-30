@@ -4,7 +4,6 @@ package desktop
 
 import (
 	"context"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -105,7 +104,7 @@ func (p *windowProcess) read(ctx context.Context, child *process.Child, initial 
 	for {
 		r := new(wire.Request)
 		var err error
-		buf, err = ipc.ReadFrame(child.Out, binary.BigEndian, maxFrame, buf)
+		buf, err = ipc.ReadFrame(child.Out, maxFrame, buf)
 		if err != nil {
 			if errors.Is(err, io.EOF) || ctx.Err() != nil {
 				return nil

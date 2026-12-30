@@ -76,7 +76,7 @@ func doubaoURL(value string) (string, error) {
 	return u.String(), nil
 }
 
-func newDoubao(values map[string]string, proxy string) (Synthesizer, error) {
+func newDoubao(values map[string]string, proxy string) (cloudSynthesizer, error) {
 	if err := validateDoubao(values); err != nil {
 		return nil, err
 	}

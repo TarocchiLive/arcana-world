@@ -103,21 +103,18 @@ func (r *doctorReport) inspectBinary(topic, path string, required bool) {
 		r.line("WARN", topic+" dependencies", "no direct imports reported; runtime-loaded libraries and device access remain unverified")
 	}
 	info, buildErr := buildinfo.ReadFile(path)
-	if topic == "gui" || topic == "overlay" && r.overlayBackend == overlay.BackendGPUI {
+	if topic != "overlay" || r.overlayBackend == overlay.BackendGPUI {
 		if buildErr == nil {
 			r.issue(required, topic+" build", "expected the standalone Rust helper; install the matching release")
 		}
 		return
 	}
 	if buildErr != nil {
-		if topic == "overlay" && strings.EqualFold(strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)), process.Elegant) {
+		if strings.EqualFold(strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)), process.Elegant) {
 			r.issue(required, "overlay build", "the selected native overlay cannot use the Elegant overlay helper")
 			return
 		}
 		r.line("WARN", topic+" build", "Go build metadata unavailable; helper feature support not verified")
-		return
-	}
-	if topic != "overlay" {
 		return
 	}
 	var cgo, tags string

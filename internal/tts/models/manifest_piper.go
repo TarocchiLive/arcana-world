@@ -2,14 +2,12 @@
 package models
 
 var piperSpec = Spec{
-	Name:        "vits-piper-en_US-ljspeech-medium",
-	ArchiveURL:  "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-ljspeech-medium.tar.bz2",
-	ArchiveSize: 67169893, SampleRate: 22050, Speakers: 1,
-	extension: ".tar.bz2", prefix: "vits-piper-en_US-ljspeech-medium",
-	archiveSHA256: "3dfb4b759d8be032a4903a9538d128b0fda2a06ab1de6cbc2d93a97e2dd83dba",
+	Name: "vits-piper-en_US-ljspeech-medium", SampleRate: 22050, Speakers: 1,
+	weights: asset{62729088, "c7050cf5cc1df5d79030ab3dbf4191068ef2a0d96d3dfed812ae0c41051c8560"},
+	archive: asset{8956505, "72be476fcd3a07a8f0ff208753e20ebce05c3cd9a115c0d1d23ecb87ba54f7de"},
+	legacy:  "en_US-ljspeech-medium.onnx",
 	assets: map[string]asset{
 		"MODEL_CARD":                                {517, "fbee1529c89d36b3fe76d7e9f3f832dce17f44900a52d76a9bda735654766b4d"},
-		"en_US-ljspeech-medium.onnx":                {63531507, "8ceba58a4b540d4e7e7e24ad079cf0d92762a4fd334e059f12940787c6c37b3d"},
 		"en_US-ljspeech-medium.onnx.json":           {4972, "141d612cc0a95ed7efc1ca936b845c2364967f2e9217c5dbfcf69fc4d6c65860"},
 		"espeak-ng-data/af_dict":                    {121473, "25729d3bf4c4a0f08da60aea9eb5a0cf352630f83fab1ab0c3955b7740da1776"},
 		"espeak-ng-data/am_dict":                    {63878, "9954365860682c756c8c4459577d3aa0ab77ad0cba6798b746033ada5c3d4bea"},

@@ -29,7 +29,7 @@ type edge struct {
 	dialer *websocket.Dialer
 }
 
-func newEdge(voice, proxy string) (Synthesizer, error) {
+func newEdge(voice, proxy string) (cloudSynthesizer, error) {
 	if voice == "" {
 		voice = defaultVoice
 	}

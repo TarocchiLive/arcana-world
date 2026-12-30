@@ -27,7 +27,7 @@ Arcana World is a high-performance Bilibili streaming and chat client built with
 
 - Scan a QR code to sign in, edit your room, and go live with OBS
 - Send and receive chat, browse [history](docs/danmaku-whitelist.md), moderate viewers, and [filter messages](docs/blocklist.md)
-- Display a click-through [desktop overlay](cmd/arcana-world-overlay/README.en.md) and read messages aloud with [cloud or local voices](cmd/arcana-world-tts/README.en.md)
+- Display a click-through [desktop overlay](cmd/arcana-world-overlay/README.en.md) and read messages aloud with [cloud or local voices](crates/tts/README.en.md)
 - [Broadcast chat over WebSocket](docs/websocket-broadcast.md) to OBS browser sources or custom scripts
 - Use just 20–30 MB of RAM in the TUI or the GUI’s Lite Mode. Opening the main window adds only 60 MB.
 
@@ -59,5 +59,5 @@ Licensed under [GPL-3.0-only](LICENSE). This project is intended for learning an
 - [Lip Gloss](https://github.com/charmbracelet/lipgloss)
 - [edge-tts](https://github.com/rany2/edge-tts)
 - [Haivision SRT](https://github.com/Haivision/srt)
-- [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), [ONNX Runtime](https://github.com/microsoft/onnxruntime), and [MeloTTS](https://github.com/myshell-ai/MeloTTS)
+- [Burn](https://github.com/tracel-ai/burn) and [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), [ONNX Runtime](https://github.com/microsoft/onnxruntime), and [MeloTTS](https://github.com/myshell-ai/MeloTTS)
 - [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh), [Piper](https://github.com/rhasspy/piper), [LJ Speech](https://keithito.com/LJ-Speech-Dataset/), and [eSpeak NG](https://github.com/espeak-ng/espeak-ng)

@@ -11,11 +11,7 @@ suffix=
 tar_tool=tar
 case "$GOOS" in
   darwin) tar_tool=gtar ;;
-  windows)
-    suffix=.exe
-    # Go 宿主、Rust 窗口与浮层、语音辅助程序共用固定版本的 llvm-mingw。
-    export GUI_CC="$TTS_CC" GUI_CXX="$TTS_CXX"
-    ;;
+  windows) suffix=.exe ;;
 esac
 OUT_DIR=bin bash scripts/build.sh all
 bash scripts/build.sh check-gui
@@ -33,7 +29,6 @@ if [[ -n "${VERSION:-}" && "${version%%$'\n'*}" != "arcana-world ${VERSION#v}" ]
 fi
 "$executable" --help 2>&1 | grep -E -- '^[[:space:]]+--?gui([[:space:]]|$)'
 "./bin/libexec/arcana-world-overlay$suffix" -help
-"./bin/libexec/arcana-world-tts$suffix" -help
 (
   overlay="./bin/libexec/arcana-world-overlay-gpui$suffix"
   case "$GOOS" in
@@ -47,7 +42,7 @@ fi
     windows)
       # 图标和清单分别由项目和 GPUI 提供，检查最终 PE 的合并资源表。
       for binary in ./bin/arcana-world.exe ./bin/libexec/arcana-world-gui.exe "$overlay"; do
-        resources="$("${TTS_OBJDUMP%/*}/llvm-readobj.exe" --coff-resources "$binary" | grep 'Type:')"
+        resources="$("${GUI_CC%/*}/llvm-readobj.exe" --coff-resources "$binary" | grep 'Type:')"
         grep -F 'GROUP_ICON (ID 14)' <<< "$resources"
         grep -F 'MANIFEST (ID 24)' <<< "$resources"
       done
@@ -60,6 +55,7 @@ fi
       done
       ;;
   esac
+  "./bin/libexec/arcana-world-tts$suffix" --managed </dev/null >/dev/null
   "./bin/libexec/arcana-world-gui$suffix" --help
   "$overlay" -help
 )

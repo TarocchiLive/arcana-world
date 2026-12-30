@@ -70,7 +70,7 @@ func validateQwen(values map[string]string) error {
 	return nil
 }
 
-func newQwen(values map[string]string, proxy string) (Synthesizer, error) {
+func newQwen(values map[string]string, proxy string) (cloudSynthesizer, error) {
 	if err := validateQwen(values); err != nil {
 		return nil, err
 	}

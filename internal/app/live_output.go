@@ -155,13 +155,13 @@ func (f *LiveOutput) configureVoice(ctx context.Context, s *store.Store, c *conf
 		return nil
 	}
 	previous := f.StopVoice()
-	synth, player, err := NewVoice(s, c.TTS, c.Proxy)
+	voice, err := NewVoice(s, c.TTS, c.Proxy)
 	if err != nil {
 		return errors.Join(previous, err)
 	}
-	manager, err := tts.New(ctx, tts.Options{Synthesizer: synth, Player: player})
+	manager, err := tts.New(ctx, tts.Options{Voice: voice})
 	if err != nil {
-		return errors.Join(previous, err, synth.Close(), player.Close())
+		return errors.Join(previous, err, voice.Close())
 	}
 	f.voice = &liveVoice{
 		manager: manager, generation: generation, identity: identity, proxy: c.Proxy, volume: c.TTS.Volume,

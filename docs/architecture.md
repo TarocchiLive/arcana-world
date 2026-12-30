@@ -17,7 +17,8 @@ Go 主程序管理账号、直播间、OBS、弹幕和存储。终端界面直�
 | `internal/bili`、`internal/obs`、`internal/rtmpsrt` | 平台 API、OBS WebSocket v5 和本地推流转发 |
 | `internal/config`、`internal/store`、`internal/journal` | 配置、持久化、凭据、日志和目录锁 |
 | `internal/danmaku`、`internal/presentation`、`internal/broadcast` | 弹幕监听、历史、显示规则和只读广播 |
-| `internal/overlay`、`internal/tts` | 浮层渲染、语音合成与播放 |
+| `internal/overlay`、`internal/tts` | 浮层控制、语音队列与在线合成 |
+| `crates/tts` | 本地语音合成与音频播放 |
 
 启动时先锁定数据目录 `~/.arcana/world`，打开日志和存储，再把资源交给所选界面。两个界面共用账号、配置和历史，同一目录一次只运行一个实例。`--config-dir` 可另选目录。
 
@@ -80,17 +81,11 @@ flowchart LR
 
 显示器枚举通过 `-list-displays -display-config-stdin` 单独调用，返回 JSON。后端与显示限制见[浮层说明](../cmd/arcana-world-overlay/README.md)和 [GNOME 扩展](gnome-overlay.md)。
 
-### 语音：标准输入输出
+### 语音：匿名管道
 
-`tts.Manager` 默认排队 5 条，队满时丢弃新请求。在线合成由主程序完成，本地模型由语音进程加载。两者共用播放进程。
+`tts.Manager` 默认排队 5 条，队满时丢弃新请求。Go 主程序按需启动一个 `arcana-world-tts --managed` 进程。双方通过标准输入输出的匿名管道通信，沿用 `crates/bridge` 的帧格式：4 字节大端长度加 Protobuf 负载。
 
-| 模式 | 就绪帧 | 请求与响应 |
-| --- | --- | --- |
-| `worker` | `local-tts-v1` | UTF-8 文本（最多 2048 字节）→ 单声道 PCM16 WAV |
-| `play-worker` | `audio-play-v1` | 音频（最多 16 MiB、120 秒）→ `played` |
-| `play` | 无 | 从标准输入读取一段音频，播放后退出 |
-
-常驻模式使用 4 字节小端长度加负载，先发送 [Hello](../protocol/common.proto) 和就绪帧，再逐条处理请求。交互失败或取消时回收进程，下次按需重建。模型和播放设置见[语音说明](../cmd/arcana-world-tts/README.md)。
+云端语音由 Go 主程序请求，返回的音频交给 Rust 语音进程播放。本地语音由同一进程加载 Burn 0.22 模型，用 Flex（CPU）或 WGPU（GPU）合成并播放。模型和播放设置见[语音说明](../crates/tts/README.md)。
 
 ## 配置、凭据与诊断
 

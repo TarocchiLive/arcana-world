@@ -66,11 +66,7 @@ func (b *backend) outputsSnapshot() *wire.Outputs {
 		}
 		status := models.Inspect(appDir, p.Id)
 		p.Installed = status.Installed
-		state := i18n.TTSModelMissing
-		if status.Installed {
-			state = i18n.TTSModelInstalled
-		}
-		p.ModelStatus = fmt.Sprintf(i18n.T(i18n.TTSModelStatus), i18n.T(state), status.Dir, status.Archive)
+		p.ModelStatus = status.String()
 	}
 	return o
 }

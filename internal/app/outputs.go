@@ -131,10 +131,10 @@ func OutputDisplays(ctx context.Context, executable string, settings overlay.Set
 }
 
 // NewVoice 按需读取所选供应商的凭据，不把凭据写回调用方持有的配置。
-func NewVoice(s *store.Store, settings tts.Settings, proxy string) (tts.Synthesizer, tts.Player, error) {
+func NewVoice(s *store.Store, settings tts.Settings, proxy string) (*tts.Voice, error) {
 	provider, ok := tts.ProviderByID(settings.Provider)
 	if !ok {
-		return nil, nil, errors.New(i18n.T(i18n.NativeUnsupportedVoice))
+		return nil, errors.New(i18n.T(i18n.NativeUnsupportedVoice))
 	}
 	var secrets map[string]string
 	for _, field := range provider.Fields {
@@ -145,7 +145,7 @@ func NewVoice(s *store.Store, settings tts.Settings, proxy string) (tts.Synthesi
 			var err error
 			secrets, err = s.TTSSecrets(provider.ID)
 			if err != nil {
-				return nil, nil, err
+				return nil, err
 			}
 			settings.Providers = map[string]map[string]string{provider.ID: settings.Values()}
 		}
@@ -156,18 +156,10 @@ func NewVoice(s *store.Store, settings tts.Settings, proxy string) (tts.Synthesi
 		var err error
 		appDir, err = helperpath.ApplicationDir()
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 	}
-	synth, err := tts.NewSynthesizer(settings, appDir, proxy)
-	if err != nil {
-		return nil, nil, err
-	}
-	player, err := tts.NewPlayer(tts.PlayerOptions{Volume: settings.Volume})
-	if err != nil {
-		return nil, nil, errors.Join(err, synth.Close())
-	}
-	return synth, player, nil
+	return tts.NewVoice(settings, appDir, proxy)
 }
 
 // PreviewVoice 等待一次真实播放完成；取消会同时中止合成、播放并回收辅助进程。
@@ -175,16 +167,12 @@ func PreviewVoice(ctx context.Context, s *store.Store, settings tts.Settings, pr
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	synth, player, err := NewVoice(s, settings, proxy)
+	voice, err := NewVoice(s, settings, proxy)
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, synth.Close(), player.Close()) }()
-	audio, err := synth.Synthesize(ctx, VoicePreviewText(settings.Provider))
-	if err != nil {
-		return err
-	}
-	return player.Play(ctx, audio)
+	defer func() { err = errors.Join(err, voice.Close()) }()
+	return voice.Speak(ctx, VoicePreviewText(settings.Provider))
 }
 
 func VoicePreviewText(provider string) string {
