@@ -85,19 +85,22 @@ in {
     default = arcana-world;
     arcana-world = shell (speechEnv // {
       inputsFrom = [ arcana-world-gui arcana-world-overlay-native arcana-world-tts ];
+      packages = [ pkgs.git pkgs.protobuf pkgs.protoc-gen-go pkgs.protoc-gen-prost ];
     });
     arcana-world-gui = shell {
       inherit (gui) buildInputs;
       packages = [ pkgs.go rust pkgs.pkg-config pkgs.python3 ] ++ linux [
-        pkgs.patchelf pkgs.xkeyboard_config pkgs.libxcursor pkgs.vulkan-loader pkgs.libglvnd
+        pkgs.patchelf pkgs.xkeyboard-config pkgs.libxcursor pkgs.vulkan-loader pkgs.libglvnd
       ];
-      shellHook = lib.optionalString stdenv.isLinux ''
-        export LD_LIBRARY_PATH="${gui.runtimePath}''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+      shellHook = if stdenv.isDarwin then ''
+        export DYLD_FALLBACK_LIBRARY_PATH="${lib.getLib pkgs.srt}/lib:''${DYLD_FALLBACK_LIBRARY_PATH:-$HOME/lib:/usr/local/lib:/usr/lib}"
+      '' else ''
+        export LD_LIBRARY_PATH="${gui.runtimePath}:${lib.getLib pkgs.srt}/lib''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
       '';
     };
     arcana-world-overlay-native = shell {
       inputsFrom = [ overlay ];
-      packages = linux [ pkgs.python3 pkgs.patchelf pkgs.xkeyboard_config pkgs.fontconfig ];
+      packages = linux [ pkgs.python3 pkgs.patchelf pkgs.xkeyboard-config pkgs.fontconfig ];
       GOFLAGS = "-mod=readonly" + lib.optionalString stdenv.isLinux " -tags=wayland";
     };
     arcana-world-tts = shell (speechEnv // {

@@ -127,6 +127,30 @@ SRT_LIBRARY=/path/to/libsrt.so SRT_LICENSE_DIR=/path/to/licenses bash scripts/bu
 
 支持 `x86_64-linux`、`aarch64-linux` 和 `aarch64-darwin`。
 
+### 在其他 flake 中安装
+
+在 `inputs` 中添加 `arcana-world.url = "github:TarocchiLive/arcana-world";`。在 `outputs` 中接收 `arcana-world`，可直接将 `arcana-world.packages.${system}.default` 放入软件包列表，也可以通过 overlay 安装。以 NixOS 为例：
+
+```nix
+outputs = { nixpkgs, arcana-world, ... }: {
+  nixosConfigurations.myhost = nixpkgs.lib.nixosSystem {
+    modules = [
+      ./configuration.nix
+      ({ pkgs, ... }: {
+        nixpkgs.overlays = [ arcana-world.overlays.default ];
+        environment.systemPackages = [ pkgs.arcana-world ];
+      })
+    ];
+  };
+};
+```
+
+Home Manager 可将 `arcana-world.packages.${pkgs.stdenv.hostPlatform.system}.default` 加入 `home.packages`。安装后运行 `arcana-world` 或 `arcana-world --gui`。
+
+### 开发环境
+
+在仓库根目录运行 `nix develop` 进入开发环境，包含 Go、Rust、原生构建依赖和 `make proto` 所需工具。也可在其他 flake 的 `outputs` 中复用 `devShells.${system}.default = arcana-world.devShells.${system}.default;`。
+
 ```sh
 nix build                       # 产物位于 result/bin/
 nix run . -- --gui              # 启动图形界面
@@ -135,4 +159,4 @@ nix develop -c make             # 在可写的 bin/ 中构建
 
 `nix build` 和 `nix build .#arcana-world` 生成同一个应用。Nix store 只读，需要安装本地语音模型时使用 `nix develop -c make`。
 
-单独构建组件用 `nix build .#<名称>`：`arcana-world-gui`、`arcana-world-overlay-native`、`arcana-world-overlay-gpui`、`arcana-world-tts`。用 `nix develop .#<名称>` 进入相应开发环境，精美浮层与窗口共用 `arcana-world-gui` 环境。
+单独构建组件用 `nix build .#<名称>`：`arcana-world-gui`、`arcana-world-overlay-native`、`arcana-world-overlay-gpui`、`arcana-world-tts`。用 `nix develop .#arcana-world-gui` 开发窗口和精美浮层，`nix develop .#arcana-world-overlay-native` 开发原生浮层，`nix develop .#arcana-world-tts` 开发语音程序。

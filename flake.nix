@@ -18,6 +18,9 @@
       };
       perSystem = nixpkgs.lib.genAttrs systems (system: mkOutputs nixpkgs.legacyPackages.${system});
     in {
+      overlays.default = final: _: {
+        inherit ((mkOutputs final).packages) arcana-world;
+      };
       packages = builtins.mapAttrs (_: outputs: outputs.packages) perSystem;
       apps = builtins.mapAttrs (_: outputs: outputs.apps) perSystem;
       checks = builtins.mapAttrs (_: outputs: removeAttrs outputs.packages [ "default" ]) perSystem;
