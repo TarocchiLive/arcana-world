@@ -1,8 +1,7 @@
 package danmaku
 
 import (
-	"arcana-world/internal/i18n"
-
+	"bytes"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -13,6 +12,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"arcana-world/internal/i18n"
 
 	bolt "go.etcd.io/bbolt"
 )
@@ -184,6 +185,18 @@ func (h *History) append(roomID int64, raw []byte, projections ...projection) (b
 			if p.identity != "" && ids.Get([]byte(p.identity)) != nil {
 				continue
 			}
+			if p.receipt != "" {
+				// 同格式仍按原键判断，避免误吞同一批次内的连击更新。
+				if seq := ids.Get([]byte(p.receipt)); seq != nil {
+					var previous struct{ Text string }
+					if err := json.Unmarshal(events.Get(seq), &previous); err != nil {
+						return err
+					}
+					if previous.Text != p.event.Text {
+						continue
+					}
+				}
+			}
 			seq, err := events.NextSequence()
 			if err != nil {
 				return err
@@ -238,6 +251,11 @@ func (h *History) append(roomID int64, raw []byte, projections ...projection) (b
 			references++
 			if p.identity != "" {
 				if err := ids.Put([]byte(p.identity), seqKey); err != nil {
+					return err
+				}
+			}
+			if p.receipt != "" {
+				if err := ids.Put([]byte(p.receipt), seqKey); err != nil {
 					return err
 				}
 			}
@@ -339,10 +357,54 @@ func decodeHistoryEvent(room *bolt.Bucket, roomID int64, k, v []byte) (Event, er
 			event = p.event
 		}
 	}
-	if event.Kind == "guard" && event.GuardUnit == "" {
-		event.GuardUnit = project(roomID, rawForEvent(room, k)).event.GuardUnit
+	// 旧记录按需从原始消息恢复交易详情，不重写分页序号、分类或历史文本。
+	if event.Purchase == nil && !event.Deleted {
+		switch event.Kind {
+		case "guard", "gift":
+			restorePurchase(room, roomID, k, &event)
+		case "detail":
+			switch event.Text {
+			case "USER_TOAST_MSG", "LIVE_OPEN_PLATFORM_SEND_GIFT", "LIVE_OPEN_PLATFORM_GUARD":
+				restorePurchase(room, roomID, k, &event)
+			}
+		}
 	}
 	return event, nil
+}
+
+func restorePurchase(room *bolt.Bucket, roomID int64, k []byte, event *Event) {
+	p := project(roomID, rawForEvent(room, k))
+	if len(p.batch) != 0 {
+		// 同一帧可能只保存了部分非重复项，不按序号推算批内位置。
+		ids := room.Bucket(idsBucket)
+		var match *Purchase
+		matches := 0
+		for i := range p.batch {
+			item := &p.batch[i]
+			e := &item.event
+			if e.UID != event.UID || e.Gift != event.Gift || e.Count != event.Count || e.Amount != event.Amount || e.CoinType != event.CoinType {
+				continue
+			}
+			event.Mystery = event.Mystery || e.Mystery
+			if item.identity != "" && ids != nil && bytes.Equal(ids.Get([]byte(item.identity)), k) {
+				event.Purchase = e.Purchase
+				return
+			}
+			matches++
+			match = e.Purchase
+		}
+		if matches == 1 {
+			event.Purchase = match
+		}
+		return
+	}
+	if p.event.Kind == event.Kind && p.event.UID == event.UID {
+		event.Purchase = p.event.Purchase
+		event.Mystery = event.Mystery || p.event.Mystery
+		if event.Kind == "guard" && event.GuardUnit == "" {
+			event.GuardUnit = p.event.GuardUnit
+		}
+	}
 }
 
 // Range 返回所有直播间在接收时间闭区间内的记录，按时间、直播间和序号降序排列。

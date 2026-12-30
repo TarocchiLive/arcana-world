@@ -24,7 +24,7 @@ func TestMain(m *testing.M) {
 
 func stalledHost() error {
 	write := func(frame *wire.OverlayFrame) error { return ipc.Write(os.Stdout, ipc.OverlayLimit, frame) }
-	hello := ipc.Hello("overlay-gpui", "snapshot-v1", "drop-v1")
+	hello := ipc.Hello("overlay-gpui", snapshotCapability, dropCapability)
 	if err := write(&wire.OverlayFrame{Body: &wire.OverlayFrame_Hello{Hello: hello}}); err != nil {
 		return err
 	}

@@ -15,7 +15,7 @@ import (
 
 	"arcana-world/internal/danmaku"
 	"arcana-world/internal/i18n"
-	"arcana-world/internal/overlay"
+	"arcana-world/internal/ipc/wire"
 	"gopkg.in/yaml.v3"
 )
 
@@ -193,6 +193,10 @@ func (s *TemplateSet) load(out *outputTemplates) error {
 			return fail(localized(s.english, "模板试运行失败：", "template validation failed: ") + err.Error())
 		}
 		if out == &s.overlay {
+			// 自动生成的原样模板也使用卡片正文，避免重复显示昵称和金额。
+			if t.Tree.Root.String() == out.defaults[id].Tree.Root.String() {
+				continue
+			}
 			custom[id] = withOverlayMetadata(t)
 		} else {
 			custom[id] = outputTemplate{Template: t}
@@ -230,69 +234,80 @@ func (s *TemplateSet) RenderTTS(e danmaku.Event) (string, error) {
 	if s == nil {
 		s = DefaultTemplates(i18n.Language() == "en")
 	}
-	return s.render(e, &s.tts, nil)
-}
-
-func (s *TemplateSet) render(e danmaku.Event, out *outputTemplates, row *overlay.ChatMessage) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	id := ID(e)
-	base := out.defaults[id]
+	selected, base := s.tts.selectTemplate(ID(e))
 	if base.Template == nil {
 		return "", nil
 	}
-	selected := out.custom[id]
+	data := eventData{Event: &e, english: s.english}
+	var b boundedOutput
+	if err := selected.execute(&b, data); err != nil {
+		if selected == base {
+			return "", s.problem(s.tts.path, err)
+		}
+		s.tts.custom = nil
+		b.Reset()
+		if retry := base.execute(&b, data); retry != nil {
+			return "", s.problem(s.tts.path, errors.Join(err, retry))
+		}
+		return clean(b.String(), 500), s.problem(s.tts.path, err)
+	}
+	return clean(b.String(), 500), nil
+}
+
+func (out *outputTemplates) selectTemplate(id string) (selected, base outputTemplate) {
+	base = out.defaults[id]
+	selected = out.custom[id]
 	if selected.Template == nil {
 		selected = base
 	}
-	data := eventData{Event: &e, english: s.english}
-	var b boundedOutput
-	if row != nil && (row.Username != "" || len(e.Emotes) != 0) {
-		b.trackName = row.Username != ""
-		data.overlayOutput = &b
-	}
-	err := selected.execute(&b, data)
-	if err == nil {
-		if out == &s.overlay {
+	return selected, base
+}
+
+func (s *TemplateSet) renderOverlay(data eventData, row *wire.OverlayMessage, pictures bool) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	selected, base := s.overlay.selectTemplate(ID(*data.Event))
+	b := boundedOutput{trackName: row.Sender.GetName() != "", pictures: pictures}
+	data.overlayOutput = &b
+	// 盲盒与普通礼物共享平台命令，不能套用「赠送了奖品」的普通礼物模板。
+	if selected == base || row.GetMysteryBox() != nil {
+		if text := data.cardBody(row, pictures); text != "" {
+			b.WriteString(text)
 			return b.overlayText(row), nil
 		}
-		return clean(b.String(), 500), nil
 	}
-	if selected == base {
-		return "", s.problem(out.path, err)
+	if err := selected.execute(&b, data); err != nil {
+		// 调用方按整屏回退，避免混用两种模板。
+		s.overlay.custom = nil
+		return "", s.problem(s.overlay.path, err)
 	}
-	out.custom = nil
-	if out == &s.overlay {
-		// 浮层按整屏回退，无需为出错的单行重复渲染。
-		return "", s.problem(out.path, err)
-	}
-	b.Reset()
-	fallbackErr := base.execute(&b, data)
-	if fallbackErr != nil {
-		return "", s.problem(out.path, errors.Join(err, fallbackErr))
-	}
-	return clean(b.String(), 500), s.problem(out.path, err)
+	return b.overlayText(row), nil
 }
 
 type boundedOutput struct {
 	strings.Builder
 	name      [2]int
-	emotes    []overlay.Emote
+	emotes    []*wire.OverlayEmote
 	trackName bool
+	pictures  bool
 	emptyBody bool
 }
 
-func (b *boundedOutput) overlayText(row *overlay.ChatMessage) string {
+func (b *boundedOutput) overlayText(row *wire.OverlayMessage) string {
 	raw := b.String()
 	text, retained := plainText(clean(raw, 2048), 200)
 	if row == nil || retained == 0 {
 		return text
 	}
 	visible := text[:retained]
-	row.NameStart, row.NameEnd = cleanedSpan(raw, visible, b.name[0], b.name[1])
+	start, end := cleanedSpan(raw, visible, b.name[0], b.name[1])
+	row.NameStart, row.NameEnd = int32(start), int32(end)
 	row.Emotes = b.emotes[:0]
 	for _, emote := range b.emotes {
-		emote.Start, emote.End = cleanedSpan(raw, visible, emote.Start, emote.End)
+		start, end = cleanedSpan(raw, visible, int(emote.Start), int(emote.End))
+		emote.Start, emote.End = int32(start), int32(end)
 		if emote.End > emote.Start {
 			row.Emotes = append(row.Emotes, emote)
 		}

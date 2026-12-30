@@ -132,6 +132,9 @@ func (m BlockMatcher) Blocks(e danmaku.Event) bool {
 	if m.contains(e.User) || m.contains(e.Gift) || m.contains(e.Title) || e.Kind != "detail" && m.contains(e.Text) {
 		return true
 	}
+	if p := e.Purchase; p != nil && (m.contains(p.Name) || m.contains(p.Tier) || p.Box != nil && m.contains(p.Box.Name)) {
+		return true
+	}
 	for _, field := range e.Fields {
 		if m.contains(field.Value) {
 			return true

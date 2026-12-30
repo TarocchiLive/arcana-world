@@ -10,31 +10,32 @@ import (
 )
 
 const (
-	snapshotCapability = "snapshot-v1"
+	snapshotCapability = "snapshot-v3"
 	dropCapability     = "drop-v1"
 )
 
 func component(backend Backend) string { return "overlay-" + string(backend) }
 
-// 只向精美浮层发送头像、表情与动画配置；原生后端只需正文、角色、颜色与布局。
+// 两个后端共用事件快照，只有精美浮层需要窗口动效与拖动设置。
 func writeConfig(enc *ipc.Encoder, w io.Writer, cfg Config) error {
 	displays, err := cfg.SelectedDisplays()
 	if err != nil {
 		return err
 	}
 	s := &wire.OverlaySnapshot{
-		Backend: string(cfg.Backend), Text: cfg.Text, TextRoles: cfg.TextRoles,
+		Backend: string(cfg.Backend), Text: cfg.Text, TextRoles: cfg.displayRoles(),
 		Width: cfg.Width, Height: cfg.Height, Anchor: string(cfg.Position.Anchor), X: cfg.Position.X, Y: cfg.Position.Y,
 		Top: cfg.Padding.Top, Right: cfg.Padding.Right, Bottom: cfg.Padding.Bottom, Left: cfg.Padding.Left,
 		Family: cfg.Font.Family, Size: cfg.Font.Size, Weight: int32(cfg.Font.Weight), Italic: cfg.Font.Italic,
 		Outline: cfg.Outline, TextAlpha: cfg.TextAlpha, BackgroundAlpha: cfg.BackgroundAlpha,
 		DisplayId: cfg.DisplayID, Output: cfg.Output, ExplicitDisplays: displays != nil, Displays: displays,
-		Background: cfg.Colors.Background, Foreground: cfg.Colors.Text, Captain: cfg.Colors.Captain,
-		Admiral: cfg.Colors.Admiral, Governor: cfg.Colors.Governor, SuperChat: cfg.Colors.SuperChat,
+		Background: cfg.Colors.Background, Foreground: cfg.Colors.Text,
+		Accents:      []string{cfg.Colors.Captain, cfg.Colors.Admiral, cfg.Colors.Governor, cfg.Colors.SuperChat},
+		ChatMessages: cfg.ChatMessages.wireMessages(),
 	}
 	if cfg.Backend == BackendGPUI {
+		s.Accents = append(s.Accents, cardPalette[:]...)
 		s.UnlockId = cfg.UnlockID
-		s.ChatMessages = cfg.ChatMessages.wireMessages()
 		a := cfg.Elegant
 		s.Elegant = &wire.Appearance{
 			ShowInTaskbar: a.ShowInTaskbar, Alignment: a.Alignment, HistoryScale: a.HistoryScale, LatestScale: a.LatestScale,
@@ -55,7 +56,7 @@ func readNativeConfig(r io.Reader) (Config, error) {
 		return Config{}, err
 	}
 	s := frame.GetConfig()
-	if s == nil || Backend(s.Backend) != BackendNative {
+	if s == nil || Backend(s.Backend) != BackendNative || len(s.Accents) != 4 {
 		return Config{}, errors.New("overlay: expected native overlay configuration")
 	}
 	cfg := Config{
@@ -65,7 +66,7 @@ func readNativeConfig(r io.Reader) (Config, error) {
 		Font:    Font{Family: s.Family, Size: s.Size, Weight: int(s.Weight), Italic: s.Italic},
 		Outline: s.Outline, TextAlpha: s.TextAlpha, BackgroundAlpha: s.BackgroundAlpha,
 		DisplayID: s.DisplayId, Output: s.Output,
-		Colors: Colors{Background: s.Background, Text: s.Foreground, Captain: s.Captain, Admiral: s.Admiral, Governor: s.Governor, SuperChat: s.SuperChat},
+		Colors: Colors{Background: s.Background, Text: s.Foreground, Captain: s.Accents[0], Admiral: s.Accents[1], Governor: s.Accents[2], SuperChat: s.Accents[3]},
 	}
 	// Protobuf 不区分空列表和未指定；显式空列表必须保持隐藏，而非回退到默认屏。
 	if s.ExplicitDisplays {
@@ -79,6 +80,13 @@ func readNativeConfig(r io.Reader) (Config, error) {
 		}
 	} else if len(s.Displays) != 0 {
 		return Config{}, errors.New("overlay: display list without explicit selection")
+	}
+	if len(s.ChatMessages) > 0 {
+		var err error
+		cfg.Text, err = nativeText(s.Text, s.ChatMessages)
+		if err != nil {
+			return Config{}, err
+		}
 	}
 	return cfg.Normalize()
 }

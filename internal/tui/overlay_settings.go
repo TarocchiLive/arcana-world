@@ -8,6 +8,7 @@ import (
 
 	"arcana-world/internal/i18n"
 	"arcana-world/internal/overlay"
+	"arcana-world/internal/presentation"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 )
@@ -340,7 +341,7 @@ func (m *Model) performOverlay(action string) tea.Cmd {
 		}
 		m.overlay.preview = !m.overlay.preview
 		m.overlay.previewRun++
-		m.overlay.previewChat = overlay.ChatPreview{}
+		m.overlay.previewChat = presentation.ChatPreview{}
 		m.publishOverlay()
 		if m.overlay.preview {
 			return m.overlay.previewTick()

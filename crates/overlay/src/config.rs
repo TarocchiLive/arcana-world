@@ -1,6 +1,7 @@
 mod snapshot;
 
 use anyhow::{Result, ensure};
+use arcana_bridge::{OverlayChat, overlay_message::Event};
 use gpui_kit::gpui::{
     Bounds, Font, FontFallbacks, FontStyle, FontWeight, Pixels, SharedString, point, px, size,
 };
@@ -41,7 +42,7 @@ impl Default for Config {
             chat_messages: Vec::new(),
             position: Position::default(),
             width: 420.,
-            height: 180.,
+            height: 236.,
             display_id: 0,
             output: String::new(),
             displays: None,
@@ -73,15 +74,31 @@ fn messages<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Message>, D::Error> {
     Ok(Option::<Vec<Message>>::deserialize(d)?.unwrap_or_default())
 }
 
-#[derive(Deserialize, Default, PartialEq, Clone)]
+#[derive(Deserialize, PartialEq, Clone)]
 #[serde(default, deny_unknown_fields)]
 pub struct Message {
+    #[serde(skip)]
+    pub event: Event,
     pub line: usize,
     pub room_id: i64,
     pub sequence: u64,
     pub emotes: Vec<Emote>,
     #[serde(flatten)]
     pub author: Author,
+}
+
+// 独立演示只生成普通发言。托管消息必须由宿主明确指定事件类型。
+impl Default for Message {
+    fn default() -> Self {
+        Self {
+            event: Event::Chat(OverlayChat {}),
+            line: 0,
+            room_id: 0,
+            sequence: 0,
+            emotes: Vec::new(),
+            author: Author::default(),
+        }
+    }
 }
 
 impl Message {
@@ -148,7 +165,7 @@ impl Default for Style {
             font: Typeface::default(),
             padding: Insets::default(),
             text_alpha: 1.,
-            background_alpha: 0.35,
+            background_alpha: 0.,
             outline: true,
             elegant: Appearance::default(),
         }
@@ -187,7 +204,7 @@ pub struct Typeface {
 impl Default for Typeface {
     fn default() -> Self {
         Self {
-            size: 16.,
+            size: 14.,
             family: SharedString::default(),
             weight: 500.,
             italic: false,
@@ -229,6 +246,11 @@ impl Typeface {
 pub struct Color(pub u32);
 
 impl Color {
+    pub fn light(self) -> bool {
+        let [_, r, g, b] = self.0.to_be_bytes();
+        r as u32 * 299 + g as u32 * 587 + b as u32 * 114 > 150000
+    }
+
     pub fn parse(value: &str) -> Result<Self> {
         ensure!(
             value.len() == 7
@@ -251,10 +273,7 @@ impl<'de> Deserialize<'de> for Color {
 pub struct Colors {
     pub background: Color,
     pub text: Color,
-    captain: Color,
-    admiral: Color,
-    governor: Color,
-    super_chat: Color,
+    accents: [Color; 12],
 }
 
 impl Default for Colors {
@@ -262,10 +281,8 @@ impl Default for Colors {
         Self {
             background: Color(0x181c24),
             text: Color(0xffffff),
-            captain: Color(0xe88c8c),
-            admiral: Color(0xe88c8c),
-            governor: Color(0xe88c8c),
-            super_chat: Color(0xe6c77a),
+            // 独立模式只显示普通文字，托管模式的调色板由宿主传入。
+            accents: [Color(0xffffff); 12],
         }
     }
 }
@@ -273,10 +290,11 @@ impl Default for Colors {
 impl Colors {
     pub fn foreground(&self, role: u8) -> Color {
         match role {
-            b'c' => self.captain,
-            b'a' => self.admiral,
-            b'g' => self.governor,
-            b's' => self.super_chat,
+            b'c' => self.accents[0],
+            b'a' => self.accents[1],
+            b'g' => self.accents[2],
+            b's' => self.accents[3],
+            b'0'..=b'7' => self.accents[4 + usize::from(role - b'0')],
             _ => self.text,
         }
     }
@@ -315,8 +333,8 @@ impl Default for Appearance {
             alignment: "left".into(),
             history_scale: 1.,
             latest_scale: 1.,
-            line_spacing: 3.,
-            message_spacing: 8.,
+            line_spacing: 2.,
+            message_spacing: 6.,
             history_alpha: 0.95,
             max_messages: 100,
             max_lines: 4,
@@ -393,6 +411,14 @@ impl Config {
 
     pub fn same_geometry(&self, other: &Self) -> bool {
         self.width == other.width && self.height == other.height && self.position == other.position
+    }
+
+    // 前置状态行随房间信息刷新，不计入弹幕滚动节奏。
+    pub fn feed(&self) -> &[Message] {
+        let start = self
+            .chat_messages
+            .partition_point(|m| matches!(m.event, Event::Status(_)));
+        &self.chat_messages[start..]
     }
 
     pub fn same_messages(&self, other: &Self) -> bool {

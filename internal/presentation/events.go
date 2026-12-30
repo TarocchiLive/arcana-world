@@ -70,28 +70,6 @@ func Enabled(disabled []string, e danmaku.Event) bool {
 	return true
 }
 
-// OverlayRole 无需检查渲染文本即可识别购买类别。
-func OverlayRole(e danmaku.Event) byte {
-	if e.Kind == "sc" {
-		return 's'
-	}
-	var guard string
-	if e.Kind == "guard" {
-		guard = e.Gift
-	} else if id := ID(e); id == "USER_TOAST_MSG" || id == "LIVE_OPEN_PLATFORM_GUARD" {
-		guard = (eventData{Event: &e}).Guard()
-	}
-	switch guard {
-	case "舰长":
-		return 'c'
-	case "提督":
-		return 'a'
-	case "总督":
-		return 'g'
-	}
-	return 'n'
-}
-
 type eventData struct {
 	*danmaku.Event
 	english       bool

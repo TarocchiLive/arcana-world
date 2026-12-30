@@ -63,6 +63,51 @@ func (colors Colors) Normalize() (Colors, error) {
 	return colors, nil
 }
 
+// 明确设置的颜色优先于自动分档。只调整当前帧，避免改色或恢复默认时重建消息。
+func (cfg Config) displayRoles() string {
+	m := cfg.ChatMessages
+	if m == nil || m.customRoles == "" {
+		return cfg.TextRoles
+	}
+	c, defaults := cfg.Colors, DefaultColors()
+	if c.Captain == defaults.Captain && c.Admiral == defaults.Admiral && c.Governor == defaults.Governor && c.SuperChat == defaults.SuperChat {
+		return cfg.TextRoles
+	}
+	var roles []byte
+	custom := [256]bool{
+		's': c.SuperChat != defaults.SuperChat,
+		'c': c.Captain != defaults.Captain,
+		'a': c.Admiral != defaults.Admiral,
+		'g': c.Governor != defaults.Governor,
+	}
+	for i := range m.customRoles {
+		role := m.customRoles[i]
+		if !custom[role] {
+			continue
+		}
+		if roles == nil {
+			roles = []byte(cfg.TextRoles)
+		}
+		roles[i] = role
+	}
+	if roles == nil {
+		return cfg.TextRoles
+	}
+	return string(roles)
+}
+
+// 精美浮层的卡片直接叠在桌面上，底色要能衬出浅色昵称和白色金额。
+var cardPalette = [...]string{"#53657B", "#197AC8", "#007E91", "#087D58", "#A96300", "#C24C13", "#C51D67", "#CA263A"}
+
+// 原生浮层用文字着色，按背景深浅调整明度。第零档用于免费或金额未知的事件。
+func (colors Colors) amountPalette() [8]string {
+	bg, _ := ParseColor(colors.Background)
+	if (bg>>16)*299+(bg>>8&255)*587+(bg&255)*114 > 150000 {
+		return [8]string{"#596579", "#2566AE", "#007589", "#087653", "#956400", "#B64A08", "#AD2870", "#BF2638"}
+	}
+	return [8]string{"#B2BDCB", "#82B5FF", "#55D6EC", "#62E2AE", "#FFCF61", "#FF995B", "#FF86C6", "#FF687A"}
+}
+
 // TextRun 使用 Config.Text 中的 UTF-8 字节偏移，End 为不包含在内的结束位置。
 type TextRun struct {
 	Start, End int
@@ -78,10 +123,16 @@ func (cfg Config) TextRuns() []TextRun {
 	if cfg.TextRoles == "" {
 		return []TextRun{{End: len(cfg.Text), RGB: text}}
 	}
-	captain, _ := ParseColor(cfg.Colors.Captain)
-	admiral, _ := ParseColor(cfg.Colors.Admiral)
-	governor, _ := ParseColor(cfg.Colors.Governor)
-	superChat, _ := ParseColor(cfg.Colors.SuperChat)
+	palette := cfg.Colors.amountPalette()
+	var rgbByRole [128]uint32
+	rgbByRole['n'] = text
+	rgbByRole['c'], _ = ParseColor(cfg.Colors.Captain)
+	rgbByRole['a'], _ = ParseColor(cfg.Colors.Admiral)
+	rgbByRole['g'], _ = ParseColor(cfg.Colors.Governor)
+	rgbByRole['s'], _ = ParseColor(cfg.Colors.SuperChat)
+	for i, color := range palette {
+		rgbByRole['0'+i], _ = ParseColor(color)
+	}
 	runs := make([]TextRun, 0, len(cfg.TextRoles))
 	start := 0
 	for _, role := range []byte(cfg.TextRoles) {
@@ -92,17 +143,7 @@ func (cfg Config) TextRuns() []TextRun {
 		if newline := strings.IndexByte(cfg.Text[start:], '\n'); newline >= 0 {
 			end = start + newline + 1
 		}
-		rgb := text
-		switch role {
-		case 'c':
-			rgb = captain
-		case 'a':
-			rgb = admiral
-		case 'g':
-			rgb = governor
-		case 's':
-			rgb = superChat
-		}
+		rgb := rgbByRole[role]
 		if n := len(runs); n > 0 && runs[n-1].RGB == rgb {
 			runs[n-1].End = end
 		} else {

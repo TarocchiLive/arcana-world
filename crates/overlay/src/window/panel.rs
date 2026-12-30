@@ -92,7 +92,7 @@ enum Phase {
 #[derive(Default)]
 struct Missing {
     avatar: bool,
-    emotes: u64,
+    inline: u64,
 }
 
 struct Row {
@@ -182,12 +182,7 @@ impl Panel {
         startup: bool,
     ) -> Self {
         let now = Instant::now();
-        let transition = if startup
-            && cfg
-                .chat_messages
-                .iter()
-                .any(|m| !m.author.username.is_empty() || !m.author.avatar_url.is_empty())
-        {
+        let transition = if startup && !cfg.feed().is_empty() {
             Transition::Opening
         } else {
             Transition::Instant
@@ -293,18 +288,17 @@ impl Panel {
         // 重新配置仍直接切换，不让上一房间的消息作为退场行重新出现。
         let entering_preview = old.chat_messages.iter().any(|m| m.sequence != 0)
             && self.cfg.chat_messages.iter().all(|m| m.sequence == 0);
-        self.transition = if !self.cfg.chat_messages.is_empty()
-            && (old.chat_messages.is_empty() || entering_preview)
-        {
-            Transition::Intro
-        } else if !animate {
-            Transition::Instant
-        } else if self.previous.is_some() || self.transition == Transition::Opening {
-            // 同一帧收到多个快照时，沿用首个待呈现快照的过渡类型，不抢跑首屏动画。
-            self.transition
-        } else {
-            Transition::Scroll
-        };
+        self.transition =
+            if !self.cfg.feed().is_empty() && (old.feed().is_empty() || entering_preview) {
+                Transition::Intro
+            } else if !animate {
+                Transition::Instant
+            } else if self.previous.is_some() || self.transition == Transition::Opening {
+                // 同一帧收到多个快照时，沿用首个待呈现快照的过渡类型，不抢跑首屏动画。
+                self.transition
+            } else {
+                Transition::Scroll
+            };
         self.previous.get_or_insert(old);
         if self.visibility.to != 1. {
             self.fade(1.);
@@ -334,12 +328,14 @@ impl Panel {
 
     // 复用已经排好的可见行，不为决定下一次刷新时间再排版。
     pub fn can_scroll(&self) -> bool {
-        let first = self.cfg.chat_messages.first().map_or(0, |m| m.line);
+        let Some(first) = self.cfg.feed().first() else {
+            return false;
+        };
         self.cfg.style.elegant.max_messages > 1
             && self
                 .rows
                 .iter()
-                .filter(|r| r.phase != Phase::Leave && r.index >= first)
+                .filter(|r| r.phase != Phase::Leave && r.index >= first.line)
                 .nth(1)
                 .is_some()
     }

@@ -2,14 +2,15 @@ package danmaku
 
 import (
 	"iter"
-	"net/url"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"arcana-world/internal/bili/media"
 )
 
 const maxEmoteLabelBytes = 128
-const maxEmoteURLBytes = 512
+const maxImageURLBytes = 512
 const maxEmoteCatalog = 32
 const maxProjectedEmotes = 8
 
@@ -170,7 +171,7 @@ func applyWebEmotes(event *Event, header any, extra map[string]any) {
 		if label == "" {
 			continue
 		}
-		if url := publicEmoteURL(stringValue(fields["url"])); url != "" {
+		if url := publicImageURL(stringValue(fields["url"])); url != "" {
 			catalog[count] = Emote{Label: label, URL: url}
 			count++
 		}
@@ -203,29 +204,17 @@ func appendInlineEmotes(event *Event, text string, catalog []Emote) {
 }
 
 func applyFullEmote(event *Event, source string) {
-	if url := publicEmoteURL(source); url != "" {
+	if url := publicImageURL(source); url != "" {
 		event.Emotes = append(event.Emotes, Emote{URL: url})
 	}
 }
 
 // 仅接受 B 站公开静态 CDN 资源，不转发查询、凭据或用户地址。
-func publicEmoteURL(raw string) string {
-	if raw == "" || len(raw) > maxEmoteURLBytes {
+func publicImageURL(raw string) string {
+	if raw == "" || len(raw) > maxImageURLBytes {
 		return ""
 	}
-	u, err := url.Parse(raw)
-	if err != nil || u.User != nil || u.Host != u.Hostname() || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || !strings.HasPrefix(u.Path, "/bfs/") {
-		return ""
-	}
-	if !(u.Scheme == "http" || u.Scheme == "https" || u.Scheme == "" && strings.HasPrefix(raw, "//")) {
-		return ""
-	}
-	host := strings.ToLower(u.Host)
-	if host != "hdslb.com" && !strings.HasSuffix(host, ".hdslb.com") && host != "biliimg.com" && !strings.HasSuffix(host, ".biliimg.com") {
-		return ""
-	}
-	u.Scheme, u.Host = "https", host
-	if normalized := u.String(); len(normalized) <= maxEmoteURLBytes {
+	if normalized := media.PublicURL(raw); len(normalized) <= maxImageURLBytes {
 		return normalized
 	}
 	return ""

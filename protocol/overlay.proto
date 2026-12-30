@@ -12,9 +12,13 @@ message OverlayFrame {
     OverlayDrop drop = 4;
     string error = 5;
     bool stopped = 6;
+    string request_asset = 7;
+    OverlayAsset asset = 8;
   }
 }
 message OverlayDrop { uint64 id = 1; double x = 2; double y = 3; }
+// 素材按可见性请求；空数据表示该素材当前不可用。
+message OverlayAsset { string id = 1; bytes data = 2; }
 message OverlaySnapshot {
   uint64 unlock_id = 1; string backend = 2; string text = 3; string text_roles = 4;
   repeated OverlayMessage chat_messages = 5;
@@ -23,15 +27,56 @@ message OverlaySnapshot {
   string family = 15; double size = 16; int32 weight = 17; bool italic = 18;
   bool outline = 19; double text_alpha = 20; double background_alpha = 21;
   uint32 display_id = 22; string output = 23; bool explicit_displays = 24; repeated string displays = 25;
-  string background = 26; string foreground = 27; string captain = 28; string admiral = 29;
-  string governor = 30; string super_chat = 31; Appearance elegant = 32;
+  string background = 26; string foreground = 27;
+  reserved 28 to 31;
+  Appearance elegant = 32;
+  // 先是文本角色 c、a、g、s，再是金额色阶 0–7；角色不决定事件类型。
+  repeated string accents = 33;
 }
 message OverlayMessage {
-  int32 line = 1; string username = 2; string avatar_url = 3; string medal_name = 4;
-  int64 medal_level = 5; int32 name_start = 6; int32 name_end = 7; int64 room_id = 8;
+  int32 line = 1; reserved 2 to 5;
+  OverlaySender sender = 19;
+  int32 name_start = 6; int32 name_end = 7; int64 room_id = 8;
   uint64 sequence = 9; repeated OverlayEmote emotes = 10;
+  // 同行文字由宿主模板生成。布局只取决于事件类型，绝不从文字推断。
+  oneof event {
+    OverlayChat chat = 11;
+    OverlayGift gift = 12;
+    OverlayMysteryBox mystery_box = 13;
+    OverlayMembership membership = 14;
+    OverlayPaidMessage paid_message = 15;
+    OverlayInteraction interaction = 16;
+    OverlayNotice notice = 17;
+    OverlayStatus status = 18;
+  }
 }
-message OverlayEmote { int32 start = 1; int32 end = 2; string url = 3; }
+message OverlaySender { string name = 1; string avatar = 2; OverlayBadge badge = 3; }
+message OverlayBadge { string name = 1; int64 level = 2; }
+message OverlayEmote { int32 start = 1; int32 end = 2; string asset = 3; }
+message OverlayChat {}
+message OverlayItem { string name = 1; string icon = 2; uint64 count = 3; }
+// 金额由宿主按币种、精度和语言格式化；未知时留空。
+message OverlayGift {
+  OverlayItem item = 1; string price = 2; string label = 3;
+  reserved 4;
+}
+message OverlayMysteryBox {
+  OverlayItem box = 1; OverlayItem reward = 2;
+  reserved 3;
+  string reward_value = 4; string label = 5;
+}
+message OverlayMembership {
+  enum Action { UNSPECIFIED = 0; PURCHASE = 1; RENEW = 2; GIFT = 3; }
+  Action action = 1; string tier = 2; string icon = 3; string duration = 4;
+  string price = 5; string recipient = 6; string label = 7;
+}
+message OverlayPaidMessage { string price = 1; string label = 2; }
+message OverlayInteraction {
+  enum Action { UNSPECIFIED = 0; ENTER = 1; FOLLOW = 2; LIKE = 3; }
+  Action action = 1;
+}
+message OverlayNotice { string label = 1; }
+message OverlayStatus {}
 message Appearance {
   bool show_in_taskbar = 1; string alignment = 2; double history_scale = 3; double latest_scale = 4;
   double line_spacing = 5; double message_spacing = 6; double history_alpha = 7;

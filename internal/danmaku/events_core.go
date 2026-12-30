@@ -73,8 +73,17 @@ func projectAdditionalCoreEvent(p projection, cmd string, root map[string]any) p
 			switch cmd {
 			case "LIVE_OPEN_PLATFORM_SEND_GIFT", "LIVE_OPEN_PLATFORM_GUARD":
 				applyOpenSpeaker(&p.event, data)
+				if cmd == "LIVE_OPEN_PLATFORM_SEND_GIFT" {
+					p.event.Purchase = openGift(data)
+				} else if tier := guardName(number(data["guard_level"])); tier != "" {
+					p.event.Purchase = &Purchase{Tier: tier, Name: tier, Count: max(0, number(data["guard_num"])), Price: max(0, number(data["price"]))}
+				}
+				if id := strong(data["msg_id"]); id != "" && p.event.Purchase != nil {
+					p.identity = identity(cmd, id)
+				}
 			case "USER_TOAST_MSG":
 				applySpeakerInfo(&p.event, data)
+				applyGuardToast(&p, data, data, data, number(data["source"]))
 			}
 		}
 		return p

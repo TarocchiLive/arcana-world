@@ -20,15 +20,15 @@ Elegant overlay: macOS, Windows and Linux. Wayland requires layer-shell or the A
   -anchor string           top-left, top, top-right, left (default), center, right, bottom-left, bottom, bottom-right
   -x float, -y float       logical anchor offsets; positive points inward at edges
   -width float             panel width in logical points (default 420)
-  -height float            panel height in logical points (default 180)
+  -height float            panel height in logical points (default 236)
   -padding string          one value or top,right,bottom,left (default 12,16,12,16)
   -font string             font family; empty uses the platform default
-  -font-size float         logical points (default 16)
+  -font-size float         logical points (default 14)
   -font-weight int         100..900 (default 500)
   -italic                  use italic font
   -outline                 draw a thin text outline (default true; disable with -outline=false)
   -text-alpha float        text opacity 0..1 (default 1)
-  -background-alpha float  background opacity 0..1 (default 0.35)
+  -background-alpha float  background opacity 0..1 (default 0)
   -display uint            macOS display ID or one-based Windows monitor index; 0 selects the default
   -output string           Linux output name or Windows display device name; alternative to -display
   -displays string         JSON array of stable display IDs; [] hides all; cannot combine with -display/-output
@@ -44,8 +44,8 @@ Elegant overlay: macOS, Windows and Linux. Wayland requires layer-shell or the A
   -align string            left (default), center, right
   -history-scale float     history font scale 0.5..1.5 (default 1)
   -latest-scale float      latest font scale 0.5..2 (default 1)
-  -line-spacing float      line spacing 0..32 (default 3)
-  -message-spacing float   message spacing 0..64 (default 8)
+  -line-spacing float      line spacing 0..32 (default 2)
+  -message-spacing float   message spacing 0..64 (default 6)
   -history-alpha float     history opacity multiplier 0..1 (default 0.95)
   -max-messages int        visible messages 1..100 (default 100)
   -max-lines int           wrapped lines per message 1..12 (default 4); only whole messages fit
@@ -131,11 +131,9 @@ fn selection(input: impl Read) -> Result<Config> {
         "display selection backend does not match this helper"
     );
     if let Some(colors) = fields.get_mut("colors").and_then(|v| v.as_object_mut()) {
+        // 查询显示器时只读取基础颜色，不依赖宿主的角色配色字段。
         colors.retain(|key, value| {
-            !matches!(
-                key.as_str(),
-                "text" | "background" | "captain" | "admiral" | "governor" | "super_chat"
-            ) || value.as_str() != Some("")
+            matches!(key.as_str(), "text" | "background") && value.as_str() != Some("")
         });
     }
     if let Some(q) = fields.get_mut("elegant").and_then(|v| v.as_object_mut()) {

@@ -36,7 +36,7 @@ type ElegantAppearance struct {
 func DefaultElegantAppearance() ElegantAppearance {
 	return ElegantAppearance{
 		Alignment: "left", HistoryScale: 1, LatestScale: 1,
-		LineSpacing: 3, MessageSpacing: 8, HistoryAlpha: .95, MaxMessages: MaxChatMessages, MaxLines: 4,
+		LineSpacing: 2, MessageSpacing: 6, HistoryAlpha: .95, MaxMessages: MaxChatMessages, MaxLines: 4,
 		Gradient: false, AccentStart: "#FF4FA3", AccentEnd: "#FF8FCB",
 		CornerRadius: 16, BorderAlpha: .18, ShadowStrength: .3,
 		AnimationEnabled: true, AnimationDurationMS: 320, AnimationDistance: 10,

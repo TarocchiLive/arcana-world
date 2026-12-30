@@ -28,18 +28,17 @@ struct Display<'a> {
 
 // 合并模式的状态行不参与聊天滚动，标题或状态变化不能排在旧聊天后面。
 fn header(cfg: &Config) -> &str {
-    let Some(first) = cfg.chat_messages.first() else {
-        return "";
-    };
-    if first.line < 2 || first.sequence == 0 {
+    let feed = cfg.feed();
+    if feed.len() == cfg.chat_messages.len() {
         return "";
     }
+    let Some(first) = feed.first() else {
+        return &cfg.text;
+    };
     cfg.text
         .match_indices('\n')
         .nth(first.line - 1)
-        .map(|(i, _)| &cfg.text[..=i])
-        .filter(|head| head.ends_with("\n\n"))
-        .unwrap_or_default()
+        .map_or("", |(i, _)| &cfg.text[..=i])
 }
 
 fn history_changed(old: &Config, next: &Config) -> bool {
@@ -62,10 +61,10 @@ fn immediate(old: &Config, next: &Config) -> bool {
         || old.displays != next.displays
         || old.display_id != next.display_id
         || old.output != next.output
-        || old.chat_messages.is_empty() != next.chat_messages.is_empty()
+        || old.feed().is_empty() != next.feed().is_empty()
         || header(old) != header(next)
         || history_changed(old, next)
-        || (old.chat_messages.is_empty() && !next.text_roles.is_empty())
+        || (old.feed().is_empty() && !next.text_roles.is_empty())
 }
 
 // 单条追加只需让上次动画走完；多条一起替换时另留约一秒的清晰阅读时间。
@@ -84,12 +83,13 @@ fn cadence(
         q.animation_duration_ms
     };
     let single = can_scroll
-        && if let Some(previous) = old.chat_messages.last() {
-            next.chat_messages.iter().rev().nth(1).is_some_and(|m| {
+        && if let Some(previous) = old.feed().last() {
+            next.feed().iter().rev().nth(1).is_some_and(|m| {
                 if let Some(id) = previous.identity() {
                     m.identity() == Some(id)
                 } else {
                     m.identity().is_none()
+                        && previous.event == m.event
                         && previous.author == m.author
                         && previous.emotes == m.emotes
                         && old.text.rsplit('\n').next() == next.text.rsplit('\n').nth(1)
@@ -476,7 +476,7 @@ impl Controller {
             }
             let presented = Instant::now();
             can_scroll = None;
-            shown = (!self.cfg.text.is_empty() && (!urgent || old.chat_messages.is_empty()))
+            shown = (!self.cfg.text.is_empty() && (!urgent || old.feed().is_empty()))
                 .then_some(presented);
             idle = self.idle_deadline(presented);
         }
@@ -501,7 +501,7 @@ pub async fn run(
         resources: Resources {
             platform: Rc::new(RefCell::new(platform)),
             fonts,
-            images: Default::default(),
+            images: Rc::new(RefCell::new(crate::render::avatar::Images::new(&mode))),
             error: Default::default(),
             unlock: Default::default(),
             released,

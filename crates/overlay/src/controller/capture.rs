@@ -81,7 +81,10 @@ impl Capture {
                     (now - self.start).as_nanos()
                 )?;
                 s.frame += 1;
-                s.next = now + Duration::from_millis(33);
+                // 大画幅编码可能超过帧间隔。过期的定时器会让控制循环连续就绪，
+                // 必须把执行权交回窗口线程，才能呈现下一帧动效和异步图片。
+                s.next = (now + Duration::from_millis(33))
+                    .max(Instant::now() + Duration::from_millis(1));
             }
         }
         if handle.is_none() {

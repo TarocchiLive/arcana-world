@@ -51,6 +51,7 @@ type Options struct {
 	ShutdownTimeout time.Duration
 	UpdateInterval  time.Duration
 	Moved           func(id uint64, x, y float64)
+	LoadAsset       func(context.Context, string) []byte
 }
 
 // Manager 保存最新完整快照；设置成功不表示窗口已经绘制。
@@ -216,12 +217,17 @@ func (m *Manager) manage(ctx context.Context, child *process.Child, options Opti
 	var readErr, writeErr error
 	backend, moved := options.Config.Backend, options.Moved
 	interval, grace := options.UpdateInterval, options.ShutdownTimeout
+	var assets assetRequests
+	if backend == BackendGPUI {
+		assets.init(ctx, options.LoadAsset)
+		assets.current.Store(options.Config.ChatMessages)
+	}
 	go func() {
-		readErr = m.readEvents(child.Out, backend, moved)
+		readErr = m.readEvents(child.Out, backend, moved, &assets)
 		close(readDone)
 	}()
 	go func(last Config) {
-		writeErr = m.writeUpdates(ctx, child, interval, last)
+		writeErr = m.writeUpdates(ctx, child, interval, last, &assets)
 		close(writeDone)
 	}(options.Config)
 	var writeFailed bool
@@ -245,6 +251,7 @@ func (m *Manager) manage(ctx context.Context, child *process.Child, options Opti
 	timer.Stop()
 	_ = child.Out.Close()
 	<-writeDone
+	assets.work.Wait()
 	var failure error
 	if !requested {
 		switch {
@@ -268,13 +275,17 @@ func (m *Manager) manage(ctx context.Context, child *process.Child, options Opti
 	close(m.done)
 }
 
-func (m *Manager) readEvents(r io.Reader, backend Backend, moved func(uint64, float64, float64)) error {
+func (m *Manager) readEvents(r io.Reader, backend Backend, moved func(uint64, float64, float64), assets *assetRequests) error {
 	var frame wire.OverlayFrame
 	for {
 		if err := ipc.Read(r, ipc.OverlayLimit, &frame); err != nil {
 			return fmt.Errorf("overlay: reading renderer event: %w", err)
 		}
 		switch body := frame.Body.(type) {
+		case *wire.OverlayFrame_RequestAsset:
+			if backend != BackendGPUI || !assets.request(body.RequestAsset) {
+				return errors.New("overlay: invalid asset request")
+			}
 		case *wire.OverlayFrame_Drop:
 			d := body.Drop
 			if backend != BackendGPUI || d.GetId() == 0 || math.IsNaN(d.X) || math.IsNaN(d.Y) || math.IsInf(d.X, 0) || math.IsInf(d.Y, 0) {
@@ -296,32 +307,46 @@ func (m *Manager) readEvents(r io.Reader, backend Backend, moved func(uint64, fl
 	}
 }
 
-func (m *Manager) writeUpdates(ctx context.Context, child *process.Child, interval time.Duration, last Config) error {
+func (m *Manager) writeUpdates(ctx context.Context, child *process.Child, interval time.Duration, last Config, assets *assetRequests) error {
 	var enc ipc.Encoder
 	nextWrite := time.Now().Add(interval)
 	var timer *time.Timer
+	var due <-chan time.Time
+	dirty := m.dirty
 	for {
 		select {
 		case <-ctx.Done():
-			return nil
-		case <-m.dirty:
-		}
-		if delay := time.Until(nextWrite); delay > 0 {
-			if timer == nil {
-				timer = time.NewTimer(delay)
-			} else {
-				timer.Reset(delay)
-			}
-			select {
-			case <-timer.C:
-			case <-ctx.Done():
+			if timer != nil {
 				timer.Stop()
-				return nil
 			}
+			return nil
+		case asset := <-assets.ready:
+			// 素材与快照共用单写端；素材不覆盖快照，也不重新开始动画。
+			frame := &wire.OverlayFrame{Body: &wire.OverlayFrame_Asset{Asset: asset}}
+			if err := child.WithTimeout(writeTimeout, func() error { return enc.Write(child.In, ipc.OverlayLimit, frame) }); err != nil {
+				return err
+			}
+			continue
+		case <-dirty:
+			// 限频期间仍需发送素材。仅暂停读取变更通知，到期时取最新快照。
+			if delay := time.Until(nextWrite); delay > 0 {
+				if timer == nil {
+					timer = time.NewTimer(delay)
+				} else {
+					timer.Reset(delay)
+				}
+				due, dirty = timer.C, nil
+				continue
+			}
+		case <-due:
+			due, dirty = nil, m.dirty
 		}
 		cfg := m.Snapshot()
 		if cfg.equal(last) {
 			continue
+		}
+		if cfg.Backend == BackendGPUI {
+			assets.current.Store(cfg.ChatMessages)
 		}
 		if err := child.WithTimeout(writeTimeout, func() error { return writeConfig(&enc, child.In, cfg) }); err != nil {
 			return err

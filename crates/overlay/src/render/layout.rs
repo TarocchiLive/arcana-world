@@ -1,5 +1,8 @@
+mod card;
+
 use super::avatar::Image;
 use crate::config::{Author, Color, Config, Emote, Style};
+use arcana_bridge::overlay_message::Event;
 use gpui_kit::gpui::{Font, FontWeight, LineLayout, TextRun, WindowTextSystem, px};
 use std::{ops::Range, sync::Arc};
 use unicode_linebreak::linebreaks;
@@ -8,10 +11,27 @@ use unicode_segmentation::UnicodeSegmentation;
 #[derive(PartialEq, Clone, Copy)]
 pub struct Entry<'a> {
     pub text: &'a str,
+    pub event: Option<&'a Event>,
     pub role: u8,
     pub author: Option<&'a Author>,
     pub identity: Option<(i64, u64)>,
     pub emotes: &'a [Emote],
+}
+
+impl<'a> Entry<'a> {
+    // 每行最多八个表情和两个物品。资源在快照内顺序固定，可按下标跟踪异步命中。
+    pub fn assets(self) -> impl Iterator<Item = &'a str> {
+        self.emotes
+            .iter()
+            .map(|e| e.url.as_str())
+            .chain(
+                self.event
+                    .and_then(card::Card::from_event)
+                    .into_iter()
+                    .flat_map(card::Card::icons),
+            )
+            .filter(|s| !s.is_empty())
+    }
 }
 
 pub fn entries(cfg: &Config) -> Vec<Entry<'_>> {
@@ -21,6 +41,7 @@ pub fn entries(cfg: &Config) -> Vec<Entry<'_>> {
     if cfg.text_roles.is_empty() && cfg.chat_messages.is_empty() {
         return vec![Entry {
             text: &cfg.text,
+            event: None,
             role: b'n',
             author: None,
             identity: None,
@@ -33,6 +54,7 @@ pub fn entries(cfg: &Config) -> Vec<Entry<'_>> {
         .enumerate()
         .map(|(i, text)| Entry {
             text,
+            event: None,
             role: cfg.text_roles.as_bytes().get(i).copied().unwrap_or(b'n'),
             author: None,
             identity: None,
@@ -41,10 +63,13 @@ pub fn entries(cfg: &Config) -> Vec<Entry<'_>> {
         .collect();
     for chat in &cfg.chat_messages {
         if let Some(entry) = list.get_mut(chat.line) {
+            entry.event = Some(&chat.event);
             entry.identity = chat.identity();
             entry.emotes = &chat.emotes;
             let author = &chat.author;
-            if !author.username.is_empty() || !author.avatar_url.is_empty() {
+            if !matches!(chat.event, Event::Notice(_) | Event::Status(_))
+                && (!author.username.is_empty() || !author.avatar_url.is_empty())
+            {
                 entry.author = Some(author);
             }
         }
@@ -88,6 +113,18 @@ impl Text {
 
 pub enum Span {
     Text(Text),
+    Tag {
+        label: Text,
+        padding: f32,
+    },
+    Amount(Text),
+    // 物品区横跨昵称、金额两行，名称始终在正文中显示。
+    Product {
+        text: Option<Text>,
+        image: Option<Image>,
+        side: f32,
+        gap: f32,
+    },
     Emote {
         image: Image,
         width: f32,
@@ -103,7 +140,11 @@ pub enum Span {
 impl Span {
     pub fn width(&self) -> f32 {
         match self {
-            Self::Text(t) => t.width(),
+            Self::Text(t) | Self::Amount(t) => t.width(),
+            Self::Product {
+                text, side, gap, ..
+            } => text.as_ref().map_or(0., Text::width) + gap + side,
+            Self::Tag { label, padding } => label.width() + 2. * padding,
             Self::Emote { width, .. } => *width,
             Self::Medal {
                 name,
@@ -129,12 +170,31 @@ impl Line {
     }
 }
 
+#[derive(Clone, Copy)]
+pub enum Treatment {
+    Plain,
+    Status,
+    Interaction,
+    Notice,
+    Product,
+    PaidMessage,
+}
+
 pub struct Layout {
     pub lines: Vec<Line>,
     pub line_height: f32,
+    pub treatment: Treatment,
+    pub inset: f32,
+    pub step: f32,
     pub avatar_size: f32,
     pub initial: Option<Text>,
     pub height: f32,
+}
+
+impl Layout {
+    pub fn is_card(&self) -> bool {
+        matches!(self.treatment, Treatment::Product | Treatment::PaidMessage)
+    }
 }
 
 struct Run<'a> {
@@ -155,6 +215,31 @@ impl Run<'_> {
             layout,
             nickname: false,
         }
+    }
+
+    fn bold(&self, size: f32) -> Self {
+        Self {
+            system: self.system,
+            font: self.font.clone().bold(),
+            size,
+        }
+    }
+
+    fn initial(&self, author: &Author) -> Text {
+        let first = author.username.trim().graphemes(true).next().unwrap_or("?");
+        self.bold(self.size * 0.88).text(first)
+    }
+
+    fn tag(&self, value: &str, width: f32) -> Option<Span> {
+        if value.is_empty() {
+            return None;
+        }
+        let padding = self.size * 0.4;
+        let label = self
+            .bold(self.size * 0.74)
+            .fit(value, width - 2. * padding, true, false)
+            .0?;
+        Some(Span::Tag { label, padding })
     }
 
     // 按可见范围逐步扩展，长文本不会为未显示的几百 KiB 创建字形。
@@ -283,6 +368,21 @@ struct Flow<'a> {
 }
 
 impl Flow<'_> {
+    fn align(&mut self, start: usize, indent: f32, alignment: &str) {
+        for line in &mut self.lines[start..] {
+            let free = (self.width - line.width).max(0.);
+            let offset = indent
+                + match alignment {
+                    "center" => free / 2.,
+                    "right" => free,
+                    _ => 0.,
+                };
+            for (x, _) in &mut line.spans {
+                *x += offset;
+            }
+        }
+    }
+
     fn newline(&mut self) -> bool {
         if self.lines.len() == self.limit {
             return false;
@@ -463,13 +563,34 @@ pub fn measure(
     } else {
         q.history_scale
     };
-    let size = (style.font.size * scale).round().max(1.);
+    let mut body = Run {
+        system,
+        font: style.font.font(),
+        size: (style.font.size * scale).round().max(1.),
+    };
+    if let Some(card) = entry.event.and_then(card::Card::from_event) {
+        return card.measure(body, style, entry, width, height, image);
+    }
+    let treatment = match entry.event {
+        Some(Event::Interaction(_)) => {
+            body.size = (body.size * 0.85).round().max(1.);
+            Treatment::Interaction
+        }
+        Some(Event::Notice(_)) => Treatment::Notice,
+        Some(Event::Status(_)) => Treatment::Status,
+        _ => Treatment::Plain,
+    };
+    let size = body.size;
     let line_height = (size * 1.32).ceil();
     if line_height > height || width <= 0. {
         return None;
     }
     let avatar_size = if entry.author.is_some() && width >= size * 4. {
-        (size * 1.72).round().min(height)
+        if matches!(treatment, Treatment::Interaction) {
+            line_height
+        } else {
+            (size * 1.55).round().min(height)
+        }
     } else {
         0.
     };
@@ -485,11 +606,6 @@ pub fn measure(
     if limit == 0 {
         return None;
     }
-    let body = Run {
-        system,
-        font: style.font.font(),
-        size,
-    };
     let mut flow = Flow {
         body,
         lines: vec![Line::default()],
@@ -502,15 +618,16 @@ pub fn measure(
         emotes: entry.emotes,
         image: &mut image,
     };
-    if let Some(author) = entry.author {
+    if let Some(Event::Notice(notice)) = entry.event {
+        let mut gap = 0.;
+        if let Some(tag) = flow.body.tag(&notice.label, flow.width * 0.45) {
+            flow.lines[0].push(tag, 0.);
+            gap = size * 0.5;
+        }
+        flow.inline(&mut message, 0..entry.text.len(), gap, false);
+    } else if let Some(author) = entry.author {
         if avatar_size > 0. {
-            let first = author.username.trim().graphemes(true).next().unwrap_or("?");
-            let run = Run {
-                system,
-                font: flow.body.font.clone().bold(),
-                size: size * 0.88,
-            };
-            initial = Some(run.text(first));
+            initial = Some(flow.body.initial(author));
         }
         flow.chat(&mut message, author);
     } else if !entry.emotes.is_empty() {
@@ -532,23 +649,15 @@ pub fn measure(
             }
         }
     }
-    for line in &mut flow.lines {
-        let free = (flow.width - line.width).max(0.);
-        let offset = indent
-            + match q.alignment.as_str() {
-                "center" => free / 2.,
-                "right" => free,
-                _ => 0.,
-            };
-        for (x, _) in &mut line.spans {
-            *x += offset;
-        }
-    }
+    flow.align(0, indent, &q.alignment);
     let height = (top + (line_height + q.line_spacing) * flow.lines.len() as f32 - q.line_spacing)
         .max(avatar_size);
     Some(Layout {
         lines: flow.lines,
         line_height,
+        treatment,
+        inset: 0.,
+        step: line_height + q.line_spacing,
         avatar_size,
         initial,
         height,

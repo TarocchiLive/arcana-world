@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"time"
 
+	"arcana-world/internal/app"
 	"arcana-world/internal/i18n"
 	"arcana-world/internal/overlay"
+	"arcana-world/internal/presentation"
 	tea "charm.land/bubbletea/v2"
 )
 
@@ -22,7 +24,7 @@ type overlayRuntime struct {
 	published   bool
 	preview     bool
 	previewRun  uint64
-	previewChat overlay.ChatPreview
+	previewChat presentation.ChatPreview
 	started     chan struct{}
 	startDone   chan struct{}
 	created     *overlay.Manager
@@ -74,6 +76,7 @@ func (m *Model) startOverlay() tea.Cmd {
 	owner := &overlayRuntime{ctx: ctx, cancel: cancel, options: m.overlay.options, state: "starting", started: make(chan struct{}), startDone: make(chan struct{})}
 	m.overlay = owner
 	options := owner.options
+	proxy := m.config.Proxy
 	options.Config.CopyChatContent(m.overlayContent())
 	options.Config = m.previewOverlayAppearance(options.Config)
 	logger.Debug("overlay start requested", "op", "overlay start")
@@ -81,7 +84,7 @@ func (m *Model) startOverlay() tea.Cmd {
 		close(owner.started)
 		defer close(owner.startDone)
 		began := time.Now()
-		manager, err := overlay.Start(owner.ctx, options)
+		manager, err := app.StartOverlay(owner.ctx, options, proxy)
 		owner.created = manager
 		return overlayStartedMsg{owner: owner, manager: manager, err: err, elapsed: time.Since(began)}
 	}
@@ -172,7 +175,7 @@ func (m *Model) publishOverlay() {
 	owner := m.overlay
 	if owner != nil && owner.preview && (m.page != overlayPage || !m.overlayEnabled) {
 		owner.preview = false
-		owner.previewChat = overlay.ChatPreview{}
+		owner.previewChat = presentation.ChatPreview{}
 	}
 	if owner == nil || owner.manager == nil || owner.state != "running" {
 		return
@@ -180,7 +183,7 @@ func (m *Model) publishOverlay() {
 	cfg := m.previewOverlayAppearance(owner.options.Config)
 	if owner.preview {
 		// 示例只覆盖展示快照，不进入弹幕源、历史或语音播报路径。
-		cfg.SetPreviewChat(&owner.previewChat, time.Now())
+		owner.previewChat.Apply(&cfg, time.Now())
 	} else {
 		cfg.CopyChatContent(m.overlayContent())
 	}

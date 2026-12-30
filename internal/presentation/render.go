@@ -7,89 +7,94 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"arcana-world/internal/bili/media"
 	"arcana-world/internal/danmaku"
 	"arcana-world/internal/domain"
 	"arcana-world/internal/i18n"
+	"arcana-world/internal/ipc/wire"
 	"arcana-world/internal/overlay"
 )
 
 // OverlayStatus 生成合并模式和纯状态模式共用的单行标题与状态区。
-func OverlayStatus(room *domain.Room) (text, roles string) {
-	if room == nil {
-		return "Arcana World", "n"
+func OverlayStatus(room *domain.Room) overlay.Config {
+	cfg := overlay.Config{Text: "Arcana World", TextRoles: "n"}
+	if room != nil {
+		state := i18n.TUILiveOffline
+		if room.Live {
+			state = i18n.TUILiveOnline
+		}
+		cfg.Text += "\n" + PlainText(room.Title, 200) + "\n" + i18n.T(state)
+		cfg.TextRoles = "nnn"
 	}
-	state := i18n.TUILiveOffline
-	if room.Live {
-		state = i18n.TUILiveOnline
+	rows := make([]*wire.OverlayMessage, len(cfg.TextRoles))
+	for i := range rows {
+		rows[i] = &wire.OverlayMessage{Event: &wire.OverlayMessage_Status{Status: &wire.OverlayStatus{}}}
 	}
-	return "Arcana World\n" + PlainText(room.Title, 200) + "\n" + i18n.T(state), "nnn"
+	cfg.SetChatMessages(rows, "")
+	return cfg
 }
 
-// OverlayLines 将最新优先的历史记录转为从旧到新的浮层文本及角色。
-// 仅精美浮层需要发言者资料；原生浮层仍使用纯文字快照。
-func (t *TemplateSet) OverlayLines(entries []danmaku.Event, disabled []string, blocked BlockMatcher, limit int, withSpeakers bool) (string, string, []overlay.ChatMessage, error) {
+// OverlayLines 将最新优先的历史记录转换为从旧到新的消息快照。
+func (t *TemplateSet) OverlayLines(entries []danmaku.Event, disabled []string, blocked BlockMatcher, limit int, pictures bool) (overlay.Config, error) {
 	if limit <= 0 || len(entries) == 0 {
-		return "", "", nil, nil
+		return overlay.Config{}, nil
 	}
 	if t == nil {
 		t = DefaultTemplates(i18n.Language() == "en")
 	}
-	text, roles, messages, err := t.overlayLines(entries, disabled, blocked, limit, withSpeakers)
+	cfg, err := t.overlayLines(entries, disabled, blocked, limit, pictures)
 	if err == nil {
-		return text, roles, messages, nil
+		return cfg, nil
 	}
 	// 自定义模板执行失败会停用整份文件，整屏按内置模板重排一次，避免混用两种格式。
-	text, roles, messages, fallbackErr := DefaultTemplates(t.english).overlayLines(entries, disabled, blocked, limit, withSpeakers)
-	return text, roles, messages, errors.Join(err, fallbackErr)
+	cfg, fallbackErr := DefaultTemplates(t.english).overlayLines(entries, disabled, blocked, limit, pictures)
+	return cfg, errors.Join(err, fallbackErr)
 }
 
-func (t *TemplateSet) overlayLines(entries []danmaku.Event, disabled []string, blocked BlockMatcher, limit int, withSpeakers bool) (string, string, []overlay.ChatMessage, error) {
+func (t *TemplateSet) overlayLines(entries []danmaku.Event, disabled []string, blocked BlockMatcher, limit int, pictures bool) (overlay.Config, error) {
+	limit = min(limit, len(entries), overlay.MaxChatMessages)
 	var lines [overlay.MaxChatMessages]string
-	var roles [overlay.MaxChatMessages]byte
-	var messages []overlay.ChatMessage
-	count := 0
-	for _, event := range entries {
-		if event.Deleted || !Enabled(disabled, event) || blocked.Blocks(event) {
+	var roles, custom [overlay.MaxChatMessages]byte
+	hasCustom := false
+	rows := make([]*wire.OverlayMessage, 0, limit)
+	for i := range entries {
+		event := &entries[i]
+		if event.Deleted || !Enabled(disabled, *event) || blocked.Blocks(*event) {
 			continue
 		}
-		var message overlay.ChatMessage
-		var row *overlay.ChatMessage
-		if withSpeakers {
-			message = overlaySpeaker(event)
-			row = &message
+		data := eventData{Event: event, english: t.english}
+		row := &wire.OverlayMessage{RoomId: event.RoomID, Sequence: event.Sequence}
+		role := data.overlayEvent(row, pictures)
+		if row.GetNotice() == nil {
+			row.Sender = data.overlaySpeaker(pictures)
 		}
-		text, err := t.render(event, &t.overlay, row)
+		text, err := t.renderOverlay(data, row, pictures)
 		if err != nil {
-			return "", "", nil, err
+			return overlay.Config{}, err
 		}
 		if text == "" {
 			continue
 		}
-		lines[count] = text
-		roles[count] = OverlayRole(event)
-		if message.Sequence != 0 || message.Username != "" || message.AvatarURL != "" || message.MedalName != "" || len(message.Emotes) != 0 {
-			message.Line = count
-			messages = append(messages, message)
-		}
-		count++
-		if count == overlay.MaxChatMessages || count >= limit {
+		at := len(rows)
+		lines[at], roles[at] = text, role
+		custom[at] = customRole(row)
+		hasCustom = hasCustom || custom[at] != 0
+		rows = append(rows, row)
+		if len(rows) == limit {
 			break
 		}
 	}
-	var b strings.Builder
-	var orderedRoles [overlay.MaxChatMessages]byte
-	for i := count - 1; i >= 0; i-- {
-		if b.Len() != 0 {
-			b.WriteByte('\n')
-		}
-		b.WriteString(lines[i])
-		orderedRoles[count-1-i] = roles[i]
+	slices.Reverse(rows)
+	slices.Reverse(lines[:len(rows)])
+	slices.Reverse(roles[:len(rows)])
+	cfg := overlay.Config{Text: strings.Join(lines[:len(rows)], "\n"), TextRoles: string(roles[:len(rows)])}
+	var slots string
+	if hasCustom {
+		slices.Reverse(custom[:len(rows)])
+		slots = string(custom[:len(rows)])
 	}
-	for i := range messages {
-		messages[i].Line = count - 1 - messages[i].Line
-	}
-	slices.Reverse(messages)
-	return b.String(), string(orderedRoles[:count]), messages, nil
+	cfg.SetChatMessages(rows, slots)
+	return cfg, nil
 }
 
 func detailSpeakerField(id string) string {
@@ -104,31 +109,19 @@ func detailSpeakerField(id string) string {
 	return ""
 }
 
-func overlaySpeaker(event danmaku.Event) overlay.ChatMessage {
-	username := event.User
-	if event.Kind == "detail" {
-		if field := detailSpeakerField(event.Text); field != "" {
-			username = (eventData{Event: &event}).field(field)
+func (d eventData) overlaySpeaker(pictures bool) *wire.OverlaySender {
+	username := d.Event.User
+	if d.Kind == "detail" {
+		username = d.field(detailSpeakerField(d.Event.Text))
+	}
+	sender := &wire.OverlaySender{Name: fallback(PlainText(username, 80), localized(d.english, "观众", "Viewer"))}
+	if pictures && !d.Mystery {
+		if badge := PlainText(d.MedalName, 80); badge != "" && d.MedalLevel > 0 {
+			sender.Badge = &wire.OverlayBadge{Name: badge, Level: d.MedalLevel}
 		}
+		sender.Avatar = media.PublicURL(d.Face)
 	}
-	row := overlay.ChatMessage{Username: PlainText(username, 80)}
-	if event.Sequence != 0 {
-		row.RoomID, row.Sequence = event.RoomID, event.Sequence
-	}
-	if event.Mystery {
-		return row
-	}
-	row.MedalName = PlainText(event.MedalName, 80)
-	if row.MedalName != "" {
-		row.MedalLevel = max(0, event.MedalLevel)
-	}
-	if len(event.Face) <= 2048 {
-		row.AvatarURL = event.Face
-		if strings.HasPrefix(row.AvatarURL, "//") {
-			row.AvatarURL = "https:" + row.AvatarURL
-		}
-	}
-	return row
+	return sender
 }
 
 // 移除控制及方向格式字符，保留 ZWJ/ZWNJ，将每个字段限制为有界的单行纯文本。

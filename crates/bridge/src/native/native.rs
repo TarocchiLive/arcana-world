@@ -779,7 +779,7 @@ impl ViewerGroup {
 /// 子进程先发送 Hello，宿主发送快照，首次显示完成后子进程回复 ready。
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct OverlayFrame {
-    #[prost(oneof="overlay_frame::Body", tags="1, 2, 3, 4, 5, 6")]
+    #[prost(oneof="overlay_frame::Body", tags="1, 2, 3, 4, 5, 6, 7, 8")]
     pub body: ::core::option::Option<overlay_frame::Body>,
 }
 /// Nested message and enum types in `OverlayFrame`.
@@ -798,6 +798,10 @@ pub mod overlay_frame {
         Error(::prost::alloc::string::String),
         #[prost(bool, tag="6")]
         Stopped(bool),
+        #[prost(string, tag="7")]
+        RequestAsset(::prost::alloc::string::String),
+        #[prost(message, tag="8")]
+        Asset(super::OverlayAsset),
     }
 }
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
@@ -808,6 +812,14 @@ pub struct OverlayDrop {
     pub x: f64,
     #[prost(double, tag="3")]
     pub y: f64,
+}
+/// 素材按可见性请求；空数据表示该素材当前不可用。
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct OverlayAsset {
+    #[prost(string, tag="1")]
+    pub id: ::prost::alloc::string::String,
+    #[prost(bytes="vec", tag="2")]
+    pub data: ::prost::alloc::vec::Vec<u8>,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct OverlaySnapshot {
@@ -865,29 +877,18 @@ pub struct OverlaySnapshot {
     pub background: ::prost::alloc::string::String,
     #[prost(string, tag="27")]
     pub foreground: ::prost::alloc::string::String,
-    #[prost(string, tag="28")]
-    pub captain: ::prost::alloc::string::String,
-    #[prost(string, tag="29")]
-    pub admiral: ::prost::alloc::string::String,
-    #[prost(string, tag="30")]
-    pub governor: ::prost::alloc::string::String,
-    #[prost(string, tag="31")]
-    pub super_chat: ::prost::alloc::string::String,
     #[prost(message, optional, tag="32")]
     pub elegant: ::core::option::Option<Appearance>,
+    /// 先是文本角色 c、a、g、s，再是金额色阶 0–7；角色不决定事件类型。
+    #[prost(string, repeated, tag="33")]
+    pub accents: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct OverlayMessage {
     #[prost(int32, tag="1")]
     pub line: i32,
-    #[prost(string, tag="2")]
-    pub username: ::prost::alloc::string::String,
-    #[prost(string, tag="3")]
-    pub avatar_url: ::prost::alloc::string::String,
-    #[prost(string, tag="4")]
-    pub medal_name: ::prost::alloc::string::String,
-    #[prost(int64, tag="5")]
-    pub medal_level: i64,
+    #[prost(message, optional, tag="19")]
+    pub sender: ::core::option::Option<OverlaySender>,
     #[prost(int32, tag="6")]
     pub name_start: i32,
     #[prost(int32, tag="7")]
@@ -898,6 +899,48 @@ pub struct OverlayMessage {
     pub sequence: u64,
     #[prost(message, repeated, tag="10")]
     pub emotes: ::prost::alloc::vec::Vec<OverlayEmote>,
+    /// 同行文字由宿主模板生成。布局只取决于事件类型，绝不从文字推断。
+    #[prost(oneof="overlay_message::Event", tags="11, 12, 13, 14, 15, 16, 17, 18")]
+    pub event: ::core::option::Option<overlay_message::Event>,
+}
+/// Nested message and enum types in `OverlayMessage`.
+pub mod overlay_message {
+    /// 同行文字由宿主模板生成。布局只取决于事件类型，绝不从文字推断。
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum Event {
+        #[prost(message, tag="11")]
+        Chat(super::OverlayChat),
+        #[prost(message, tag="12")]
+        Gift(super::OverlayGift),
+        #[prost(message, tag="13")]
+        MysteryBox(super::OverlayMysteryBox),
+        #[prost(message, tag="14")]
+        Membership(super::OverlayMembership),
+        #[prost(message, tag="15")]
+        PaidMessage(super::OverlayPaidMessage),
+        #[prost(message, tag="16")]
+        Interaction(super::OverlayInteraction),
+        #[prost(message, tag="17")]
+        Notice(super::OverlayNotice),
+        #[prost(message, tag="18")]
+        Status(super::OverlayStatus),
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct OverlaySender {
+    #[prost(string, tag="1")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(string, tag="2")]
+    pub avatar: ::prost::alloc::string::String,
+    #[prost(message, optional, tag="3")]
+    pub badge: ::core::option::Option<OverlayBadge>,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct OverlayBadge {
+    #[prost(string, tag="1")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(int64, tag="2")]
+    pub level: i64,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct OverlayEmote {
@@ -906,7 +949,147 @@ pub struct OverlayEmote {
     #[prost(int32, tag="2")]
     pub end: i32,
     #[prost(string, tag="3")]
-    pub url: ::prost::alloc::string::String,
+    pub asset: ::prost::alloc::string::String,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct OverlayChat {
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct OverlayItem {
+    #[prost(string, tag="1")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(string, tag="2")]
+    pub icon: ::prost::alloc::string::String,
+    #[prost(uint64, tag="3")]
+    pub count: u64,
+}
+/// 金额由宿主按币种、精度和语言格式化；未知时留空。
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct OverlayGift {
+    #[prost(message, optional, tag="1")]
+    pub item: ::core::option::Option<OverlayItem>,
+    #[prost(string, tag="2")]
+    pub price: ::prost::alloc::string::String,
+    #[prost(string, tag="3")]
+    pub label: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct OverlayMysteryBox {
+    #[prost(message, optional, tag="1")]
+    pub r#box: ::core::option::Option<OverlayItem>,
+    #[prost(message, optional, tag="2")]
+    pub reward: ::core::option::Option<OverlayItem>,
+    #[prost(string, tag="4")]
+    pub reward_value: ::prost::alloc::string::String,
+    #[prost(string, tag="5")]
+    pub label: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct OverlayMembership {
+    #[prost(enumeration="overlay_membership::Action", tag="1")]
+    pub action: i32,
+    #[prost(string, tag="2")]
+    pub tier: ::prost::alloc::string::String,
+    #[prost(string, tag="3")]
+    pub icon: ::prost::alloc::string::String,
+    #[prost(string, tag="4")]
+    pub duration: ::prost::alloc::string::String,
+    #[prost(string, tag="5")]
+    pub price: ::prost::alloc::string::String,
+    #[prost(string, tag="6")]
+    pub recipient: ::prost::alloc::string::String,
+    #[prost(string, tag="7")]
+    pub label: ::prost::alloc::string::String,
+}
+/// Nested message and enum types in `OverlayMembership`.
+pub mod overlay_membership {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Action {
+        Unspecified = 0,
+        Purchase = 1,
+        Renew = 2,
+        Gift = 3,
+    }
+    impl Action {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Unspecified => "UNSPECIFIED",
+                Self::Purchase => "PURCHASE",
+                Self::Renew => "RENEW",
+                Self::Gift => "GIFT",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "UNSPECIFIED" => Some(Self::Unspecified),
+                "PURCHASE" => Some(Self::Purchase),
+                "RENEW" => Some(Self::Renew),
+                "GIFT" => Some(Self::Gift),
+                _ => None,
+            }
+        }
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct OverlayPaidMessage {
+    #[prost(string, tag="1")]
+    pub price: ::prost::alloc::string::String,
+    #[prost(string, tag="2")]
+    pub label: ::prost::alloc::string::String,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct OverlayInteraction {
+    #[prost(enumeration="overlay_interaction::Action", tag="1")]
+    pub action: i32,
+}
+/// Nested message and enum types in `OverlayInteraction`.
+pub mod overlay_interaction {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Action {
+        Unspecified = 0,
+        Enter = 1,
+        Follow = 2,
+        Like = 3,
+    }
+    impl Action {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Unspecified => "UNSPECIFIED",
+                Self::Enter => "ENTER",
+                Self::Follow => "FOLLOW",
+                Self::Like => "LIKE",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "UNSPECIFIED" => Some(Self::Unspecified),
+                "ENTER" => Some(Self::Enter),
+                "FOLLOW" => Some(Self::Follow),
+                "LIKE" => Some(Self::Like),
+                _ => None,
+            }
+        }
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct OverlayNotice {
+    #[prost(string, tag="1")]
+    pub label: ::prost::alloc::string::String,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct OverlayStatus {
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Appearance {

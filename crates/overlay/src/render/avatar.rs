@@ -1,6 +1,7 @@
+use crate::{Mode, managed::Assets};
 use gpui_kit::gpui;
 use image::{DynamicImage, Frame, ImageFormat, ImageReader, Limits};
-use reqwest::{Client, Url, redirect};
+use reqwest::{Client, redirect};
 use std::{
     cell::RefCell,
     collections::HashMap,
@@ -15,31 +16,36 @@ use tokio::{
 };
 
 // 多屏共享解码结果；限制闲置图片的字节数，同时限制小图及失败记录的数量。
-const CAPACITY: usize = 100 + 64 + CONCURRENCY;
+// 每条消息至多一张头像、两张物品图；表情另有全局上限。
+const CAPACITY: usize = 100 * 3 + 64 + CONCURRENCY;
 const PIXEL_BUDGET: usize = 4 * 1024 * 1024;
 const EDGE: u32 = 96;
-const CONCURRENCY: usize = 3;
-const MAX_BYTES: usize = 2 * 1024 * 1024;
+pub(crate) const CONCURRENCY: usize = 3;
+pub(crate) const MAX_BYTES: usize = 2 * 1024 * 1024;
 const RETRY_AFTER: Duration = Duration::from_secs(60);
 
 pub type Image = Arc<gpui::RenderImage>;
 
-#[derive(Default)]
 pub(crate) struct Images {
     cache: Rc<RefCell<Cache>>,
     clock: u64,
-    downloader: Downloader,
+    source: Source,
+}
+
+enum Source {
+    Host(Assets),
+    Demo(Arc<DemoDownloader>),
 }
 
 #[derive(Default)]
-struct Downloader {
-    runtime: Option<Runtime>,
+struct DemoDownloader {
+    runtime: OnceLock<Option<Runtime>>,
     client: Arc<OnceLock<Option<Client>>>,
 }
 
 #[derive(Default)]
 struct Cache {
-    entries: HashMap<Rc<str>, Entry>,
+    entries: HashMap<Arc<str>, Entry>,
     pending: usize,
     generation: u64,
     bytes: usize,
@@ -57,14 +63,28 @@ enum State {
 }
 
 impl Images {
+    pub(crate) fn new(mode: &Mode) -> Self {
+        Self {
+            cache: Default::default(),
+            clock: 0,
+            source: match mode {
+                Mode::Managed(events) => Source::Host(events.assets.clone()),
+                // 独立模式只有内置演示会生成图片，命令行和标准输入仅能提供文字。
+                Mode::Standalone | Mode::List => Source::Demo(Default::default()),
+            },
+        }
+    }
+
     pub(crate) fn generation(&self) -> u64 {
         self.cache.borrow().generation
     }
 
     // 未就绪或不可用时让排版保留原文，头像则沿用昵称首字。
-    pub(crate) fn get(&mut self, url: &str, cx: &mut gpui::App) -> Option<Image> {
-        // 三种协议写法共用缓存；命中时不解析 URL，也不分配字符串。
-        let key = image_key(url)?;
+    pub(crate) fn get(&mut self, key: &str, cx: &mut gpui::App) -> Option<Image> {
+        // 宿主分配的素材标识原样用于缓存和请求，不解释其内容。
+        if key.is_empty() || key.len() > 2048 {
+            return None;
+        }
         let mut cache = self.cache.borrow_mut();
         self.clock += 1;
         if let Some(entry) = cache.entries.get_mut(key) {
@@ -82,32 +102,18 @@ impl Images {
             return None;
         }
         let key = cache.reserve(key);
-        let task = self.downloader.start(&key);
-        let state = if task.is_some() {
-            State::Loading
-        } else {
-            State::Failed(Instant::now())
-        };
+        let task = self.source.start(key.clone(), cx.background_executor());
         cache.entries.insert(
             key.clone(),
             Entry {
                 used: self.clock,
-                state,
+                state: State::Loading,
             },
         );
-        let task = task?;
         cache.pending += 1;
         let weak = Rc::downgrade(&self.cache);
         cx.spawn(async move |cx| {
-            // 复用 GPUI 后台线程解码，网络线程不等待像素处理。
-            let image = match task.await {
-                Ok(Some(bytes)) => {
-                    cx.background_executor()
-                        .spawn(async move { decode(bytes) })
-                        .await
-                }
-                _ => None,
-            };
+            let image = task.await;
             let Some(cache) = weak.upgrade() else {
                 return;
             };
@@ -137,7 +143,7 @@ impl Images {
 }
 
 impl Cache {
-    fn reserve(&mut self, key: &str) -> Rc<str> {
+    fn reserve(&mut self, key: &str) -> Arc<str> {
         // 失败重试沿用原槽位；只淘汰已经完成且最久未使用的图片。
         if let Some((key, _)) = self.entries.remove_entry(key) {
             return key;
@@ -180,75 +186,61 @@ impl Cache {
     }
 }
 
-impl Downloader {
-    fn start(&mut self, key: &str) -> Option<JoinHandle<Option<Vec<u8>>>> {
-        let url = cdn_url(key)?;
-        if self.runtime.is_none() {
-            self.runtime = Builder::new_multi_thread()
-                .worker_threads(1)
-                .max_blocking_threads(2)
-                .thread_keep_alive(Duration::from_secs(2))
-                .enable_all()
-                .build()
-                .ok();
+impl Source {
+    // 两种来源共用 GPUI 后台解码，管道读写、网络和像素处理互不阻塞。
+    fn start(
+        &self,
+        key: Arc<str>,
+        executor: &gpui::BackgroundExecutor,
+    ) -> gpui::Task<Option<Image>> {
+        match self {
+            Self::Host(host) => {
+                let host = host.clone();
+                let timer = executor.clone();
+                executor.spawn(async move { decode(host.load(key, &timer).await?) })
+            }
+            Self::Demo(downloader) => {
+                let downloader = downloader.clone();
+                executor.spawn(async move {
+                    let task = downloader.start(key)?;
+                    drop(downloader);
+                    decode(task.await.ok()??)
+                })
+            }
         }
-        let runtime = self.runtime.as_ref()?;
+    }
+}
+
+impl DemoDownloader {
+    fn start(&self, url: Arc<str>) -> Option<JoinHandle<Option<Vec<u8>>>> {
+        let runtime = self
+            .runtime
+            .get_or_init(|| {
+                Builder::new_multi_thread()
+                    .worker_threads(1)
+                    .max_blocking_threads(2)
+                    .thread_keep_alive(Duration::from_secs(2))
+                    .enable_all()
+                    .build()
+                    .ok()
+            })
+            .as_ref()?;
         let client = self.client.clone();
         Some(runtime.spawn(async move {
             // 首次读取系统根证书也放到后台，所有图片复用同一连接池。
             let client = client.get_or_init(http_client).as_ref()?;
-            download(client, url).await
+            download(client, &url).await
         }))
     }
 }
 
-impl Drop for Downloader {
+impl Drop for DemoDownloader {
     fn drop(&mut self) {
         // 窗口关闭时取消网络请求，不在主线程等待系统解析。
-        if let Some(runtime) = self.runtime.take() {
+        if let Some(runtime) = self.runtime.take().flatten() {
             runtime.shutdown_background();
         }
     }
-}
-
-fn image_key(raw: &str) -> Option<&str> {
-    if raw.len() > 2048 {
-        return None;
-    }
-    let raw = raw.trim();
-    let key = if let Some(key) = raw.strip_prefix("//") {
-        key
-    } else {
-        let (scheme, key) = raw.split_once("://")?;
-        if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
-            return None;
-        }
-        key
-    };
-    (!key.is_empty()).then_some(key)
-}
-
-fn cdn_url(key: &str) -> Option<Url> {
-    let url = Url::parse(&format!("https://{key}")).ok()?;
-    let host = url.domain()?;
-    let trusted = host == "hdslb.com"
-        || host.ends_with(".hdslb.com")
-        || host == "biliimg.com"
-        || host.ends_with(".biliimg.com");
-    (trusted
-        && host.split('.').all(|label| {
-            !label.is_empty()
-                && !label.starts_with('-')
-                && !label.ends_with('-')
-                && label
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
-        })
-        && url.username().is_empty()
-        && url.password().is_none()
-        && url.port().is_none()
-        && url.fragment().is_none())
-    .then_some(url)
 }
 
 fn http_client() -> Option<Client> {
@@ -263,7 +255,7 @@ fn http_client() -> Option<Client> {
         .ok()
 }
 
-async fn download(client: &Client, url: Url) -> Option<Vec<u8>> {
+async fn download(client: &Client, url: &str) -> Option<Vec<u8>> {
     let mut response = client.get(url).send().await.ok()?;
     let size = response.content_length().unwrap_or_default();
     if !response.status().is_success() || size > MAX_BYTES as u64 {
@@ -280,7 +272,7 @@ async fn download(client: &Client, url: Url) -> Option<Vec<u8>> {
 }
 
 fn decode(bytes: Vec<u8>) -> Option<Image> {
-    // 不依赖 CDN 路径或扩展名，只解码首帧；分配像素缓冲前限制原图大小。
+    // 只解码首帧；分配像素缓冲前限制原图大小。
     let format = image::guess_format(&bytes).ok()?;
     if !matches!(
         format,

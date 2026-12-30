@@ -152,6 +152,10 @@ func migrateRoom(room *bolt.Bucket) error {
 			for i, p := range batch {
 				candidate := p.event
 				candidate.Sequence, candidate.Time = event.Sequence, event.Time
+				// 旧版映射不含交易详情，新增字段不参与旧批次归属判断。
+				if event.Purchase == nil {
+					candidate.Purchase = nil
+				}
 				if reflect.DeepEqual(candidate, event) {
 					index = i
 					break

@@ -43,8 +43,10 @@ Check the selected displays and auto-hide settings, then try Sample preview:
 
 ## Two overlays
 
-- **Native overlay:** simple text with adjustable outline and opacity.
-- **Elegant overlay:** avatars, fan medal names and levels, and inline emotes, with adjustable layout, gradients, rounded corners, shadows, and entrance animations. If images fail to load, the overlay uses the nickname's first character for the avatar and the original text for emotes.
+- **Native overlay:** text with type labels for gifts, memberships, paid messages and notices. Outline and opacity are adjustable.
+- **Elegant overlay (default):** gifts, mystery boxes, memberships and paid messages appear on colored cards. The amount and gift name appear below the sender’s name, with the quantity and icon on the right. Supports avatars, fan medals and inline emotes, with adjustable layout, gradients, rounded corners, shadows and entrance animations. Text remains visible if images fail to load.
+
+Both overlays use amount-based colors by default. Custom membership and Super Chat colors take precedence. Mystery boxes show the source box and reward. The total reward value determines the displayed amount and color. Unknown amounts are omitted. Mystery boxes use dedicated wording instead of the regular gift template.
 
 Both styles share content, position, size, fonts, colors, and display selection. Switching styles preserves the Elegant overlay's layout and motion settings.
 
@@ -78,7 +80,7 @@ Use `-help` for all options and ranges. Press `Ctrl+C` to exit or add `-duration
 ./libexec/arcana-world-overlay -text 'Welcome to the stream' -anchor bottom-left -x 24 -y 24 -width 480 -height 200 -padding 20 -font-size 28 -background-alpha 0.25
 ```
 
-The default is 420 × 180, centered on the left edge, with font size 16. Position, dimensions, padding, and font size follow display scaling. Text wraps and newlines separate messages. The native overlay aligns text at the top; the Elegant overlay places the newest message at the bottom.
+The default is 420 × 236, centered on the left edge, with font size 14 and a transparent window background. Position, dimensions, padding, and font size follow display scaling. Text wraps and newlines separate messages. The native overlay aligns text at the top; the Elegant overlay places the newest message at the bottom.
 
 | Option | Purpose |
 | --- | --- |

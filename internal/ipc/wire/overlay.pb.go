@@ -21,6 +21,110 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type OverlayMembership_Action int32
+
+const (
+	OverlayMembership_UNSPECIFIED OverlayMembership_Action = 0
+	OverlayMembership_PURCHASE    OverlayMembership_Action = 1
+	OverlayMembership_RENEW       OverlayMembership_Action = 2
+	OverlayMembership_GIFT        OverlayMembership_Action = 3
+)
+
+// Enum value maps for OverlayMembership_Action.
+var (
+	OverlayMembership_Action_name = map[int32]string{
+		0: "UNSPECIFIED",
+		1: "PURCHASE",
+		2: "RENEW",
+		3: "GIFT",
+	}
+	OverlayMembership_Action_value = map[string]int32{
+		"UNSPECIFIED": 0,
+		"PURCHASE":    1,
+		"RENEW":       2,
+		"GIFT":        3,
+	}
+)
+
+func (x OverlayMembership_Action) Enum() *OverlayMembership_Action {
+	p := new(OverlayMembership_Action)
+	*p = x
+	return p
+}
+
+func (x OverlayMembership_Action) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (OverlayMembership_Action) Descriptor() protoreflect.EnumDescriptor {
+	return file_overlay_proto_enumTypes[0].Descriptor()
+}
+
+func (OverlayMembership_Action) Type() protoreflect.EnumType {
+	return &file_overlay_proto_enumTypes[0]
+}
+
+func (x OverlayMembership_Action) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use OverlayMembership_Action.Descriptor instead.
+func (OverlayMembership_Action) EnumDescriptor() ([]byte, []int) {
+	return file_overlay_proto_rawDescGZIP(), []int{12, 0}
+}
+
+type OverlayInteraction_Action int32
+
+const (
+	OverlayInteraction_UNSPECIFIED OverlayInteraction_Action = 0
+	OverlayInteraction_ENTER       OverlayInteraction_Action = 1
+	OverlayInteraction_FOLLOW      OverlayInteraction_Action = 2
+	OverlayInteraction_LIKE        OverlayInteraction_Action = 3
+)
+
+// Enum value maps for OverlayInteraction_Action.
+var (
+	OverlayInteraction_Action_name = map[int32]string{
+		0: "UNSPECIFIED",
+		1: "ENTER",
+		2: "FOLLOW",
+		3: "LIKE",
+	}
+	OverlayInteraction_Action_value = map[string]int32{
+		"UNSPECIFIED": 0,
+		"ENTER":       1,
+		"FOLLOW":      2,
+		"LIKE":        3,
+	}
+)
+
+func (x OverlayInteraction_Action) Enum() *OverlayInteraction_Action {
+	p := new(OverlayInteraction_Action)
+	*p = x
+	return p
+}
+
+func (x OverlayInteraction_Action) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (OverlayInteraction_Action) Descriptor() protoreflect.EnumDescriptor {
+	return file_overlay_proto_enumTypes[1].Descriptor()
+}
+
+func (OverlayInteraction_Action) Type() protoreflect.EnumType {
+	return &file_overlay_proto_enumTypes[1]
+}
+
+func (x OverlayInteraction_Action) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use OverlayInteraction_Action.Descriptor instead.
+func (OverlayInteraction_Action) EnumDescriptor() ([]byte, []int) {
+	return file_overlay_proto_rawDescGZIP(), []int{14, 0}
+}
+
 // 子进程先发送 Hello，宿主发送快照，首次显示完成后子进程回复 ready。
 type OverlayFrame struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -32,6 +136,8 @@ type OverlayFrame struct {
 	//	*OverlayFrame_Drop
 	//	*OverlayFrame_Error
 	//	*OverlayFrame_Stopped
+	//	*OverlayFrame_RequestAsset
+	//	*OverlayFrame_Asset
 	Body          isOverlayFrame_Body `protobuf_oneof:"body"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -128,6 +234,24 @@ func (x *OverlayFrame) GetStopped() bool {
 	return false
 }
 
+func (x *OverlayFrame) GetRequestAsset() string {
+	if x != nil {
+		if x, ok := x.Body.(*OverlayFrame_RequestAsset); ok {
+			return x.RequestAsset
+		}
+	}
+	return ""
+}
+
+func (x *OverlayFrame) GetAsset() *OverlayAsset {
+	if x != nil {
+		if x, ok := x.Body.(*OverlayFrame_Asset); ok {
+			return x.Asset
+		}
+	}
+	return nil
+}
+
 type isOverlayFrame_Body interface {
 	isOverlayFrame_Body()
 }
@@ -156,6 +280,14 @@ type OverlayFrame_Stopped struct {
 	Stopped bool `protobuf:"varint,6,opt,name=stopped,proto3,oneof"`
 }
 
+type OverlayFrame_RequestAsset struct {
+	RequestAsset string `protobuf:"bytes,7,opt,name=request_asset,json=requestAsset,proto3,oneof"`
+}
+
+type OverlayFrame_Asset struct {
+	Asset *OverlayAsset `protobuf:"bytes,8,opt,name=asset,proto3,oneof"`
+}
+
 func (*OverlayFrame_Hello) isOverlayFrame_Body() {}
 
 func (*OverlayFrame_Config) isOverlayFrame_Body() {}
@@ -167,6 +299,10 @@ func (*OverlayFrame_Drop) isOverlayFrame_Body() {}
 func (*OverlayFrame_Error) isOverlayFrame_Body() {}
 
 func (*OverlayFrame_Stopped) isOverlayFrame_Body() {}
+
+func (*OverlayFrame_RequestAsset) isOverlayFrame_Body() {}
+
+func (*OverlayFrame_Asset) isOverlayFrame_Body() {}
 
 type OverlayDrop struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -228,6 +364,59 @@ func (x *OverlayDrop) GetY() float64 {
 	return 0
 }
 
+// 素材按可见性请求；空数据表示该素材当前不可用。
+type OverlayAsset struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Data          []byte                 `protobuf:"bytes,2,opt,name=data,proto3" json:"data,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OverlayAsset) Reset() {
+	*x = OverlayAsset{}
+	mi := &file_overlay_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OverlayAsset) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OverlayAsset) ProtoMessage() {}
+
+func (x *OverlayAsset) ProtoReflect() protoreflect.Message {
+	mi := &file_overlay_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OverlayAsset.ProtoReflect.Descriptor instead.
+func (*OverlayAsset) Descriptor() ([]byte, []int) {
+	return file_overlay_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *OverlayAsset) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *OverlayAsset) GetData() []byte {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
 type OverlaySnapshot struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
 	UnlockId         uint64                 `protobuf:"varint,1,opt,name=unlock_id,json=unlockId,proto3" json:"unlock_id,omitempty"`
@@ -257,18 +446,16 @@ type OverlaySnapshot struct {
 	Displays         []string               `protobuf:"bytes,25,rep,name=displays,proto3" json:"displays,omitempty"`
 	Background       string                 `protobuf:"bytes,26,opt,name=background,proto3" json:"background,omitempty"`
 	Foreground       string                 `protobuf:"bytes,27,opt,name=foreground,proto3" json:"foreground,omitempty"`
-	Captain          string                 `protobuf:"bytes,28,opt,name=captain,proto3" json:"captain,omitempty"`
-	Admiral          string                 `protobuf:"bytes,29,opt,name=admiral,proto3" json:"admiral,omitempty"`
-	Governor         string                 `protobuf:"bytes,30,opt,name=governor,proto3" json:"governor,omitempty"`
-	SuperChat        string                 `protobuf:"bytes,31,opt,name=super_chat,json=superChat,proto3" json:"super_chat,omitempty"`
 	Elegant          *Appearance            `protobuf:"bytes,32,opt,name=elegant,proto3" json:"elegant,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// 先是文本角色 c、a、g、s，再是金额色阶 0–7；角色不决定事件类型。
+	Accents       []string `protobuf:"bytes,33,rep,name=accents,proto3" json:"accents,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *OverlaySnapshot) Reset() {
 	*x = OverlaySnapshot{}
-	mi := &file_overlay_proto_msgTypes[2]
+	mi := &file_overlay_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -280,7 +467,7 @@ func (x *OverlaySnapshot) String() string {
 func (*OverlaySnapshot) ProtoMessage() {}
 
 func (x *OverlaySnapshot) ProtoReflect() protoreflect.Message {
-	mi := &file_overlay_proto_msgTypes[2]
+	mi := &file_overlay_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -293,7 +480,7 @@ func (x *OverlaySnapshot) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OverlaySnapshot.ProtoReflect.Descriptor instead.
 func (*OverlaySnapshot) Descriptor() ([]byte, []int) {
-	return file_overlay_proto_rawDescGZIP(), []int{2}
+	return file_overlay_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *OverlaySnapshot) GetUnlockId() uint64 {
@@ -485,34 +672,6 @@ func (x *OverlaySnapshot) GetForeground() string {
 	return ""
 }
 
-func (x *OverlaySnapshot) GetCaptain() string {
-	if x != nil {
-		return x.Captain
-	}
-	return ""
-}
-
-func (x *OverlaySnapshot) GetAdmiral() string {
-	if x != nil {
-		return x.Admiral
-	}
-	return ""
-}
-
-func (x *OverlaySnapshot) GetGovernor() string {
-	if x != nil {
-		return x.Governor
-	}
-	return ""
-}
-
-func (x *OverlaySnapshot) GetSuperChat() string {
-	if x != nil {
-		return x.SuperChat
-	}
-	return ""
-}
-
 func (x *OverlaySnapshot) GetElegant() *Appearance {
 	if x != nil {
 		return x.Elegant
@@ -520,25 +679,42 @@ func (x *OverlaySnapshot) GetElegant() *Appearance {
 	return nil
 }
 
+func (x *OverlaySnapshot) GetAccents() []string {
+	if x != nil {
+		return x.Accents
+	}
+	return nil
+}
+
 type OverlayMessage struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Line          int32                  `protobuf:"varint,1,opt,name=line,proto3" json:"line,omitempty"`
-	Username      string                 `protobuf:"bytes,2,opt,name=username,proto3" json:"username,omitempty"`
-	AvatarUrl     string                 `protobuf:"bytes,3,opt,name=avatar_url,json=avatarUrl,proto3" json:"avatar_url,omitempty"`
-	MedalName     string                 `protobuf:"bytes,4,opt,name=medal_name,json=medalName,proto3" json:"medal_name,omitempty"`
-	MedalLevel    int64                  `protobuf:"varint,5,opt,name=medal_level,json=medalLevel,proto3" json:"medal_level,omitempty"`
-	NameStart     int32                  `protobuf:"varint,6,opt,name=name_start,json=nameStart,proto3" json:"name_start,omitempty"`
-	NameEnd       int32                  `protobuf:"varint,7,opt,name=name_end,json=nameEnd,proto3" json:"name_end,omitempty"`
-	RoomId        int64                  `protobuf:"varint,8,opt,name=room_id,json=roomId,proto3" json:"room_id,omitempty"`
-	Sequence      uint64                 `protobuf:"varint,9,opt,name=sequence,proto3" json:"sequence,omitempty"`
-	Emotes        []*OverlayEmote        `protobuf:"bytes,10,rep,name=emotes,proto3" json:"emotes,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Line      int32                  `protobuf:"varint,1,opt,name=line,proto3" json:"line,omitempty"`
+	Sender    *OverlaySender         `protobuf:"bytes,19,opt,name=sender,proto3" json:"sender,omitempty"`
+	NameStart int32                  `protobuf:"varint,6,opt,name=name_start,json=nameStart,proto3" json:"name_start,omitempty"`
+	NameEnd   int32                  `protobuf:"varint,7,opt,name=name_end,json=nameEnd,proto3" json:"name_end,omitempty"`
+	RoomId    int64                  `protobuf:"varint,8,opt,name=room_id,json=roomId,proto3" json:"room_id,omitempty"`
+	Sequence  uint64                 `protobuf:"varint,9,opt,name=sequence,proto3" json:"sequence,omitempty"`
+	Emotes    []*OverlayEmote        `protobuf:"bytes,10,rep,name=emotes,proto3" json:"emotes,omitempty"`
+	// 同行文字由宿主模板生成。布局只取决于事件类型，绝不从文字推断。
+	//
+	// Types that are valid to be assigned to Event:
+	//
+	//	*OverlayMessage_Chat
+	//	*OverlayMessage_Gift
+	//	*OverlayMessage_MysteryBox
+	//	*OverlayMessage_Membership
+	//	*OverlayMessage_PaidMessage
+	//	*OverlayMessage_Interaction
+	//	*OverlayMessage_Notice
+	//	*OverlayMessage_Status
+	Event         isOverlayMessage_Event `protobuf_oneof:"event"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *OverlayMessage) Reset() {
 	*x = OverlayMessage{}
-	mi := &file_overlay_proto_msgTypes[3]
+	mi := &file_overlay_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -550,7 +726,7 @@ func (x *OverlayMessage) String() string {
 func (*OverlayMessage) ProtoMessage() {}
 
 func (x *OverlayMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_overlay_proto_msgTypes[3]
+	mi := &file_overlay_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -563,7 +739,7 @@ func (x *OverlayMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OverlayMessage.ProtoReflect.Descriptor instead.
 func (*OverlayMessage) Descriptor() ([]byte, []int) {
-	return file_overlay_proto_rawDescGZIP(), []int{3}
+	return file_overlay_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *OverlayMessage) GetLine() int32 {
@@ -573,32 +749,11 @@ func (x *OverlayMessage) GetLine() int32 {
 	return 0
 }
 
-func (x *OverlayMessage) GetUsername() string {
+func (x *OverlayMessage) GetSender() *OverlaySender {
 	if x != nil {
-		return x.Username
+		return x.Sender
 	}
-	return ""
-}
-
-func (x *OverlayMessage) GetAvatarUrl() string {
-	if x != nil {
-		return x.AvatarUrl
-	}
-	return ""
-}
-
-func (x *OverlayMessage) GetMedalName() string {
-	if x != nil {
-		return x.MedalName
-	}
-	return ""
-}
-
-func (x *OverlayMessage) GetMedalLevel() int64 {
-	if x != nil {
-		return x.MedalLevel
-	}
-	return 0
+	return nil
 }
 
 func (x *OverlayMessage) GetNameStart() int32 {
@@ -636,18 +791,261 @@ func (x *OverlayMessage) GetEmotes() []*OverlayEmote {
 	return nil
 }
 
+func (x *OverlayMessage) GetEvent() isOverlayMessage_Event {
+	if x != nil {
+		return x.Event
+	}
+	return nil
+}
+
+func (x *OverlayMessage) GetChat() *OverlayChat {
+	if x != nil {
+		if x, ok := x.Event.(*OverlayMessage_Chat); ok {
+			return x.Chat
+		}
+	}
+	return nil
+}
+
+func (x *OverlayMessage) GetGift() *OverlayGift {
+	if x != nil {
+		if x, ok := x.Event.(*OverlayMessage_Gift); ok {
+			return x.Gift
+		}
+	}
+	return nil
+}
+
+func (x *OverlayMessage) GetMysteryBox() *OverlayMysteryBox {
+	if x != nil {
+		if x, ok := x.Event.(*OverlayMessage_MysteryBox); ok {
+			return x.MysteryBox
+		}
+	}
+	return nil
+}
+
+func (x *OverlayMessage) GetMembership() *OverlayMembership {
+	if x != nil {
+		if x, ok := x.Event.(*OverlayMessage_Membership); ok {
+			return x.Membership
+		}
+	}
+	return nil
+}
+
+func (x *OverlayMessage) GetPaidMessage() *OverlayPaidMessage {
+	if x != nil {
+		if x, ok := x.Event.(*OverlayMessage_PaidMessage); ok {
+			return x.PaidMessage
+		}
+	}
+	return nil
+}
+
+func (x *OverlayMessage) GetInteraction() *OverlayInteraction {
+	if x != nil {
+		if x, ok := x.Event.(*OverlayMessage_Interaction); ok {
+			return x.Interaction
+		}
+	}
+	return nil
+}
+
+func (x *OverlayMessage) GetNotice() *OverlayNotice {
+	if x != nil {
+		if x, ok := x.Event.(*OverlayMessage_Notice); ok {
+			return x.Notice
+		}
+	}
+	return nil
+}
+
+func (x *OverlayMessage) GetStatus() *OverlayStatus {
+	if x != nil {
+		if x, ok := x.Event.(*OverlayMessage_Status); ok {
+			return x.Status
+		}
+	}
+	return nil
+}
+
+type isOverlayMessage_Event interface {
+	isOverlayMessage_Event()
+}
+
+type OverlayMessage_Chat struct {
+	Chat *OverlayChat `protobuf:"bytes,11,opt,name=chat,proto3,oneof"`
+}
+
+type OverlayMessage_Gift struct {
+	Gift *OverlayGift `protobuf:"bytes,12,opt,name=gift,proto3,oneof"`
+}
+
+type OverlayMessage_MysteryBox struct {
+	MysteryBox *OverlayMysteryBox `protobuf:"bytes,13,opt,name=mystery_box,json=mysteryBox,proto3,oneof"`
+}
+
+type OverlayMessage_Membership struct {
+	Membership *OverlayMembership `protobuf:"bytes,14,opt,name=membership,proto3,oneof"`
+}
+
+type OverlayMessage_PaidMessage struct {
+	PaidMessage *OverlayPaidMessage `protobuf:"bytes,15,opt,name=paid_message,json=paidMessage,proto3,oneof"`
+}
+
+type OverlayMessage_Interaction struct {
+	Interaction *OverlayInteraction `protobuf:"bytes,16,opt,name=interaction,proto3,oneof"`
+}
+
+type OverlayMessage_Notice struct {
+	Notice *OverlayNotice `protobuf:"bytes,17,opt,name=notice,proto3,oneof"`
+}
+
+type OverlayMessage_Status struct {
+	Status *OverlayStatus `protobuf:"bytes,18,opt,name=status,proto3,oneof"`
+}
+
+func (*OverlayMessage_Chat) isOverlayMessage_Event() {}
+
+func (*OverlayMessage_Gift) isOverlayMessage_Event() {}
+
+func (*OverlayMessage_MysteryBox) isOverlayMessage_Event() {}
+
+func (*OverlayMessage_Membership) isOverlayMessage_Event() {}
+
+func (*OverlayMessage_PaidMessage) isOverlayMessage_Event() {}
+
+func (*OverlayMessage_Interaction) isOverlayMessage_Event() {}
+
+func (*OverlayMessage_Notice) isOverlayMessage_Event() {}
+
+func (*OverlayMessage_Status) isOverlayMessage_Event() {}
+
+type OverlaySender struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Avatar        string                 `protobuf:"bytes,2,opt,name=avatar,proto3" json:"avatar,omitempty"`
+	Badge         *OverlayBadge          `protobuf:"bytes,3,opt,name=badge,proto3" json:"badge,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OverlaySender) Reset() {
+	*x = OverlaySender{}
+	mi := &file_overlay_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OverlaySender) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OverlaySender) ProtoMessage() {}
+
+func (x *OverlaySender) ProtoReflect() protoreflect.Message {
+	mi := &file_overlay_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OverlaySender.ProtoReflect.Descriptor instead.
+func (*OverlaySender) Descriptor() ([]byte, []int) {
+	return file_overlay_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *OverlaySender) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *OverlaySender) GetAvatar() string {
+	if x != nil {
+		return x.Avatar
+	}
+	return ""
+}
+
+func (x *OverlaySender) GetBadge() *OverlayBadge {
+	if x != nil {
+		return x.Badge
+	}
+	return nil
+}
+
+type OverlayBadge struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Level         int64                  `protobuf:"varint,2,opt,name=level,proto3" json:"level,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OverlayBadge) Reset() {
+	*x = OverlayBadge{}
+	mi := &file_overlay_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OverlayBadge) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OverlayBadge) ProtoMessage() {}
+
+func (x *OverlayBadge) ProtoReflect() protoreflect.Message {
+	mi := &file_overlay_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OverlayBadge.ProtoReflect.Descriptor instead.
+func (*OverlayBadge) Descriptor() ([]byte, []int) {
+	return file_overlay_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *OverlayBadge) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *OverlayBadge) GetLevel() int64 {
+	if x != nil {
+		return x.Level
+	}
+	return 0
+}
+
 type OverlayEmote struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Start         int32                  `protobuf:"varint,1,opt,name=start,proto3" json:"start,omitempty"`
 	End           int32                  `protobuf:"varint,2,opt,name=end,proto3" json:"end,omitempty"`
-	Url           string                 `protobuf:"bytes,3,opt,name=url,proto3" json:"url,omitempty"`
+	Asset         string                 `protobuf:"bytes,3,opt,name=asset,proto3" json:"asset,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *OverlayEmote) Reset() {
 	*x = OverlayEmote{}
-	mi := &file_overlay_proto_msgTypes[4]
+	mi := &file_overlay_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -659,7 +1057,7 @@ func (x *OverlayEmote) String() string {
 func (*OverlayEmote) ProtoMessage() {}
 
 func (x *OverlayEmote) ProtoReflect() protoreflect.Message {
-	mi := &file_overlay_proto_msgTypes[4]
+	mi := &file_overlay_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -672,7 +1070,7 @@ func (x *OverlayEmote) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OverlayEmote.ProtoReflect.Descriptor instead.
 func (*OverlayEmote) Descriptor() ([]byte, []int) {
-	return file_overlay_proto_rawDescGZIP(), []int{4}
+	return file_overlay_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *OverlayEmote) GetStart() int32 {
@@ -689,11 +1087,504 @@ func (x *OverlayEmote) GetEnd() int32 {
 	return 0
 }
 
-func (x *OverlayEmote) GetUrl() string {
+func (x *OverlayEmote) GetAsset() string {
 	if x != nil {
-		return x.Url
+		return x.Asset
 	}
 	return ""
+}
+
+type OverlayChat struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OverlayChat) Reset() {
+	*x = OverlayChat{}
+	mi := &file_overlay_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OverlayChat) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OverlayChat) ProtoMessage() {}
+
+func (x *OverlayChat) ProtoReflect() protoreflect.Message {
+	mi := &file_overlay_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OverlayChat.ProtoReflect.Descriptor instead.
+func (*OverlayChat) Descriptor() ([]byte, []int) {
+	return file_overlay_proto_rawDescGZIP(), []int{8}
+}
+
+type OverlayItem struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Icon          string                 `protobuf:"bytes,2,opt,name=icon,proto3" json:"icon,omitempty"`
+	Count         uint64                 `protobuf:"varint,3,opt,name=count,proto3" json:"count,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OverlayItem) Reset() {
+	*x = OverlayItem{}
+	mi := &file_overlay_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OverlayItem) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OverlayItem) ProtoMessage() {}
+
+func (x *OverlayItem) ProtoReflect() protoreflect.Message {
+	mi := &file_overlay_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OverlayItem.ProtoReflect.Descriptor instead.
+func (*OverlayItem) Descriptor() ([]byte, []int) {
+	return file_overlay_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *OverlayItem) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *OverlayItem) GetIcon() string {
+	if x != nil {
+		return x.Icon
+	}
+	return ""
+}
+
+func (x *OverlayItem) GetCount() uint64 {
+	if x != nil {
+		return x.Count
+	}
+	return 0
+}
+
+// 金额由宿主按币种、精度和语言格式化；未知时留空。
+type OverlayGift struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Item          *OverlayItem           `protobuf:"bytes,1,opt,name=item,proto3" json:"item,omitempty"`
+	Price         string                 `protobuf:"bytes,2,opt,name=price,proto3" json:"price,omitempty"`
+	Label         string                 `protobuf:"bytes,3,opt,name=label,proto3" json:"label,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OverlayGift) Reset() {
+	*x = OverlayGift{}
+	mi := &file_overlay_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OverlayGift) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OverlayGift) ProtoMessage() {}
+
+func (x *OverlayGift) ProtoReflect() protoreflect.Message {
+	mi := &file_overlay_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OverlayGift.ProtoReflect.Descriptor instead.
+func (*OverlayGift) Descriptor() ([]byte, []int) {
+	return file_overlay_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *OverlayGift) GetItem() *OverlayItem {
+	if x != nil {
+		return x.Item
+	}
+	return nil
+}
+
+func (x *OverlayGift) GetPrice() string {
+	if x != nil {
+		return x.Price
+	}
+	return ""
+}
+
+func (x *OverlayGift) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+type OverlayMysteryBox struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Box           *OverlayItem           `protobuf:"bytes,1,opt,name=box,proto3" json:"box,omitempty"`
+	Reward        *OverlayItem           `protobuf:"bytes,2,opt,name=reward,proto3" json:"reward,omitempty"`
+	RewardValue   string                 `protobuf:"bytes,4,opt,name=reward_value,json=rewardValue,proto3" json:"reward_value,omitempty"`
+	Label         string                 `protobuf:"bytes,5,opt,name=label,proto3" json:"label,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OverlayMysteryBox) Reset() {
+	*x = OverlayMysteryBox{}
+	mi := &file_overlay_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OverlayMysteryBox) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OverlayMysteryBox) ProtoMessage() {}
+
+func (x *OverlayMysteryBox) ProtoReflect() protoreflect.Message {
+	mi := &file_overlay_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OverlayMysteryBox.ProtoReflect.Descriptor instead.
+func (*OverlayMysteryBox) Descriptor() ([]byte, []int) {
+	return file_overlay_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *OverlayMysteryBox) GetBox() *OverlayItem {
+	if x != nil {
+		return x.Box
+	}
+	return nil
+}
+
+func (x *OverlayMysteryBox) GetReward() *OverlayItem {
+	if x != nil {
+		return x.Reward
+	}
+	return nil
+}
+
+func (x *OverlayMysteryBox) GetRewardValue() string {
+	if x != nil {
+		return x.RewardValue
+	}
+	return ""
+}
+
+func (x *OverlayMysteryBox) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+type OverlayMembership struct {
+	state         protoimpl.MessageState   `protogen:"open.v1"`
+	Action        OverlayMembership_Action `protobuf:"varint,1,opt,name=action,proto3,enum=native.OverlayMembership_Action" json:"action,omitempty"`
+	Tier          string                   `protobuf:"bytes,2,opt,name=tier,proto3" json:"tier,omitempty"`
+	Icon          string                   `protobuf:"bytes,3,opt,name=icon,proto3" json:"icon,omitempty"`
+	Duration      string                   `protobuf:"bytes,4,opt,name=duration,proto3" json:"duration,omitempty"`
+	Price         string                   `protobuf:"bytes,5,opt,name=price,proto3" json:"price,omitempty"`
+	Recipient     string                   `protobuf:"bytes,6,opt,name=recipient,proto3" json:"recipient,omitempty"`
+	Label         string                   `protobuf:"bytes,7,opt,name=label,proto3" json:"label,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OverlayMembership) Reset() {
+	*x = OverlayMembership{}
+	mi := &file_overlay_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OverlayMembership) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OverlayMembership) ProtoMessage() {}
+
+func (x *OverlayMembership) ProtoReflect() protoreflect.Message {
+	mi := &file_overlay_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OverlayMembership.ProtoReflect.Descriptor instead.
+func (*OverlayMembership) Descriptor() ([]byte, []int) {
+	return file_overlay_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *OverlayMembership) GetAction() OverlayMembership_Action {
+	if x != nil {
+		return x.Action
+	}
+	return OverlayMembership_UNSPECIFIED
+}
+
+func (x *OverlayMembership) GetTier() string {
+	if x != nil {
+		return x.Tier
+	}
+	return ""
+}
+
+func (x *OverlayMembership) GetIcon() string {
+	if x != nil {
+		return x.Icon
+	}
+	return ""
+}
+
+func (x *OverlayMembership) GetDuration() string {
+	if x != nil {
+		return x.Duration
+	}
+	return ""
+}
+
+func (x *OverlayMembership) GetPrice() string {
+	if x != nil {
+		return x.Price
+	}
+	return ""
+}
+
+func (x *OverlayMembership) GetRecipient() string {
+	if x != nil {
+		return x.Recipient
+	}
+	return ""
+}
+
+func (x *OverlayMembership) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+type OverlayPaidMessage struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Price         string                 `protobuf:"bytes,1,opt,name=price,proto3" json:"price,omitempty"`
+	Label         string                 `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OverlayPaidMessage) Reset() {
+	*x = OverlayPaidMessage{}
+	mi := &file_overlay_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OverlayPaidMessage) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OverlayPaidMessage) ProtoMessage() {}
+
+func (x *OverlayPaidMessage) ProtoReflect() protoreflect.Message {
+	mi := &file_overlay_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OverlayPaidMessage.ProtoReflect.Descriptor instead.
+func (*OverlayPaidMessage) Descriptor() ([]byte, []int) {
+	return file_overlay_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *OverlayPaidMessage) GetPrice() string {
+	if x != nil {
+		return x.Price
+	}
+	return ""
+}
+
+func (x *OverlayPaidMessage) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+type OverlayInteraction struct {
+	state         protoimpl.MessageState    `protogen:"open.v1"`
+	Action        OverlayInteraction_Action `protobuf:"varint,1,opt,name=action,proto3,enum=native.OverlayInteraction_Action" json:"action,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OverlayInteraction) Reset() {
+	*x = OverlayInteraction{}
+	mi := &file_overlay_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OverlayInteraction) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OverlayInteraction) ProtoMessage() {}
+
+func (x *OverlayInteraction) ProtoReflect() protoreflect.Message {
+	mi := &file_overlay_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OverlayInteraction.ProtoReflect.Descriptor instead.
+func (*OverlayInteraction) Descriptor() ([]byte, []int) {
+	return file_overlay_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *OverlayInteraction) GetAction() OverlayInteraction_Action {
+	if x != nil {
+		return x.Action
+	}
+	return OverlayInteraction_UNSPECIFIED
+}
+
+type OverlayNotice struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Label         string                 `protobuf:"bytes,1,opt,name=label,proto3" json:"label,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OverlayNotice) Reset() {
+	*x = OverlayNotice{}
+	mi := &file_overlay_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OverlayNotice) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OverlayNotice) ProtoMessage() {}
+
+func (x *OverlayNotice) ProtoReflect() protoreflect.Message {
+	mi := &file_overlay_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OverlayNotice.ProtoReflect.Descriptor instead.
+func (*OverlayNotice) Descriptor() ([]byte, []int) {
+	return file_overlay_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *OverlayNotice) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+type OverlayStatus struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OverlayStatus) Reset() {
+	*x = OverlayStatus{}
+	mi := &file_overlay_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OverlayStatus) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OverlayStatus) ProtoMessage() {}
+
+func (x *OverlayStatus) ProtoReflect() protoreflect.Message {
+	mi := &file_overlay_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OverlayStatus.ProtoReflect.Descriptor instead.
+func (*OverlayStatus) Descriptor() ([]byte, []int) {
+	return file_overlay_proto_rawDescGZIP(), []int{16}
 }
 
 type Appearance struct {
@@ -724,7 +1615,7 @@ type Appearance struct {
 
 func (x *Appearance) Reset() {
 	*x = Appearance{}
-	mi := &file_overlay_proto_msgTypes[5]
+	mi := &file_overlay_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -736,7 +1627,7 @@ func (x *Appearance) String() string {
 func (*Appearance) ProtoMessage() {}
 
 func (x *Appearance) ProtoReflect() protoreflect.Message {
-	mi := &file_overlay_proto_msgTypes[5]
+	mi := &file_overlay_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -749,7 +1640,7 @@ func (x *Appearance) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Appearance.ProtoReflect.Descriptor instead.
 func (*Appearance) Descriptor() ([]byte, []int) {
-	return file_overlay_proto_rawDescGZIP(), []int{5}
+	return file_overlay_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *Appearance) GetShowInTaskbar() bool {
@@ -896,19 +1787,24 @@ var File_overlay_proto protoreflect.FileDescriptor
 
 const file_overlay_proto_rawDesc = "" +
 	"\n" +
-	"\roverlay.proto\x12\x06native\x1a\fcommon.proto\"\xe7\x01\n" +
+	"\roverlay.proto\x12\x06native\x1a\fcommon.proto\"\xbc\x02\n" +
 	"\fOverlayFrame\x12%\n" +
 	"\x05hello\x18\x01 \x01(\v2\r.native.HelloH\x00R\x05hello\x121\n" +
 	"\x06config\x18\x02 \x01(\v2\x17.native.OverlaySnapshotH\x00R\x06config\x12\x16\n" +
 	"\x05ready\x18\x03 \x01(\bH\x00R\x05ready\x12)\n" +
 	"\x04drop\x18\x04 \x01(\v2\x13.native.OverlayDropH\x00R\x04drop\x12\x16\n" +
 	"\x05error\x18\x05 \x01(\tH\x00R\x05error\x12\x1a\n" +
-	"\astopped\x18\x06 \x01(\bH\x00R\astoppedB\x06\n" +
+	"\astopped\x18\x06 \x01(\bH\x00R\astopped\x12%\n" +
+	"\rrequest_asset\x18\a \x01(\tH\x00R\frequestAsset\x12,\n" +
+	"\x05asset\x18\b \x01(\v2\x14.native.OverlayAssetH\x00R\x05assetB\x06\n" +
 	"\x04body\"9\n" +
 	"\vOverlayDrop\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x04R\x02id\x12\f\n" +
 	"\x01x\x18\x02 \x01(\x01R\x01x\x12\f\n" +
-	"\x01y\x18\x03 \x01(\x01R\x01y\"\x8b\a\n" +
+	"\x01y\x18\x03 \x01(\x01R\x01y\"2\n" +
+	"\fOverlayAsset\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
+	"\x04data\x18\x02 \x01(\fR\x04data\"\xbc\x06\n" +
 	"\x0fOverlaySnapshot\x12\x1b\n" +
 	"\tunlock_id\x18\x01 \x01(\x04R\bunlockId\x12\x18\n" +
 	"\abackend\x18\x02 \x01(\tR\abackend\x12\x12\n" +
@@ -944,33 +1840,83 @@ const file_overlay_proto_rawDesc = "" +
 	"background\x12\x1e\n" +
 	"\n" +
 	"foreground\x18\x1b \x01(\tR\n" +
-	"foreground\x12\x18\n" +
-	"\acaptain\x18\x1c \x01(\tR\acaptain\x12\x18\n" +
-	"\aadmiral\x18\x1d \x01(\tR\aadmiral\x12\x1a\n" +
-	"\bgovernor\x18\x1e \x01(\tR\bgovernor\x12\x1d\n" +
-	"\n" +
-	"super_chat\x18\x1f \x01(\tR\tsuperChat\x12,\n" +
-	"\aelegant\x18  \x01(\v2\x12.native.AppearanceR\aelegant\"\xbc\x02\n" +
+	"foreground\x12,\n" +
+	"\aelegant\x18  \x01(\v2\x12.native.AppearanceR\aelegant\x12\x18\n" +
+	"\aaccents\x18! \x03(\tR\aaccentsJ\x04\b\x1c\x10 \"\xb3\x05\n" +
 	"\x0eOverlayMessage\x12\x12\n" +
-	"\x04line\x18\x01 \x01(\x05R\x04line\x12\x1a\n" +
-	"\busername\x18\x02 \x01(\tR\busername\x12\x1d\n" +
-	"\n" +
-	"avatar_url\x18\x03 \x01(\tR\tavatarUrl\x12\x1d\n" +
-	"\n" +
-	"medal_name\x18\x04 \x01(\tR\tmedalName\x12\x1f\n" +
-	"\vmedal_level\x18\x05 \x01(\x03R\n" +
-	"medalLevel\x12\x1d\n" +
+	"\x04line\x18\x01 \x01(\x05R\x04line\x12-\n" +
+	"\x06sender\x18\x13 \x01(\v2\x15.native.OverlaySenderR\x06sender\x12\x1d\n" +
 	"\n" +
 	"name_start\x18\x06 \x01(\x05R\tnameStart\x12\x19\n" +
 	"\bname_end\x18\a \x01(\x05R\anameEnd\x12\x17\n" +
 	"\aroom_id\x18\b \x01(\x03R\x06roomId\x12\x1a\n" +
 	"\bsequence\x18\t \x01(\x04R\bsequence\x12,\n" +
 	"\x06emotes\x18\n" +
-	" \x03(\v2\x14.native.OverlayEmoteR\x06emotes\"H\n" +
+	" \x03(\v2\x14.native.OverlayEmoteR\x06emotes\x12)\n" +
+	"\x04chat\x18\v \x01(\v2\x13.native.OverlayChatH\x00R\x04chat\x12)\n" +
+	"\x04gift\x18\f \x01(\v2\x13.native.OverlayGiftH\x00R\x04gift\x12<\n" +
+	"\vmystery_box\x18\r \x01(\v2\x19.native.OverlayMysteryBoxH\x00R\n" +
+	"mysteryBox\x12;\n" +
+	"\n" +
+	"membership\x18\x0e \x01(\v2\x19.native.OverlayMembershipH\x00R\n" +
+	"membership\x12?\n" +
+	"\fpaid_message\x18\x0f \x01(\v2\x1a.native.OverlayPaidMessageH\x00R\vpaidMessage\x12>\n" +
+	"\vinteraction\x18\x10 \x01(\v2\x1a.native.OverlayInteractionH\x00R\vinteraction\x12/\n" +
+	"\x06notice\x18\x11 \x01(\v2\x15.native.OverlayNoticeH\x00R\x06notice\x12/\n" +
+	"\x06status\x18\x12 \x01(\v2\x15.native.OverlayStatusH\x00R\x06statusB\a\n" +
+	"\x05eventJ\x04\b\x02\x10\x06\"g\n" +
+	"\rOverlaySender\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
+	"\x06avatar\x18\x02 \x01(\tR\x06avatar\x12*\n" +
+	"\x05badge\x18\x03 \x01(\v2\x14.native.OverlayBadgeR\x05badge\"8\n" +
+	"\fOverlayBadge\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
+	"\x05level\x18\x02 \x01(\x03R\x05level\"L\n" +
 	"\fOverlayEmote\x12\x14\n" +
 	"\x05start\x18\x01 \x01(\x05R\x05start\x12\x10\n" +
-	"\x03end\x18\x02 \x01(\x05R\x03end\x12\x10\n" +
-	"\x03url\x18\x03 \x01(\tR\x03url\"\x82\x06\n" +
+	"\x03end\x18\x02 \x01(\x05R\x03end\x12\x14\n" +
+	"\x05asset\x18\x03 \x01(\tR\x05asset\"\r\n" +
+	"\vOverlayChat\"K\n" +
+	"\vOverlayItem\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
+	"\x04icon\x18\x02 \x01(\tR\x04icon\x12\x14\n" +
+	"\x05count\x18\x03 \x01(\x04R\x05count\"h\n" +
+	"\vOverlayGift\x12'\n" +
+	"\x04item\x18\x01 \x01(\v2\x13.native.OverlayItemR\x04item\x12\x14\n" +
+	"\x05price\x18\x02 \x01(\tR\x05price\x12\x14\n" +
+	"\x05label\x18\x03 \x01(\tR\x05labelJ\x04\b\x04\x10\x05\"\xa6\x01\n" +
+	"\x11OverlayMysteryBox\x12%\n" +
+	"\x03box\x18\x01 \x01(\v2\x13.native.OverlayItemR\x03box\x12+\n" +
+	"\x06reward\x18\x02 \x01(\v2\x13.native.OverlayItemR\x06reward\x12!\n" +
+	"\freward_value\x18\x04 \x01(\tR\vrewardValue\x12\x14\n" +
+	"\x05label\x18\x05 \x01(\tR\x05labelJ\x04\b\x03\x10\x04\"\x99\x02\n" +
+	"\x11OverlayMembership\x128\n" +
+	"\x06action\x18\x01 \x01(\x0e2 .native.OverlayMembership.ActionR\x06action\x12\x12\n" +
+	"\x04tier\x18\x02 \x01(\tR\x04tier\x12\x12\n" +
+	"\x04icon\x18\x03 \x01(\tR\x04icon\x12\x1a\n" +
+	"\bduration\x18\x04 \x01(\tR\bduration\x12\x14\n" +
+	"\x05price\x18\x05 \x01(\tR\x05price\x12\x1c\n" +
+	"\trecipient\x18\x06 \x01(\tR\trecipient\x12\x14\n" +
+	"\x05label\x18\a \x01(\tR\x05label\"<\n" +
+	"\x06Action\x12\x0f\n" +
+	"\vUNSPECIFIED\x10\x00\x12\f\n" +
+	"\bPURCHASE\x10\x01\x12\t\n" +
+	"\x05RENEW\x10\x02\x12\b\n" +
+	"\x04GIFT\x10\x03\"@\n" +
+	"\x12OverlayPaidMessage\x12\x14\n" +
+	"\x05price\x18\x01 \x01(\tR\x05price\x12\x14\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\"\x8b\x01\n" +
+	"\x12OverlayInteraction\x129\n" +
+	"\x06action\x18\x01 \x01(\x0e2!.native.OverlayInteraction.ActionR\x06action\":\n" +
+	"\x06Action\x12\x0f\n" +
+	"\vUNSPECIFIED\x10\x00\x12\t\n" +
+	"\x05ENTER\x10\x01\x12\n" +
+	"\n" +
+	"\x06FOLLOW\x10\x02\x12\b\n" +
+	"\x04LIKE\x10\x03\"%\n" +
+	"\rOverlayNotice\x12\x14\n" +
+	"\x05label\x18\x01 \x01(\tR\x05label\"\x0f\n" +
+	"\rOverlayStatus\"\x82\x06\n" +
 	"\n" +
 	"Appearance\x12&\n" +
 	"\x0fshow_in_taskbar\x18\x01 \x01(\bR\rshowInTaskbar\x12\x1c\n" +
@@ -1008,28 +1954,59 @@ func file_overlay_proto_rawDescGZIP() []byte {
 	return file_overlay_proto_rawDescData
 }
 
-var file_overlay_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
+var file_overlay_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_overlay_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_overlay_proto_goTypes = []any{
-	(*OverlayFrame)(nil),    // 0: native.OverlayFrame
-	(*OverlayDrop)(nil),     // 1: native.OverlayDrop
-	(*OverlaySnapshot)(nil), // 2: native.OverlaySnapshot
-	(*OverlayMessage)(nil),  // 3: native.OverlayMessage
-	(*OverlayEmote)(nil),    // 4: native.OverlayEmote
-	(*Appearance)(nil),      // 5: native.Appearance
-	(*Hello)(nil),           // 6: native.Hello
+	(OverlayMembership_Action)(0),  // 0: native.OverlayMembership.Action
+	(OverlayInteraction_Action)(0), // 1: native.OverlayInteraction.Action
+	(*OverlayFrame)(nil),           // 2: native.OverlayFrame
+	(*OverlayDrop)(nil),            // 3: native.OverlayDrop
+	(*OverlayAsset)(nil),           // 4: native.OverlayAsset
+	(*OverlaySnapshot)(nil),        // 5: native.OverlaySnapshot
+	(*OverlayMessage)(nil),         // 6: native.OverlayMessage
+	(*OverlaySender)(nil),          // 7: native.OverlaySender
+	(*OverlayBadge)(nil),           // 8: native.OverlayBadge
+	(*OverlayEmote)(nil),           // 9: native.OverlayEmote
+	(*OverlayChat)(nil),            // 10: native.OverlayChat
+	(*OverlayItem)(nil),            // 11: native.OverlayItem
+	(*OverlayGift)(nil),            // 12: native.OverlayGift
+	(*OverlayMysteryBox)(nil),      // 13: native.OverlayMysteryBox
+	(*OverlayMembership)(nil),      // 14: native.OverlayMembership
+	(*OverlayPaidMessage)(nil),     // 15: native.OverlayPaidMessage
+	(*OverlayInteraction)(nil),     // 16: native.OverlayInteraction
+	(*OverlayNotice)(nil),          // 17: native.OverlayNotice
+	(*OverlayStatus)(nil),          // 18: native.OverlayStatus
+	(*Appearance)(nil),             // 19: native.Appearance
+	(*Hello)(nil),                  // 20: native.Hello
 }
 var file_overlay_proto_depIdxs = []int32{
-	6, // 0: native.OverlayFrame.hello:type_name -> native.Hello
-	2, // 1: native.OverlayFrame.config:type_name -> native.OverlaySnapshot
-	1, // 2: native.OverlayFrame.drop:type_name -> native.OverlayDrop
-	3, // 3: native.OverlaySnapshot.chat_messages:type_name -> native.OverlayMessage
-	5, // 4: native.OverlaySnapshot.elegant:type_name -> native.Appearance
-	4, // 5: native.OverlayMessage.emotes:type_name -> native.OverlayEmote
-	6, // [6:6] is the sub-list for method output_type
-	6, // [6:6] is the sub-list for method input_type
-	6, // [6:6] is the sub-list for extension type_name
-	6, // [6:6] is the sub-list for extension extendee
-	0, // [0:6] is the sub-list for field type_name
+	20, // 0: native.OverlayFrame.hello:type_name -> native.Hello
+	5,  // 1: native.OverlayFrame.config:type_name -> native.OverlaySnapshot
+	3,  // 2: native.OverlayFrame.drop:type_name -> native.OverlayDrop
+	4,  // 3: native.OverlayFrame.asset:type_name -> native.OverlayAsset
+	6,  // 4: native.OverlaySnapshot.chat_messages:type_name -> native.OverlayMessage
+	19, // 5: native.OverlaySnapshot.elegant:type_name -> native.Appearance
+	7,  // 6: native.OverlayMessage.sender:type_name -> native.OverlaySender
+	9,  // 7: native.OverlayMessage.emotes:type_name -> native.OverlayEmote
+	10, // 8: native.OverlayMessage.chat:type_name -> native.OverlayChat
+	12, // 9: native.OverlayMessage.gift:type_name -> native.OverlayGift
+	13, // 10: native.OverlayMessage.mystery_box:type_name -> native.OverlayMysteryBox
+	14, // 11: native.OverlayMessage.membership:type_name -> native.OverlayMembership
+	15, // 12: native.OverlayMessage.paid_message:type_name -> native.OverlayPaidMessage
+	16, // 13: native.OverlayMessage.interaction:type_name -> native.OverlayInteraction
+	17, // 14: native.OverlayMessage.notice:type_name -> native.OverlayNotice
+	18, // 15: native.OverlayMessage.status:type_name -> native.OverlayStatus
+	8,  // 16: native.OverlaySender.badge:type_name -> native.OverlayBadge
+	11, // 17: native.OverlayGift.item:type_name -> native.OverlayItem
+	11, // 18: native.OverlayMysteryBox.box:type_name -> native.OverlayItem
+	11, // 19: native.OverlayMysteryBox.reward:type_name -> native.OverlayItem
+	0,  // 20: native.OverlayMembership.action:type_name -> native.OverlayMembership.Action
+	1,  // 21: native.OverlayInteraction.action:type_name -> native.OverlayInteraction.Action
+	22, // [22:22] is the sub-list for method output_type
+	22, // [22:22] is the sub-list for method input_type
+	22, // [22:22] is the sub-list for extension type_name
+	22, // [22:22] is the sub-list for extension extendee
+	0,  // [0:22] is the sub-list for field type_name
 }
 
 func init() { file_overlay_proto_init() }
@@ -1045,19 +2022,32 @@ func file_overlay_proto_init() {
 		(*OverlayFrame_Drop)(nil),
 		(*OverlayFrame_Error)(nil),
 		(*OverlayFrame_Stopped)(nil),
+		(*OverlayFrame_RequestAsset)(nil),
+		(*OverlayFrame_Asset)(nil),
+	}
+	file_overlay_proto_msgTypes[4].OneofWrappers = []any{
+		(*OverlayMessage_Chat)(nil),
+		(*OverlayMessage_Gift)(nil),
+		(*OverlayMessage_MysteryBox)(nil),
+		(*OverlayMessage_Membership)(nil),
+		(*OverlayMessage_PaidMessage)(nil),
+		(*OverlayMessage_Interaction)(nil),
+		(*OverlayMessage_Notice)(nil),
+		(*OverlayMessage_Status)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_overlay_proto_rawDesc), len(file_overlay_proto_rawDesc)),
-			NumEnums:      0,
-			NumMessages:   6,
+			NumEnums:      2,
+			NumMessages:   18,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
 		GoTypes:           file_overlay_proto_goTypes,
 		DependencyIndexes: file_overlay_proto_depIdxs,
+		EnumInfos:         file_overlay_proto_enumTypes,
 		MessageInfos:      file_overlay_proto_msgTypes,
 	}.Build()
 	File_overlay_proto = out.File

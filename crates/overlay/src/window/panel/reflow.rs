@@ -3,9 +3,10 @@ use crate::{
     config::{Color, Style},
     render::{
         avatar::Images,
-        layout::{self, Entry, Layout},
+        layout::{self, Entry, Layout, Treatment},
     },
 };
+use arcana_bridge::overlay_message::Event;
 use gpui_kit::gpui::{App, Window};
 use std::time::Instant;
 
@@ -48,7 +49,7 @@ fn scroll(rows: &mut [Row], leaving: &mut [Row], style: &Style, height: f32) {
     }
 }
 
-// 仅重测本次真正命中新表情的行，保留当前动画的起点。
+// 仅重测本次命中新表情或物品图标的行，保留当前动画的起点。
 struct Typesetter<'a> {
     style: &'a Style,
     width: f32,
@@ -70,7 +71,7 @@ impl Typesetter<'_> {
             |url| {
                 let image = self.images.get(url, self.cx);
                 if image.is_none()
-                    && let Some(i) = entry.emotes.iter().position(|e| e.url == url)
+                    && let Some(i) = entry.assets().position(|key| key == url)
                 {
                     missing |= 1 << i;
                 }
@@ -80,11 +81,11 @@ impl Typesetter<'_> {
         Some((layout, missing))
     }
 
-    fn build(&mut self, index: usize, entry: Entry<'_>, layout: Layout, emotes: u64) -> Row {
+    fn build(&mut self, index: usize, entry: Entry<'_>, layout: Layout, inline: u64) -> Row {
         let author = entry.author.filter(|_| layout.avatar_size > 0.);
         let avatar = author.and_then(|a| self.images.get(&a.avatar_url, self.cx));
         let missing = Missing {
-            emotes,
+            inline,
             avatar: avatar.is_none() && author.is_some_and(|a| !a.avatar_url.is_empty()),
         };
         let palette = [0x4879ab, 0x308a77, 0x9c63ae, 0xba6252, 0x6572b9, 0x8b7530];
@@ -116,15 +117,15 @@ impl Typesetter<'_> {
             row.avatar = Some(source);
             row.missing.avatar = false;
         }
-        if row.missing.emotes == 0 {
+        if row.missing.inline == 0 {
             return;
         }
-        let ready = entry.emotes.iter().enumerate().any(|(i, e)| {
-            row.missing.emotes & (1 << i) != 0 && self.images.get(&e.url, self.cx).is_some()
+        let ready = entry.assets().enumerate().any(|(i, key)| {
+            row.missing.inline & (1 << i) != 0 && self.images.get(key, self.cx).is_some()
         });
         if ready && let Some((layout, missing)) = self.measure(entry, latest, row.layout.height) {
             row.layout = layout;
-            row.missing.emotes = missing;
+            row.missing.inline = missing;
         }
     }
 }
@@ -171,7 +172,7 @@ impl Panel {
         let prefix = before
             .iter()
             .zip(&entries)
-            .take_while(|(a, b)| a == b && a.identity.is_none() && a.author.is_none())
+            .take_while(|(a, b)| a == b && matches!(a.event, None | Some(Event::Status(_))))
             .count();
         let overlap = layout::overlap(&before[prefix..], &entries[prefix..]);
         let mut images = self.resources.images.borrow_mut();
@@ -216,25 +217,30 @@ impl Panel {
             });
             // 先试排再取走旧行。图片替代回退文字或字号缩小后，只占用实际行高。
             let old = slot.map(|i| &mut previous[i]);
-            let (measured, block) = if let Some(r) = old.filter(|r| {
+            let (measured, block, card) = if let Some(r) = old.filter(|r| {
                 reuse
                     && before[r.index] == entry
                     && (r.latest == latest || q.latest_scale == q.history_scale)
             }) {
                 typesetter.refresh(r, entry, latest);
-                (None, r.layout.height)
+                (None, r.layout.height, r.layout.is_card())
             } else {
                 let Some((layout, missing)) = typesetter.measure(entry, latest, height - gap)
                 else {
                     break;
                 };
                 let block = layout.height;
-                (Some((layout, missing)), block)
+                let card = layout.is_card();
+                (Some((layout, missing)), block, card)
             };
             // 追加时允许旧消息跨多次滚动自然出界，双行消息不会因只剩一行空间而提前离场。
             let clipped = block + gap > y + 0.01;
             if clipped
-                && (!animate || q.animation_distance == 0. || slot.is_none() || index < prefix)
+                && (card
+                    || !animate
+                    || q.animation_distance == 0.
+                    || slot.is_none()
+                    || index < prefix)
             {
                 break;
             }
@@ -252,6 +258,11 @@ impl Panel {
                 y,
                 alpha: cfg.style.text_alpha
                     * if latest { 1. } else { q.history_alpha }
+                    * if matches!(row.layout.treatment, Treatment::Interaction) {
+                        0.76
+                    } else {
+                        1.
+                    }
                     * if clipped { (block + y) / block } else { 1. },
             };
             row.phase = if from.is_some() {
@@ -270,7 +281,11 @@ impl Panel {
                 y: y + q.animation_distance,
                 alpha: 0.,
             });
-            if intro && entry.author.is_none() {
+            // 最新行改为较大的历史字号时，旧位置可能已容不下新卡，直接从新位置淡入。
+            if card && row.from.y + block > height + 0.01 {
+                row.from = Position { y, alpha: 0. };
+            }
+            if intro && matches!(entry.event, None | Some(Event::Status(_))) {
                 row.phase = Phase::Stay;
                 row.from = row.to;
             }
@@ -282,7 +297,7 @@ impl Panel {
             && animate
             && prev
                 .as_ref()
-                .is_some_and(|p| p.chat_messages.is_empty() == cfg.chat_messages.is_empty());
+                .is_some_and(|p| p.feed().is_empty() == cfg.feed().is_empty());
         // 条数为一或新行很高时，承接的旧消息可能全部在窗口外。真实弹幕即使
         // 表情资料有变，也按序号判断是否追加；整批换新仍走替换动效。
         let appended = !shared
@@ -301,8 +316,17 @@ impl Panel {
             || previous
                 .iter()
                 .any(|r| r.phase != Phase::Leave && r.index > first_shared);
+        // 进出边界的卡片整张淡入淡出，留在面板内的卡片仍跟随普通消息滚动。
+        let card_transition = keep_old
+            && (previous.iter().any(|r| r.layout.is_card())
+                || self.rows.iter().any(|r| {
+                    r.layout.is_card() && (r.phase == Phase::Enter || r.from.alpha == 0.)
+                }));
         self.replace = keep_old
-            && ((!shared && !appended && !previous.is_empty()) || crossing || distance == 0.);
+            && ((!shared && !appended && !previous.is_empty())
+                || crossing
+                || card_transition
+                || distance == 0.);
         let active = self.rows.len();
         if keep_old {
             for mut row in previous {
@@ -325,13 +349,18 @@ impl Panel {
             for row in rows {
                 if row.phase == Phase::Stay && (row.from.y != row.to.y || row.from.alpha == 0.) {
                     row.phase = Phase::Relocate;
-                } else if crossing {
+                } else if crossing || row.layout.is_card() {
                     row.from.y = row.to.y;
                 }
             }
             for row in leaving {
                 row.to = Position {
-                    y: row.from.y - if crossing { 0. } else { distance },
+                    y: row.from.y
+                        - if crossing || row.layout.is_card() {
+                            0.
+                        } else {
+                            distance
+                        },
                     alpha: 0.,
                 };
             }
@@ -343,6 +372,9 @@ impl Panel {
             }
             for row in rows {
                 if row.phase == Phase::Enter {
+                    if row.layout.is_card() {
+                        push = 0.;
+                    }
                     row.from.y = row.to.y + push;
                 } else {
                     // 首屏中的状态/无名行不动，位于它上方的发言不能滑入其文字区域。
@@ -375,7 +407,7 @@ impl Panel {
         if !self
             .rows
             .iter()
-            .any(|r| r.phase != Phase::Leave && (r.missing.avatar || r.missing.emotes != 0))
+            .any(|r| r.phase != Phase::Leave && (r.missing.avatar || r.missing.inline != 0))
         {
             return;
         }

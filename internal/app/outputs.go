@@ -7,6 +7,8 @@ import (
 	"maps"
 	"slices"
 
+	"arcana-world/internal/bili"
+	"arcana-world/internal/bili/media"
 	"arcana-world/internal/config"
 	"arcana-world/internal/helperpath"
 	"arcana-world/internal/i18n"
@@ -95,6 +97,23 @@ func SaveOutputs(s *store.Store, cfg config.Config, overlayDisabled, voiceDisabl
 		return err
 	}
 	return s.SaveConfig(cfg)
+}
+
+// StartOverlay 为每个精美浮层建立独立的匿名素材加载器，复用应用的代理设置。
+func StartOverlay(ctx context.Context, options overlay.Options, proxy string) (*overlay.Manager, error) {
+	if backend, err := options.Config.Backend.Normalize(); err == nil && backend == overlay.BackendGPUI {
+		client, err := bili.New(proxy, "")
+		if err != nil {
+			return nil, err
+		}
+		options.LoadAsset = media.New(client.HTTP.Transport).Load
+		manager, err := overlay.Start(ctx, options)
+		if err == nil {
+			go func() { <-manager.Done(); client.HTTP.CloseIdleConnections() }()
+		}
+		return manager, err
+	}
+	return overlay.Start(ctx, options)
 }
 
 // OutputDisplays 除了当前连接的设备，还要允许用户取消选择断开的设备。

@@ -3,7 +3,10 @@ use super::{
     Style, Typeface,
 };
 use anyhow::{Context, Result, ensure};
-use arcana_bridge::{OverlayMessage, OverlaySnapshot};
+use arcana_bridge::{OverlayMessage, OverlaySnapshot, overlay_message::Event};
+
+const MAX_FEED: usize = 100;
+const MAX_STATUS: usize = 3;
 
 impl TryFrom<OverlaySnapshot> for Config {
     type Error = anyhow::Error;
@@ -17,7 +20,18 @@ impl TryFrom<OverlaySnapshot> for Config {
             frame.explicit_displays || frame.displays.is_empty(),
             "unexpected display selection"
         );
-        ensure!(frame.chat_messages.len() <= 100, "too many chat messages");
+        ensure!(
+            frame.chat_messages.len() <= MAX_FEED + MAX_STATUS,
+            "too many overlay messages"
+        );
+        let mut accents = [Color(0); 12];
+        ensure!(
+            frame.accents.len() == accents.len(),
+            "invalid overlay palette"
+        );
+        for (slot, color) in accents.iter_mut().zip(&frame.accents) {
+            *slot = Color::parse(color)?;
+        }
         let q = frame
             .elegant
             .context("missing Elegant overlay appearance")?;
@@ -46,10 +60,7 @@ impl TryFrom<OverlaySnapshot> for Config {
                 colors: Colors {
                     background: Color::parse(&frame.background)?,
                     text: Color::parse(&frame.foreground)?,
-                    captain: Color::parse(&frame.captain)?,
-                    admiral: Color::parse(&frame.admiral)?,
-                    governor: Color::parse(&frame.governor)?,
-                    super_chat: Color::parse(&frame.super_chat)?,
+                    accents,
                 },
                 font: Typeface {
                     size: frame.size as f32,
@@ -100,15 +111,27 @@ impl TryFrom<OverlayMessage> for Message {
 
     fn try_from(row: OverlayMessage) -> Result<Self> {
         ensure!(row.emotes.len() <= 8, "too many chat emotes");
+        let event = row.event.context("missing overlay event")?;
+        match &event {
+            Event::Gift(gift) => ensure!(gift.item.is_some(), "missing gift item"),
+            Event::MysteryBox(b) => ensure!(
+                b.r#box.is_some() && b.reward.is_some(),
+                "missing mystery box or reward"
+            ),
+            _ => {}
+        }
+        let sender = row.sender.unwrap_or_default();
+        let badge = sender.badge.unwrap_or_default();
         Ok(Self {
+            event,
             line: row.line.try_into()?,
             room_id: row.room_id,
             sequence: row.sequence,
             author: Author {
-                username: row.username,
-                avatar_url: row.avatar_url,
-                medal_name: row.medal_name,
-                medal_level: row.medal_level.try_into()?,
+                username: sender.name,
+                avatar_url: sender.avatar,
+                medal_name: badge.name,
+                medal_level: badge.level.try_into()?,
                 name_start: row.name_start.try_into()?,
                 name_end: row.name_end.try_into()?,
             },
@@ -119,7 +142,7 @@ impl TryFrom<OverlayMessage> for Message {
                     Ok(Emote {
                         start: e.start.try_into()?,
                         end: e.end.try_into()?,
-                        url: e.url,
+                        url: e.asset,
                     })
                 })
                 .collect::<Result<_>>()?,
@@ -267,16 +290,25 @@ impl Config {
                 "text roles must match logical lines"
             );
             ensure!(
-                self.text_roles.bytes().all(|b| b"ncags".contains(&b)),
+                self.text_roles
+                    .bytes()
+                    .all(|b| b"ncags01234567".contains(&b)),
                 "invalid text role"
             );
         }
-        ensure!(self.chat_messages.len() <= 100, "too many chat messages");
+        let mut statuses = 0;
         // 单次向前扫描；昵称和图片只能指向同一行的完整 UTF-8 区间。
         let mut lines = self.text.split('\n');
         let mut next = 0;
         let mut remaining = 64;
-        for row in &self.chat_messages {
+        for (index, row) in self.chat_messages.iter().enumerate() {
+            if matches!(row.event, Event::Status(_)) {
+                ensure!(
+                    statuses == index && statuses < MAX_STATUS,
+                    "invalid status prefix"
+                );
+                statuses += 1;
+            }
             ensure!(row.line >= next, "invalid chat message indices");
             let line = lines.nth(row.line - next).context("missing chat line")?;
             next = row.line + 1;
@@ -300,6 +332,10 @@ impl Config {
                 last = e.end;
             }
         }
+        ensure!(
+            self.chat_messages.len() - statuses <= MAX_FEED,
+            "too many chat messages"
+        );
         Ok(())
     }
 }

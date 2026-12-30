@@ -5,6 +5,7 @@ import (
 	"text/template/parse"
 
 	"arcana-world/internal/danmaku"
+	"arcana-world/internal/ipc/wire"
 	"arcana-world/internal/overlay"
 )
 
@@ -106,16 +107,16 @@ func (d eventData) MarkUsername(value string) string {
 // MarkBody 只在模板实际输出正文的区间内匹配平台提供的表情。
 func (d eventData) MarkBody(value string) string {
 	out := d.overlayOutput
-	if out.emptyBody || len(d.Emotes) == 0 || len(out.emotes) == overlay.MaxEmotesPerLine {
+	if !out.pictures || out.emptyBody || len(d.Emotes) == 0 || len(out.emotes) == overlay.MaxEmotesPerLine {
 		return value
 	}
 	base := out.Len()
 	if d.Emotes[0].Label == "" {
-		out.emotes = append(out.emotes, overlay.Emote{Start: base, End: base + len(value), URL: d.Emotes[0].URL})
+		out.emotes = append(out.emotes, &wire.OverlayEmote{Start: int32(base), End: int32(base + len(value)), Asset: d.Emotes[0].URL})
 		return value
 	}
 	for span, emote := range danmaku.MatchEmotes(value, d.Emotes) {
-		out.emotes = append(out.emotes, overlay.Emote{Start: base + span[0], End: base + span[1], URL: emote.URL})
+		out.emotes = append(out.emotes, &wire.OverlayEmote{Start: int32(base + span[0]), End: int32(base + span[1]), Asset: emote.URL})
 		if len(out.emotes) == overlay.MaxEmotesPerLine {
 			break
 		}

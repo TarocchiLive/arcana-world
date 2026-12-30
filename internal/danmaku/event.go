@@ -19,11 +19,12 @@ type Event struct {
 	Kind, User, UID, Text, Gift, CoinType string
 	Count                                 int64
 	Amount                                int64
-	Face                                  string `json:",omitempty"`
-	MedalName                             string `json:",omitempty"`
-	MedalLevel                            int64  `json:",omitempty"`
-	Mystery                               bool   `json:",omitempty"`
-	GuardUnit                             string `json:",omitempty"`
+	Face                                  string    `json:",omitempty"`
+	MedalName                             string    `json:",omitempty"`
+	MedalLevel                            int64     `json:",omitempty"`
+	Mystery                               bool      `json:",omitempty"`
+	GuardUnit                             string    `json:",omitempty"`
+	Purchase                              *Purchase `json:",omitempty"`
 	Time                                  time.Time
 	Deleted                               bool
 	Title                                 string       `json:",omitempty"`
@@ -79,10 +80,10 @@ type EventField struct {
 }
 
 type projection struct {
-	event          Event
-	identity, scID string
-	deletes        []string
-	batch          []projection
+	event                   Event
+	identity, receipt, scID string
+	deletes                 []string
+	batch                   []projection
 }
 
 func object(v any) map[string]any { m, _ := v.(map[string]any); return m }
@@ -103,7 +104,13 @@ func stringValue(v any) string {
 	}
 	return ""
 }
-func number(v any) int64 { n, _ := strconv.ParseInt(stringValue(v), 10, 64); return n }
+func number(v any) int64 {
+	n, err := strconv.ParseInt(stringValue(v), 10, 64)
+	if err != nil {
+		return 0
+	}
+	return n
+}
 func strong(v any) string {
 	s := stringValue(v)
 	if s == "0" {
@@ -200,10 +207,19 @@ func project(room int64, raw []byte) projection {
 		p.event.User, p.event.UID = stringValue(data["uname"]), stringValue(data["uid"])
 		p.event.Count, p.event.Amount, p.event.CoinType = number(data["num"]), number(data["total_coin"]), stringValue(data["coin_type"])
 		applySpeakerInfo(&p.event, data)
+		b := object(data["blind_gift"])
+		blind := blindGift{
+			id: itemID(b["original_gift_id"]), name: stringValue(b["original_gift_name"]),
+			price: number(b["original_gift_price"]), tip: number(b["gift_tip_price"]),
+		}
+		icon := publicImageURL(stringValue(object(data["gift_info"])["img_basic"]))
+		_, hasTotal := data["total_coin"]
+		applyWebGift(&p.event, itemID(data["giftId"]), icon, blind, number(data["price"]), hasTotal)
 		// 仅凭批次 ID 无法标识事件。必须有交易标识，并包含
 		// 增量和累计数量，以保留同一批次内的更新。
 		if tid := strong(data["tid"]); tid != "" {
 			batch := object(data["batch_combo_send"])
+			p.giftReceipt(tid, stringValue(data["timestamp"]), number(data["combo_total_coin"]))
 			p.identity = identity("gift", tid, stringValue(data["rnd"]), p.event.UID, stringValue(data["giftId"]), stringValue(data["timestamp"]), stringValue(data["num"]), stringValue(data["total_coin"]), stringValue(data["combo_num"]), stringValue(batch["batch_combo_num"]), stringValue(batch["combo_num"]), stringValue(batch["total_num"]))
 		}
 	case "SUPER_CHAT_MESSAGE", "SUPER_CHAT_MESSAGE_JPN":
@@ -237,7 +253,14 @@ func project(room int64, raw []byte) projection {
 		p.event.Gift, p.event.Count = stringValue(data["gift_name"]), number(data["num"])
 		p.event.GuardUnit = "月"
 		applySpeakerInfo(&p.event, data)
-		// 文档未提供交易 ID：保留无法确定是否重复的上舰记录。
+		tier := guardName(number(data["guard_level"]))
+		if tier == "" {
+			tier = p.event.Gift
+		}
+		if tier != "" {
+			purchase := &Purchase{Tier: tier, GiftID: itemID(data["gift_id"]), Price: max(0, number(data["price"]))}
+			p.setGuardPurchase(purchase, strong(data["payflow_id"]))
+		}
 	case "USER_TOAST_MSG_V2", "USER_TOAST_V2":
 		if data == nil {
 			return p
@@ -251,6 +274,7 @@ func project(room int64, raw []byte) projection {
 		p.event.Gift = guardName(number(guard["guard_level"]))
 		p.event.GuardUnit = stringValue(pay["unit"])
 		applySpeakerInfo(&p.event, data)
+		applyGuardToast(&p, guard, pay, object(data["gift_info"]), number(object(data["option"])["source"]))
 	default:
 		p = projectRoomEvent(p, cmd, root)
 		if p.event.Kind == "unknown" {
@@ -295,6 +319,9 @@ func applySpeakerInfo(event *Event, data map[string]any) {
 	for _, key := range [...]string{"user", "uinfo", "sender_uinfo"} {
 		user := object(data[key])
 		applySpeakerBase(event, object(user["base"]))
+		if masked, _ := object(user["anon"])["masked"].(bool); masked {
+			event.Mystery = true
+		}
 		medal := object(user["medal"])
 		applyMedal(event, stringValue(medal["name"]), number(medal["level"]))
 	}

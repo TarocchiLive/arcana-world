@@ -12,9 +12,7 @@ import (
 type overlayChatState struct {
 	entries       []danmaku.Event
 	disabled      []string
-	text          string
-	roles         string
-	messages      []overlay.ChatMessage
+	chat          overlay.Config
 	speakers      bool
 	cached        bool
 	cachedSummary overlaySummary
@@ -40,13 +38,13 @@ func (m *Model) syncOverlayChatSource() {
 	}
 	c.entries = entries
 	c.disabled = slices.Clone(m.config.OverlayDisabledEvents)
-	c.text, c.roles, c.messages = "", "", nil
+	c.chat = overlay.Config{}
 	c.cached, c.speakers = false, withSpeakers
 	if len(entries) == 0 {
 		return
 	}
 	var err error
-	c.text, c.roles, c.messages, err = m.outputTemplates.OverlayLines(entries, c.disabled, nil, len(entries), withSpeakers)
+	c.chat, err = m.outputTemplates.OverlayLines(entries, c.disabled, nil, len(entries), withSpeakers)
 	if err != nil {
 		m.warnOutputTemplates(err)
 	}
@@ -63,10 +61,10 @@ func (m *Model) overlayContent() overlay.Config {
 	c.cached, c.cachedSummary, c.cachedMode = true, summary, mode
 	c.content = overlay.Config{}
 	if mode != "danmaku" {
-		c.content.Text, c.content.TextRoles = presentation.OverlayStatus(m.room)
+		c.content = presentation.OverlayStatus(m.room)
 	}
 	if mode != "status" {
-		c.content.AppendChat(c.text, c.roles, c.messages)
+		c.content.AppendChat(c.chat)
 	}
 	return c.content
 }

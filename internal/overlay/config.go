@@ -15,7 +15,7 @@ const MaxTextBytes = 1024 * 1024
 // MaxChatMessages 限制浮层快照携带的弹幕条数；面板实际显示条数由高度和精美浮层的可见消息数决定。
 const MaxChatMessages = 100
 
-// Backend 标识独立渲染进程；空值兼容旧配置并归一化为原生后端。
+// Backend 标识独立渲染进程，缺省使用精美浮层。
 type Backend string
 
 const (
@@ -25,9 +25,9 @@ const (
 
 func (backend Backend) Normalize() (Backend, error) {
 	switch backend {
-	case "", BackendNative:
+	case BackendNative:
 		return BackendNative, nil
-	case BackendGPUI:
+	case "", BackendGPUI:
 		return BackendGPUI, nil
 	default:
 		return "", errors.New("overlay: invalid backend")
@@ -109,8 +109,8 @@ type Config struct {
 	Elegant  ElegantAppearance `json:"elegant"`
 	Text     string            `json:"text"`
 	// 只读快照，复制配置或调整外观时不必重新编码弹幕资料。
-	ChatMessages *chatMessages `json:"chat_messages,omitempty"`
-	// TextRoles 为每个逻辑行指定一个角色：n/c/a/g/s；空值表示普通文本。
+	ChatMessages *chatMessages `json:"-"`
+	// TextRoles 按逻辑行指定正文、金额色阶（0–7）或自定义配色（c/a/g/s）。
 	TextRoles       string   `json:"text_roles,omitempty"`
 	Colors          Colors   `json:"colors"`
 	Position        Position `json:"position"`
@@ -131,7 +131,12 @@ type Config struct {
 }
 
 func DefaultConfig() Config {
-	return Config{Backend: BackendNative, Elegant: DefaultElegantAppearance(), Text: "Arcana World", Colors: DefaultColors(), Position: Position{Anchor: Left, X: 0, Y: 0}, Width: 420, Height: 180, Padding: Insets{Top: 12, Right: 16, Bottom: 12, Left: 16}, Font: Font{Size: 16, Weight: 500}, Outline: true, TextAlpha: 1, BackgroundAlpha: .35}
+	return Config{
+		Backend: BackendGPUI, Elegant: DefaultElegantAppearance(), Text: "Arcana World", Colors: DefaultColors(),
+		Position: Position{Anchor: Left}, Width: 420, Height: 236,
+		Padding: Insets{Top: 12, Right: 16, Bottom: 12, Left: 16},
+		Font:    Font{Size: 14, Weight: 500}, Outline: true, TextAlpha: 1,
+	}
 }
 
 // UnmarshalJSON 保留调用方给定的文本默认值，但行角色和资料只适用于当前快照。
@@ -139,21 +144,14 @@ func (cfg *Config) UnmarshalJSON(data []byte) error {
 	type configJSON Config
 	decoded := configJSON(*cfg)
 	decoded.TextRoles = ""
-	decoded.Backend = BackendNative
 	decoded.Elegant = DefaultElegantAppearance()
-	frame := struct {
-		*configJSON
-		Messages []ChatMessage `json:"chat_messages"`
-	}{configJSON: &decoded}
+	// 显示器查询只接收静态配置；托管事件仅通过 Protobuf 传输。
+	decoded.ChatMessages = nil
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&frame); err != nil {
+	if err := decoder.Decode(&decoded); err != nil {
 		return err
 	}
-	if err := validateChatMessages(decoded.Text, frame.Messages); err != nil {
-		return err
-	}
-	decoded.ChatMessages = snapshotMessages(frame.Messages, 0)
 	*cfg = Config(decoded)
 	return nil
 }
@@ -193,7 +191,7 @@ func (cfg Config) Normalize() (Config, error) {
 	if cfg.Backend, err = cfg.Backend.Normalize(); err != nil {
 		return Config{}, err
 	}
-	if cfg.Elegant == (ElegantAppearance{}) && cfg.Backend == BackendNative {
+	if cfg.Elegant == (ElegantAppearance{}) {
 		cfg.Elegant = DefaultElegantAppearance()
 	}
 	if cfg.Elegant, err = cfg.Elegant.Normalize(); err != nil {
@@ -241,14 +239,20 @@ func (cfg Config) Normalize() (Config, error) {
 	if len(cfg.Text) > MaxTextBytes {
 		return Config{}, errors.New("overlay: repaired text exceeds the 1 MiB rendering limit")
 	}
-	if cfg.TextRoles != "" {
+	if cfg.TextRoles != "" || cfg.ChatMessages != nil {
 		if len(cfg.TextRoles) != strings.Count(cfg.Text, "\n")+1 {
 			return Config{}, errors.New("overlay: text roles must match logical lines")
 		}
+		if m := cfg.ChatMessages; m != nil {
+			if m.customRoles != "" && len(m.customRoles) != len(cfg.TextRoles) {
+				return Config{}, errors.New("overlay: custom roles must match logical lines")
+			}
+			if int(m.rows[len(m.rows)-1].Line) >= len(cfg.TextRoles) {
+				return Config{}, errors.New("overlay: missing text for chat message")
+			}
+		}
 		for i := range cfg.TextRoles {
-			switch cfg.TextRoles[i] {
-			case 'n', 'c', 'a', 'g', 's':
-			default:
+			if strings.IndexByte("ncags01234567", cfg.TextRoles[i]) < 0 {
 				return Config{}, errors.New("overlay: invalid text role")
 			}
 		}

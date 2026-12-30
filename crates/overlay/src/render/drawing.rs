@@ -1,7 +1,7 @@
 //! 屏幕和按需截图共用一套逻辑坐标。正常绘制只提交图元、字形和原始图片。
 use super::{
     avatar::Image,
-    layout::{Layout, Span, Text},
+    layout::{Layout, Span, Text, Treatment},
 };
 use crate::config::{Color, Style};
 use gpui_kit::gpui::{
@@ -236,48 +236,92 @@ impl Message<'_> {
     pub fn paint(&self, p: &mut impl Paint, style: &Style, bounds: Rect, scale: f32) {
         let layout = self.layout;
         let q = &style.elegant;
-        let left = bounds.left().as_f32();
-        let top = bounds.top().as_f32();
+        let left = bounds.left().as_f32() + layout.inset;
+        let top = bounds.top().as_f32() + layout.inset;
+        let light = style.colors.background.light();
+        let accent = match layout.treatment {
+            Treatment::Product | Treatment::PaidMessage => {
+                let accent = style.colors.foreground(self.role);
+                let radius = (layout.line_height * 0.6).min(layout.height / 2.);
+                // 用户自选的浅色也要衬得住白字。
+                p.quad(bounds, radius, accent, 1.);
+                if accent.light() {
+                    p.quad(bounds, radius, Color(0), 0.32);
+                }
+                Color(0xffffff)
+            }
+            Treatment::Notice => {
+                if light {
+                    Color(0x176392)
+                } else {
+                    Color(0x93d9ff)
+                }
+            }
+            _ => style.colors.foreground(self.role),
+        };
         let side = layout.avatar_size;
-        let first = top + layout.line_height.max(side) / 2.;
+        let first = top
+            + if layout.is_card() {
+                layout.line_height
+            } else {
+                layout.line_height.max(side)
+            } / 2.;
+        let product_center = first + layout.step / 2.;
         let solid = |color| Ink::Solid(color, 1.);
         if side > 0. {
-            let avatar = rect(left, top, side, side);
+            let center = if matches!(layout.treatment, Treatment::Product) {
+                product_center
+            } else {
+                first
+            };
+            let avatar = rect(left, center - side / 2., side, side);
             if let Some(image) = self.avatar {
                 p.image(avatar, image, true);
             } else {
+                let initial_ink = if self.fallback.light() {
+                    Color(0x161822)
+                } else {
+                    Color(0xffffff)
+                };
                 p.quad(avatar, side / 2., self.fallback, 1.);
                 if let Some(initial) = &layout.initial {
                     text(
                         p,
                         initial,
                         left + (side - initial.layout.width.as_f32()) / 2.,
-                        top + side / 2.,
-                        solid(Color(0xffffff)),
+                        center,
+                        solid(initial_ink),
                         0.,
                     );
                 }
             }
         }
-        let color = style.colors.foreground(self.role);
-        let [_, r, g, b] = style.colors.background.0.to_be_bytes();
-        let light = r as u32 * 299 + g as u32 * 587 + b as u32 * 114 > 150000;
-        let nickname = if color != style.colors.text {
-            color
-        } else if light {
-            Color(0x127340)
+        let color = if matches!(layout.treatment, Treatment::Notice) {
+            style.colors.text
         } else {
-            Color(0x80e5af)
+            accent
         };
-        let gradient =
-            self.latest && q.gradient && self.role == b'n' && style.colors.text.0 == 0xffffff;
-        let edge = if style.outline {
+        let nickname = if layout.is_card() {
+            Ink::Solid(Color(0xffffff), 0.8)
+        } else if accent != style.colors.text {
+            solid(accent)
+        } else if light {
+            solid(Color(0x127340))
+        } else {
+            solid(Color(0x80e5af))
+        };
+        let gradient = matches!(layout.treatment, Treatment::Plain)
+            && self.latest
+            && q.gradient
+            && self.role == b'n'
+            && style.colors.text.0 == 0xffffff;
+        let edge = if style.outline && !layout.is_card() {
             (0.55 * scale).ceil() / scale
         } else {
             0.
         };
         for (i, line) in layout.lines.iter().enumerate() {
-            let y = first + i as f32 * (layout.line_height + q.line_spacing);
+            let y = first + i as f32 * layout.step;
             for (offset, span) in &line.spans {
                 let x = left + offset;
                 match span {
@@ -289,10 +333,46 @@ impl Message<'_> {
                                 left,
                                 width: bounds.size.width.as_f32(),
                             }
+                        } else if t.nickname {
+                            nickname
                         } else {
-                            solid(if t.nickname { nickname } else { color })
+                            solid(color)
                         };
                         text(p, t, x, y, ink, edge);
+                    }
+                    Span::Tag { label, padding } => {
+                        let h = label.layout.font_size.as_f32() * 1.54;
+                        let ink = if accent.light() {
+                            Color(0x161822)
+                        } else {
+                            Color(0xffffff)
+                        };
+                        p.quad(rect(x, y - h / 2., span.width(), h), h * 0.32, accent, 1.);
+                        text(p, label, x + padding, y, solid(ink), 0.);
+                    }
+                    Span::Amount(amount) => text(p, amount, x, y, solid(accent), edge),
+                    Span::Product {
+                        text: count,
+                        image,
+                        side,
+                        gap,
+                    } => {
+                        let mut left = x;
+                        if let Some(count) = count {
+                            text(p, count, left, product_center, solid(color), 0.);
+                            left += count.layout.width.as_f32() + gap;
+                        }
+                        if let Some(image) = image {
+                            let pixels = image.size(0);
+                            let scale = side / pixels.width.0.max(pixels.height.0) as f32;
+                            let w = pixels.width.0 as f32 * scale;
+                            let h = pixels.height.0 as f32 * scale;
+                            p.image(
+                                rect(left + (side - w) / 2., product_center - h / 2., w, h),
+                                image,
+                                false,
+                            );
+                        }
                     }
                     Span::Emote { image, width } => {
                         let s = image.size(0);

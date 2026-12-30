@@ -28,7 +28,7 @@ type LiveOutput struct {
 	panel       *overlay.Manager
 	voice       *liveVoice
 	templates   *presentation.TemplateSet
-	previewChat overlay.ChatPreview
+	previewChat presentation.ChatPreview
 }
 
 // 播报游标由轮询协程独占。重新配置浮层不重播历史，替换播报器则重新建立基线。
@@ -105,7 +105,7 @@ func (f *LiveOutput) Close() error {
 	f.pause()
 	err := f.StopVoice()
 	f.Preview = false
-	f.previewChat = overlay.ChatPreview{}
+	f.previewChat = presentation.ChatPreview{}
 	f.templates = nil
 	if f.panel != nil {
 		err = errors.Join(err, f.panel.Close())
@@ -125,7 +125,7 @@ func (f *LiveOutput) Configure(ctx context.Context, s *store.Store, c config.Con
 	}
 	listening := source.AccountUID != "" && source.AccountUID == c.ActiveUID
 	voiceErr := f.configureVoice(ctx, s, &c, source.Generation, speak && listening)
-	base, panelErr := f.configurePanel(ctx, c.Overlay, room, executable)
+	base, panelErr := f.configurePanel(ctx, c.Overlay, room, executable, c.Proxy)
 	result := errors.Join(voiceErr, panelErr)
 	if f.panel == nil && f.voice == nil {
 		return result
@@ -170,7 +170,7 @@ func (f *LiveOutput) configureVoice(ctx context.Context, s *store.Store, c *conf
 	return previous
 }
 
-func (f *LiveOutput) configurePanel(ctx context.Context, settings overlay.Settings, room *domain.Room, executable string) (overlay.Config, error) {
+func (f *LiveOutput) configurePanel(ctx context.Context, settings overlay.Settings, room *domain.Room, executable, proxy string) (overlay.Config, error) {
 	var previous error
 	if f.panel != nil {
 		switch {
@@ -185,21 +185,21 @@ func (f *LiveOutput) configurePanel(ctx context.Context, settings overlay.Settin
 	}
 	if !settings.Enabled {
 		f.Preview = false
-		f.previewChat = overlay.ChatPreview{}
+		f.previewChat = presentation.ChatPreview{}
 		return overlay.Config{}, previous
 	}
 	base := settings.Config("")
 	if f.Preview {
-		base.SetPreviewChat(&f.previewChat, time.Now())
+		f.previewChat.Apply(&base, time.Now())
 	} else {
-		f.previewChat = overlay.ChatPreview{}
+		f.previewChat = presentation.ChatPreview{}
 		if settings.Content != "danmaku" {
-			base.Text, base.TextRoles = presentation.OverlayStatus(room)
+			base.CopyChatContent(presentation.OverlayStatus(room))
 		}
 	}
 	var err error
 	if f.panel == nil {
-		f.panel, err = overlay.Start(ctx, overlay.Options{Executable: executable, Config: base, Moved: f.OverlayMoved})
+		f.panel, err = StartOverlay(ctx, overlay.Options{Executable: executable, Config: base, Moved: f.OverlayMoved}, proxy)
 	} else if err = f.panel.SetConfig(base); err != nil {
 		// 配置被拒绝时不能继续展示上一账号的内容。
 		err = errors.Join(err, f.panel.Close())
@@ -207,7 +207,7 @@ func (f *LiveOutput) configurePanel(ctx context.Context, settings overlay.Settin
 	}
 	if err != nil {
 		f.Preview = false
-		f.previewChat = overlay.ChatPreview{}
+		f.previewChat = presentation.ChatPreview{}
 	}
 	return base, errors.Join(previous, err)
 }
@@ -215,11 +215,11 @@ func (f *LiveOutput) configurePanel(ctx context.Context, settings overlay.Settin
 func (chat *panelChat) render(templates *presentation.TemplateSet, entries []danmaku.Event, report func(error)) overlay.Config {
 	cfg := chat.base
 	withSpeakers := cfg.Backend == overlay.BackendGPUI
-	text, roles, messages, err := templates.OverlayLines(entries, chat.disabled, chat.blocked, chat.limit, withSpeakers)
+	content, err := templates.OverlayLines(entries, chat.disabled, chat.blocked, chat.limit, withSpeakers)
 	if err != nil {
 		report(err)
 	}
-	cfg.AppendChat(text, roles, messages)
+	cfg.AppendChat(content)
 	return cfg
 }
 
@@ -376,7 +376,7 @@ func (f *LiveOutput) watch(ctx context.Context, l *danmaku.Listener, h *danmaku.
 			preview = false
 		case <-rotate:
 			cfg := f.panel.Snapshot()
-			cfg.SetPreviewChat(&f.previewChat, time.Now())
+			f.previewChat.Apply(&cfg, time.Now())
 			report(f.panel.SetConfig(cfg))
 			previewTimer.Reset(time.Until(f.previewChat.Next()))
 		case <-tick:
