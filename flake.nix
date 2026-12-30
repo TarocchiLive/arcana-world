@@ -10,14 +10,13 @@
   outputs = { nixpkgs, rust-overlay, ... }:
     let
       systems = [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ];
-      perSystem = nixpkgs.lib.genAttrs systems (system:
-        let pkgs = nixpkgs.legacyPackages.${system}; in
-        import ./nix {
-          inherit pkgs systems;
-          version = "0.4.8";
-          vendorHash = "sha256-pczP2+cgD4jM1R+HnSOEL9PqIaquqJ8yU9LT3PIhtlI=";
-          rust = (rust-overlay.lib.mkRustBin { } pkgs).fromRustupToolchainFile ./rust-toolchain.toml;
-        });
+      mkOutputs = pkgs: import ./nix {
+        inherit pkgs systems;
+        version = "0.4.8";
+        vendorHash = "sha256-uqnSAS0zQIvnDxYP+mW1UpzK7uw8pii6ehl91ndpp2E=";
+        rust = (rust-overlay.lib.mkRustBin { } pkgs).fromRustupToolchainFile ./rust-toolchain.toml;
+      };
+      perSystem = nixpkgs.lib.genAttrs systems (system: mkOutputs nixpkgs.legacyPackages.${system});
     in {
       packages = builtins.mapAttrs (_: outputs: outputs.packages) perSystem;
       apps = builtins.mapAttrs (_: outputs: outputs.apps) perSystem;
