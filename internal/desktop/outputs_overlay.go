@@ -14,6 +14,7 @@ func encodeOverlay(s overlay.Settings) *wire.Overlay {
 	a, c := s.Elegant, s.Colors
 	return &wire.Overlay{
 		Enabled: s.Enabled, Elegant: s.Backend == overlay.BackendGPUI, Content: s.Content,
+		MessageExpiryEnabled: s.MessageExpiryEnabled, MessageLifetimeSeconds: int32(s.MessageLifetimeSeconds),
 		Anchor: int32(s.Position.Anchor.Index()), Width: s.Width, Height: s.Height, X: s.Position.X, Y: s.Position.Y,
 		Padding: []float64{s.Padding.Top, s.Padding.Right, s.Padding.Bottom, s.Padding.Left},
 		Font:    s.Font.Family, Size: s.Font.Size, Weight: int32(s.Font.Weight), Italic: s.Font.Italic, Outline: s.Outline,
@@ -50,6 +51,7 @@ func decodeOverlay(d *wire.Overlay, s overlay.Settings) (overlay.Settings, error
 	}
 	setDisplaySelection(&s, d)
 	s.Enabled, s.Content = d.Enabled, d.Content
+	s.MessageExpiryEnabled, s.MessageLifetimeSeconds = d.MessageExpiryEnabled, int(d.MessageLifetimeSeconds)
 	s.Position = overlay.Position{Anchor: anchors[d.Anchor], X: d.X, Y: d.Y}
 	s.Width, s.Height = d.Width, d.Height
 	s.Padding = overlay.Insets{Top: d.Padding[0], Right: d.Padding[1], Bottom: d.Padding[2], Left: d.Padding[3]}

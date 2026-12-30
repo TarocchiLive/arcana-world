@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	snapshotCapability = "snapshot-v3"
+	snapshotCapability = "snapshot-v4"
 	dropCapability     = "drop-v1"
 )
 
@@ -44,6 +44,9 @@ func writeConfig(enc *ipc.Encoder, w io.Writer, cfg Config) error {
 		Background: cfg.Colors.Background, Foreground: cfg.Colors.Text,
 		Accents:      accents[:4],
 		ChatMessages: cfg.ChatMessages.wireMessages(),
+	}
+	if cfg.MessageExpiryEnabled {
+		s.MessageLifetimeSeconds = int32(cfg.MessageLifetimeSeconds)
 	}
 	if cfg.Backend == BackendGPUI {
 		if m := cfg.ChatMessages; m != nil && m.cardPalette != nil {
@@ -88,6 +91,11 @@ func readNativeConfig(r io.Reader) (Config, error) {
 		DisplayID: s.DisplayId, Output: s.Output,
 		Colors: Colors{Background: s.Background, Text: s.Foreground, Captain: s.Accents[0], Admiral: s.Accents[1], Governor: s.Accents[2], SuperChat: s.Accents[3]},
 	}
+	cfg.MessageExpiryEnabled = s.MessageLifetimeSeconds != 0
+	cfg.MessageLifetimeSeconds = int(s.MessageLifetimeSeconds)
+	if !cfg.MessageExpiryEnabled {
+		cfg.MessageLifetimeSeconds = DefaultConfig().MessageLifetimeSeconds
+	}
 	// Protobuf 不区分空列表和未指定；显式空列表必须保持隐藏，而非回退到默认屏。
 	if s.ExplicitDisplays {
 		cfg.Displays = "[]"
@@ -102,9 +110,8 @@ func readNativeConfig(r io.Reader) (Config, error) {
 		return Config{}, errors.New("overlay: display list without explicit selection")
 	}
 	if len(s.ChatMessages) > 0 {
-		var err error
-		cfg.Text, err = nativeText(s.Text, s.ChatMessages)
-		if err != nil {
+		cfg.ChatMessages = &chatMessages{rows: s.ChatMessages}
+		if err := cfg.PrepareNativeText(); err != nil {
 			return Config{}, err
 		}
 	}

@@ -178,7 +178,8 @@ func (state *winState) render() error {
 	// 仅移动窗口时复用已提交的像素，不重新整形文字、扫描 alpha 或上传位图。
 	prior := state.paintedConfig
 	if state.painted && prior.Text == state.cfg.Text && prior.Font == state.cfg.Font &&
-		prior.TextRoles == state.cfg.TextRoles && prior.Colors == state.cfg.Colors && prior.Outline == state.cfg.Outline &&
+		prior.TextRoles == state.cfg.TextRoles && prior.TextFade == state.cfg.TextFade &&
+		prior.Colors == state.cfg.Colors && prior.Outline == state.cfg.Outline &&
 		prior.TextAlpha == state.cfg.TextAlpha && prior.BackgroundAlpha == state.cfg.BackgroundAlpha &&
 		state.paintedSize == state.size && state.paintedRect == state.textRect && state.paintedFontHeight == state.fontHeight {
 		ok, _, err := winSetWindowPos.Call(state.window, ^uintptr(0), uintptr(state.position.X), uintptr(state.position.Y), 0, 0, 0x0051)

@@ -109,7 +109,8 @@ func (cfg *Config) AppendChat(chat Config) {
 	for _, row := range feed {
 		rows = append(rows, &wire.OverlayMessage{
 			Line: row.Line + int32(offset), Sender: row.Sender, Event: row.Event,
-			RoomId: row.RoomId, Sequence: row.Sequence, NameStart: row.NameStart, NameEnd: row.NameEnd, Emotes: row.Emotes,
+			ReceivedAtMs: row.ReceivedAtMs,
+			RoomId:       row.RoomId, Sequence: row.Sequence, NameStart: row.NameStart, NameEnd: row.NameEnd, Emotes: row.Emotes,
 		})
 	}
 	custom := chat.ChatMessages.customRoles

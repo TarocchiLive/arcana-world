@@ -16,7 +16,7 @@ use crate::{
 use animation::Plan;
 use anyhow::{Context as _, Result};
 use gpui_kit::gpui::{
-    Bounds, ContentMask, Context, Interactivity, IntoElement, Pixels, Point, Render, Window,
+    Bounds, ContentMask, Context, Interactivity, IntoElement, Pixels, Point, Render, Task, Window,
     canvas, div, point, prelude::*, px, size,
 };
 use std::{rc::Rc, time::Instant};
@@ -99,6 +99,7 @@ struct Missing {
 
 struct Row {
     index: usize,
+    expires_at_ms: Option<i64>,
     layout: Layout,
     avatar: Option<Image>,
     fallback: Color,
@@ -137,6 +138,9 @@ pub struct Panel {
     plan: Plan,
     generation: u64,
     presented: Instant,
+    presented_ms: i64,
+    next_expiry_ms: Option<i64>,
+    expiry_wake: Option<(i64, Task<()>)>,
 }
 
 impl Panel {
@@ -168,6 +172,9 @@ impl Panel {
             plan: Plan::Instant,
             generation: 0,
             presented: now,
+            presented_ms: 0,
+            next_expiry_ms: None,
+            expiry_wake: None,
         }
     }
 
@@ -314,7 +321,9 @@ impl Panel {
         if progress >= 1. && row.phase == Phase::Leave {
             return None;
         }
-        let pos = row.position(progress, self.plan);
+        let mut pos = row.position(progress, self.plan);
+        // 在绘制时叠加渐隐，不把衰减后的透明度当作下一次滚动的起点。
+        pos.alpha *= row.lifetime_alpha(self.presented_ms);
         let y = pos.visible_y(self.scale, row.layout.height, clip.size.height.as_f32())?;
         Some((
             Bounds::new(
@@ -354,7 +363,17 @@ impl Panel {
 impl Render for Panel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let now = Instant::now();
-        if self.previous.is_some() || self.scale == 0. {
+        if self.cfg.style.message_lifetime_seconds > 0 {
+            self.presented_ms = jiff::Timestamp::now().as_millisecond();
+        }
+        let expired = self
+            .next_expiry_ms
+            .is_some_and(|at| at <= self.presented_ms);
+        if expired {
+            self.rows
+                .retain(|row| row.expires_at_ms.is_none_or(|at| at > self.presented_ms));
+        }
+        if self.previous.is_some() || self.scale == 0. || expired {
             self.rebuild(window, cx, now);
         } else {
             self.scale = window.scale_factor();
@@ -376,12 +395,15 @@ impl Render for Panel {
             }
             self.rows.pop();
         }
-        if (t < 1. && self.transition != Transition::Opening) || self.visibility.time(now) < 1. {
+        let visibility = self.visibility.value(now);
+        if (t < 1. && self.transition != Transition::Opening)
+            || self.visibility.time(now) < 1.
+            || self.animate_expiry(visibility, cx)
+        {
             window.request_animation_frame();
         }
         let origin = self.origin();
         let entity = cx.entity();
-        let visibility = self.visibility.value(now);
         let content = canvas(
             |_, _, _| (),
             move |bounds, (), window, cx| {

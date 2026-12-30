@@ -73,6 +73,9 @@ func (t *TemplateSet) overlayLines(entries []danmaku.Event, disabled []string, b
 		}
 		data := eventData{Event: event, english: t.english}
 		row := &wire.OverlayMessage{RoomId: event.RoomID, Sequence: event.Sequence}
+		if !event.Time.IsZero() {
+			row.ReceivedAtMs = event.Time.UnixMilli()
+		}
 		role := data.overlayEvent(row, pictures)
 		if row.GetNotice() == nil {
 			row.Sender = data.overlaySpeaker(pictures)

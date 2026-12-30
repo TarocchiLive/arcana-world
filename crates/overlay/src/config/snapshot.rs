@@ -77,6 +77,7 @@ impl TryFrom<OverlaySnapshot> for Config {
                 text_alpha: frame.text_alpha as f32,
                 background_alpha: frame.background_alpha as f32,
                 outline: frame.outline,
+                message_lifetime_seconds: frame.message_lifetime_seconds,
                 elegant: Appearance {
                     show_in_taskbar: q.show_in_taskbar,
                     alignment: q.alignment,
@@ -127,6 +128,7 @@ impl TryFrom<OverlayMessage> for Message {
             line: row.line.try_into()?,
             room_id: row.room_id,
             sequence: row.sequence,
+            received_at_ms: row.received_at_ms,
             author: Author {
                 username: sender.name,
                 avatar_url: sender.avatar,
@@ -238,6 +240,10 @@ impl Config {
                 "macOS requires a display ID, not an output name"
             );
         }
+        ensure!(
+            (0..=600).contains(&style.message_lifetime_seconds),
+            "message_lifetime_seconds must be in 0..600"
+        );
         let q = &style.elegant;
         ensure!(
             matches!(q.alignment.as_str(), "left" | "center" | "right"),

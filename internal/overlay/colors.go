@@ -109,6 +109,7 @@ func (colors Colors) amountPalette() [8]string {
 type TextRun struct {
 	Start, End int
 	RGB        uint32
+	Opacity    byte
 }
 
 // TextRuns 将归一化的配置解析为相邻的着色区间。
@@ -117,8 +118,8 @@ func (cfg Config) TextRuns() []TextRun {
 		return nil
 	}
 	text, _ := ParseColor(cfg.Colors.Text)
-	if cfg.TextRoles == "" {
-		return []TextRun{{End: len(cfg.Text), RGB: text}}
+	if cfg.TextRoles == "" && cfg.TextFade == "" {
+		return []TextRun{{End: len(cfg.Text), RGB: text, Opacity: 255}}
 	}
 	palette := cfg.Colors.amountPalette()
 	var rgbByRole [128]uint32
@@ -130,9 +131,13 @@ func (cfg Config) TextRuns() []TextRun {
 	for i, color := range palette {
 		rgbByRole['0'+i], _ = ParseColor(color)
 	}
-	runs := make([]TextRun, 0, len(cfg.TextRoles))
+	lines := len(cfg.TextRoles)
+	if lines == 0 {
+		lines = strings.Count(cfg.Text, "\n") + 1
+	}
+	runs := make([]TextRun, 0, lines)
 	start := 0
-	for _, role := range []byte(cfg.TextRoles) {
+	for line := range lines {
 		if start == len(cfg.Text) {
 			break
 		}
@@ -140,11 +145,17 @@ func (cfg Config) TextRuns() []TextRun {
 		if newline := strings.IndexByte(cfg.Text[start:], '\n'); newline >= 0 {
 			end = start + newline + 1
 		}
-		rgb := rgbByRole[role]
-		if n := len(runs); n > 0 && runs[n-1].RGB == rgb {
+		rgb, opacity := text, byte(255)
+		if cfg.TextRoles != "" {
+			rgb = rgbByRole[cfg.TextRoles[line]]
+		}
+		if line < len(cfg.TextFade) {
+			opacity -= cfg.TextFade[line]
+		}
+		if n := len(runs); n > 0 && runs[n-1].RGB == rgb && runs[n-1].Opacity == opacity {
 			runs[n-1].End = end
 		} else {
-			runs = append(runs, TextRun{Start: start, End: end, RGB: rgb})
+			runs = append(runs, TextRun{Start: start, End: end, RGB: rgb, Opacity: opacity})
 		}
 		start = end
 	}

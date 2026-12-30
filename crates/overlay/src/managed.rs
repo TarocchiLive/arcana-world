@@ -176,7 +176,7 @@ pub fn serve() -> Result<()> {
     let mut out = output()?;
     write(
         &mut out,
-        Body::Hello(hello("overlay-gpui", &["snapshot-v3", "drop-v1"])),
+        Body::Hello(hello("overlay-gpui", &["snapshot-v4", "drop-v1"])),
     )?;
     let (tx, rx) = match initialize() {
         Ok(channels) => channels,

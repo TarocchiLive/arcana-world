@@ -7,22 +7,24 @@ import (
 
 // Settings 保存展示偏好，不包含动态渲染文本。
 type Settings struct {
-	Backend         Backend           `json:"backend"`
-	Elegant         ElegantAppearance `json:"elegant"`
-	Enabled         bool              `json:"enabled"`
-	Content         string            `json:"content"`
-	Position        Position          `json:"position"`
-	Width           float64           `json:"width"`
-	Height          float64           `json:"height"`
-	Padding         Insets            `json:"padding"`
-	Font            Font              `json:"font"`
-	Outline         bool              `json:"outline"`
-	TextAlpha       float64           `json:"text_alpha"`
-	BackgroundAlpha float64           `json:"background_alpha"`
-	Colors          Colors            `json:"colors"`
-	DisplayID       uint32            `json:"display_id"`
-	Output          string            `json:"output"`
-	Displays        []string          `json:"displays"`
+	Backend                Backend           `json:"backend"`
+	Elegant                ElegantAppearance `json:"elegant"`
+	Enabled                bool              `json:"enabled"`
+	Content                string            `json:"content"`
+	MessageExpiryEnabled   bool              `json:"message_expiry_enabled"`
+	MessageLifetimeSeconds int               `json:"message_lifetime_seconds"`
+	Position               Position          `json:"position"`
+	Width                  float64           `json:"width"`
+	Height                 float64           `json:"height"`
+	Padding                Insets            `json:"padding"`
+	Font                   Font              `json:"font"`
+	Outline                bool              `json:"outline"`
+	TextAlpha              float64           `json:"text_alpha"`
+	BackgroundAlpha        float64           `json:"background_alpha"`
+	Colors                 Colors            `json:"colors"`
+	DisplayID              uint32            `json:"display_id"`
+	Output                 string            `json:"output"`
+	Displays               []string          `json:"displays"`
 }
 
 func DefaultSettings() Settings {
@@ -30,7 +32,8 @@ func DefaultSettings() Settings {
 	return Settings{
 		Backend: cfg.Backend, Elegant: cfg.Elegant,
 		Content: "danmaku", Position: cfg.Position,
-		Width: cfg.Width, Height: cfg.Height, Padding: cfg.Padding, Font: cfg.Font,
+		MessageLifetimeSeconds: cfg.MessageLifetimeSeconds,
+		Width:                  cfg.Width, Height: cfg.Height, Padding: cfg.Padding, Font: cfg.Font,
 		Outline:   cfg.Outline,
 		TextAlpha: cfg.TextAlpha, BackgroundAlpha: cfg.BackgroundAlpha,
 		Colors:    cfg.Colors,
@@ -130,6 +133,7 @@ func (s Settings) Config(text string) Config {
 	return Config{
 		Backend: s.Backend, Elegant: s.Elegant,
 		Text: text, Position: s.Position,
+		MessageExpiryEnabled: s.MessageExpiryEnabled, MessageLifetimeSeconds: s.MessageLifetimeSeconds,
 		Width: s.Width, Height: s.Height, Padding: s.Padding, Font: s.Font,
 		Outline:   s.Outline,
 		TextAlpha: s.TextAlpha, BackgroundAlpha: s.BackgroundAlpha,

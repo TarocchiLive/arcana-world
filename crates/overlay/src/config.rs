@@ -82,6 +82,7 @@ pub struct Message {
     pub line: usize,
     pub room_id: i64,
     pub sequence: u64,
+    pub received_at_ms: i64,
     pub emotes: Vec<Emote>,
     #[serde(flatten)]
     pub author: Author,
@@ -95,6 +96,7 @@ impl Default for Message {
             line: 0,
             room_id: 0,
             sequence: 0,
+            received_at_ms: 0,
             emotes: Vec::new(),
             author: Author::default(),
         }
@@ -155,6 +157,7 @@ pub struct Style {
     pub text_alpha: f32,
     pub background_alpha: f32,
     pub outline: bool,
+    pub message_lifetime_seconds: i32,
     pub elegant: Appearance,
 }
 
@@ -167,6 +170,7 @@ impl Default for Style {
             text_alpha: 1.,
             background_alpha: 0.35,
             outline: true,
+            message_lifetime_seconds: 0,
             elegant: Appearance::default(),
         }
     }
@@ -353,6 +357,20 @@ impl Default for Appearance {
     }
 }
 impl Config {
+    pub fn entry_duration_ms(&self) -> u64 {
+        let q = &self.style.elegant;
+        if self.reduced_motion || !q.animation_enabled {
+            return 0;
+        }
+        // 短时消息也要留出阅读和渐隐时间，入场最多占显示时长的三分之一。
+        if self.style.message_lifetime_seconds > 0 {
+            return q
+                .animation_duration_ms
+                .min(self.style.message_lifetime_seconds as u64 * 1000 / 3);
+        }
+        q.animation_duration_ms
+    }
+
     pub fn frame(&self, bounds: Bounds<Pixels>) -> Bounds<Pixels> {
         let anchor = &self.position.anchor;
         let axis = |available: Pixels, offset: f32, start: &str, end: &str| {

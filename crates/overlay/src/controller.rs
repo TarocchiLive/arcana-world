@@ -76,12 +76,11 @@ fn cadence(
     received: Instant,
     can_scroll: bool,
 ) -> Instant {
-    let q = &next.style.elegant;
-    let duration = if next.reduced_motion || !q.animation_enabled {
-        0
-    } else {
-        q.animation_duration_ms
-    };
+    let duration = next.entry_duration_ms();
+    // 逐条计时从接收开始，只等上一轮入场结束。
+    if next.style.message_lifetime_seconds > 0 {
+        return shown + Duration::from_millis(duration);
+    }
     let single = can_scroll
         && if let Some(previous) = old.feed().last() {
             next.feed().iter().rev().nth(1).is_some_and(|m| {
@@ -420,13 +419,14 @@ impl Controller {
                     .replace(now)
                     .is_none_or(|last| now.duration_since(last) >= Duration::from_millis(650));
                 if !urgent && let Some(last) = shown {
-                    let scroll = *can_scroll.get_or_insert_with(|| {
-                        self.windows.iter().all(|(_, handle)| {
-                            handle
-                                .read_with(cx, |view, _| view.can_scroll())
-                                .unwrap_or(false)
-                        })
-                    });
+                    let scroll = cfg.style.message_lifetime_seconds == 0
+                        && *can_scroll.get_or_insert_with(|| {
+                            self.windows.iter().all(|(_, handle)| {
+                                handle
+                                    .read_with(cx, |view, _| view.can_scroll())
+                                    .unwrap_or(false)
+                            })
+                        });
                     let deadline = cadence(&self.cfg, &cfg, last, now, scroll || quiet);
                     if now < deadline {
                         pending = Some((cfg, deadline));

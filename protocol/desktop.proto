@@ -197,6 +197,7 @@ message Overlay {
   double border = 28; double shadow = 29; bool animate = 30; int32 duration = 31;
   double distance = 32; bool idle_hide = 33; int32 timeout = 34; bool taskbar = 35;
   repeated string displays = 36; bool explicit_displays = 37;
+  bool message_expiry_enabled = 38; int32 message_lifetime_seconds = 39;
 }
 message Voice {
   bool enabled = 1; string provider = 2; int32 volume = 3; repeated Provider providers = 4;

@@ -61,6 +61,7 @@ impl Typesetter<'_> {
         let position = Position { y: 0., alpha: 0. };
         Row {
             index,
+            expires_at_ms: entry.expires_at_ms,
             layout,
             avatar,
             fallback: Color(palette[slot]),
@@ -97,15 +98,17 @@ impl Typesetter<'_> {
 impl Panel {
     pub(super) fn rebuild(&mut self, window: &mut Window, cx: &mut App, now: Instant) {
         let prev = self.previous.take();
+        // 仅到期时仍使用原快照的行号，不重播入场，也不中断其他行尚未走完的动画。
+        let expiring = prev.is_none() && self.scale != 0.;
         let cfg = &self.cfg;
         let q = &cfg.style.elegant;
         let scale = window.scale_factor();
         let same_size = scale == self.scale
             && prev
                 .as_ref()
-                .is_some_and(|p| p.width == cfg.width && p.height == cfg.height);
+                .is_none_or(|p| p.width == cfg.width && p.height == cfg.height);
         let reuse = same_size
-            && prev.as_ref().is_some_and(|p| {
+            && prev.as_ref().is_none_or(|p| {
                 let old = &p.style.elegant;
                 p.style.font == cfg.style.font
                     && p.style.padding == cfg.style.padding
@@ -116,7 +119,11 @@ impl Panel {
                     && old.max_lines == q.max_lines
                     && old.alignment == q.alignment
             });
-        let plan = self.animation_plan(prev.as_deref(), same_size);
+        let plan = if expiring {
+            Plan::Instant
+        } else {
+            self.animation_plan(prev.as_deref(), same_size)
+        };
         self.scale = scale;
         let (_, _, width, height) = self.content();
         let before = prev
@@ -147,15 +154,27 @@ impl Panel {
         let progress = self.progress(now);
         let mut y = height;
         let mut order = ScrollOrder::default();
-        for (index, &entry) in entries.iter().enumerate().rev().take(q.max_messages) {
-            let latest = index + 1 == entries.len();
+        // 退场行已有滚动或换页动画驱动，离屏后不应再为它们唤醒窗口。
+        self.next_expiry_ms = None;
+        for (index, &entry) in entries
+            .iter()
+            .enumerate()
+            .rev()
+            .filter(|(_, e)| e.expires_at_ms.is_none_or(|at| at > self.presented_ms))
+            // 最后一条消息消失时，状态区下方的分隔空行不再占用可见名额。
+            .skip_while(|(_, e)| {
+                cfg.style.message_lifetime_seconds > 0 && e.event.is_none() && e.text.is_empty()
+            })
+            .take(q.max_messages)
+        {
+            let latest = self.rows.is_empty();
             let gap = if latest { 0. } else { q.message_spacing };
             if y <= gap || width <= 0. {
                 break;
             }
             // 真实事件按房间内序号匹配，正文、发言者或表情变化仍须重新排版。
             // 固定状态区就地复用；没有序号的演示只承接完整快照的重合部分。
-            let old_index = if index < prefix {
+            let old_index = if expiring || index < prefix {
                 Some(index)
             } else if entry.identity.is_some() {
                 before.iter().position(|old| old.identity == entry.identity)
@@ -173,7 +192,7 @@ impl Panel {
             let old = slot.map(|i| &mut previous[i]);
             let (measured, block) = if let Some(r) = old.filter(|r| {
                 reuse
-                    && before[r.index] == entry
+                    && (expiring || before[r.index] == entry)
                     && (r.latest == latest || q.latest_scale == q.history_scale)
             }) {
                 typesetter.refresh(r, entry, latest);
@@ -196,7 +215,13 @@ impl Panel {
             let old = slot
                 .filter(|_| plan != Plan::Replace || measured.is_none())
                 .map(|i| previous.swap_remove(i));
-            let from = old.as_ref().map(|r| r.position(progress, self.plan));
+            let motion = old.as_ref().map(|r| {
+                if expiring {
+                    (r.from, r.phase)
+                } else {
+                    (r.position(progress, self.plan), Phase::Stay)
+                }
+            });
             let mut row = if let Some((layout, missing)) = measured {
                 typesetter.build(index, entry, layout, missing)
             } else {
@@ -214,23 +239,30 @@ impl Panel {
                         1.
                     },
             };
-            row.phase = if from.is_some() {
-                Phase::Stay
-            } else {
-                Phase::Enter
-            };
             if plan == Plan::Scroll {
-                order.record(old_index.filter(|_| from.is_some()));
+                order.record(old_index.filter(|_| motion.is_some()));
             }
-            row.from = from.unwrap_or(Position { y, alpha: 0. });
-            if plan == Plan::Intro && matches!(entry.event, None | Some(Event::Status(_))) {
-                row.phase = Phase::Stay;
-                row.from = row.to;
+            (row.from, row.phase) = motion.unwrap_or_else(|| {
+                if expiring
+                    || (plan == Plan::Intro && matches!(entry.event, None | Some(Event::Status(_))))
+                {
+                    (row.to, Phase::Stay)
+                } else {
+                    (Position { y, alpha: 0. }, Phase::Enter)
+                }
+            });
+            if let Some(end) = row.expires_at_ms {
+                self.next_expiry_ms = Some(self.next_expiry_ms.map_or(end, |at| at.min(end)));
             }
             self.rows.push(row);
         }
         drop(images);
-        self.start_animation(plan, order, previous, progress, now);
+        if expiring {
+            self.rows
+                .extend(previous.into_iter().filter(|r| r.phase == Phase::Leave));
+        } else {
+            self.start_animation(plan, order, previous, progress, now);
+        }
     }
 
     pub(super) fn refresh_images(&mut self, window: &mut Window, cx: &mut App) {

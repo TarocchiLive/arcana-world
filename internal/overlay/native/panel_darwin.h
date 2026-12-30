@@ -9,6 +9,7 @@
 typedef struct {
     size_t start, end;
     uint32_t rgb;
+    uint8_t opacity;
 } AWOverlayTextRun;
 
 typedef struct {

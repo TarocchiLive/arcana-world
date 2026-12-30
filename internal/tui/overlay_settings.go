@@ -50,6 +50,11 @@ var overlayGroups = [...]struct {
 // 普通字段自行解析和读写；assign 为空的交互由 chooseOverlay 处理。
 var overlayFields = []overlaySettingField{
 	{key: "content", label: i18n.TUIOverlayContent, read: func(s overlay.Settings) string { return overlayContentLabel(s.Content) }},
+	{key: "message-expiry", label: i18n.TUIOverlayMessageExpiry, read: func(s overlay.Settings) string { return toggleLabel("", s.MessageExpiryEnabled) }},
+	{key: "message-lifetime", label: i18n.TUIOverlayMessageLifetime, step: 1, read: func(s overlay.Settings) string { return strconv.Itoa(s.MessageLifetimeSeconds) }, assign: func(s *overlay.Settings, value string) (err error) {
+		s.MessageLifetimeSeconds, err = strconv.Atoi(value)
+		return err
+	}},
 	{key: "anchor", group: overlaySettingsLayout, label: i18n.TUIOverlayAnchor, read: func(s overlay.Settings) string { return overlayAnchorLabel(string(s.Position.Anchor)) }},
 	overlayNumberField("x", i18n.TUIOverlayX, func(s overlay.Settings) float64 { return s.Position.X }, func(s *overlay.Settings, n float64) { s.Position.X = n }),
 	overlayNumberField("y", i18n.TUIOverlayY, func(s overlay.Settings) float64 { return s.Position.Y }, func(s *overlay.Settings, n float64) { s.Position.Y = n }),
@@ -419,6 +424,9 @@ func (m *Model) chooseOverlay(value string) tea.Cmd {
 			return m.saveOverlay(s, overlayConfigOperation())
 		case "elegant-idle-hide":
 			s.Elegant.IdleHideEnabled = !s.Elegant.IdleHideEnabled
+			return m.saveOverlay(s, overlayConfigOperation())
+		case "message-expiry":
+			s.MessageExpiryEnabled = !s.MessageExpiryEnabled
 			return m.saveOverlay(s, overlayConfigOperation())
 		case "content":
 			m.choices = nil

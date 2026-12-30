@@ -30,6 +30,7 @@ Turn on Sample preview to check the overlay without signing in. Samples stay out
 - Adjust position, size, padding, fonts, and colors under Overlay content and appearance (terminal) or Overlay (GUI). The terminal previews changes live. Use `↑` / `↓` to adjust numbers, `Enter` to save, and `Esc` to revert.
 - Move the Elegant overlay: click Unlock overlay under Overlay → Position & size. Start dragging within 10 seconds and release to save. If you don't drag, click-through resumes after 10 seconds.
 - In the Elegant overlay, chat and cards scroll together. Messages are clipped at the top edge without fading out.
+- Fade out each message: each message has its own timer starting when it arrives. The lifetime defaults to 8 seconds (1–600 seconds), including a 0.4-second fade at the end. Room status and the panel background stay visible.
 - Auto-hide: enable Hide when no new messages on the Elegant overlay. The panel fades out after the text stays unchanged for the specified interval and fades back in on update.
 - OBS capture: enable Show in Dock (macOS) or Show in taskbar (Windows) to help OBS find the Elegant overlay window.
 

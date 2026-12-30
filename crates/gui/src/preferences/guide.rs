@@ -318,6 +318,8 @@ Use Settings › Chat to adjust listening, the message limit, and additional eve
 
 选择显示器，再调整位置、字体、颜色和透明度；在该电脑上查看实际效果。精美浮层可显示观众头像，昵称右侧的粉丝牌显示简称和等级。还可开启「无新消息时自动隐藏」并设置等待秒数：超时后面板约 0.8 秒内渐隐，新消息到达时立即渐显。
 
+开启「弹幕逐条渐隐」后，每条消息从收到时单独计时，默认 8 秒后消失。可调整「单条显示时长」，房间状态保持显示。
+
 在「弹幕姬事件」中勾选需要显示的事件。用「示例预览」查看效果，离开浮层页时会恢复真实内容。切换页面不会停止监听。
 
 为什么看不到浮层或弹幕？
@@ -326,6 +328,8 @@ Use Settings › Chat to adjust listening, the message limit, and additional eve
 完整浮层说明：https://github.com/TarocchiLive/arcana-world/blob/main/cmd/arcana-world-overlay/README.md", "Under Overlay, choose a style and turn on Desktop overlay. The overlay appears on the computer running Arcana World. It is semi-transparent, focus-free, and click-through.
 
 Choose displays, then adjust position, typography, colors, and opacity. Check the result on that computer. The Elegant overlay shows viewer avatars and a badge with the fan club’s short name and level next to the nickname. It can hide itself when no new messages arrive: turn on Hide when no new messages and set the wait in seconds. The panel fades out over about 0.8 seconds and fades back in when a new message arrives.
+
+Turn on Fade out each message to time each message separately from the moment it arrives. Message lifetime defaults to 8 seconds. Room status stays visible.
 
 Choose what to display under Overlay events. Use Sample preview to check the result. Leaving Overlay restores live content without stopping chat listening.
 
@@ -347,7 +351,7 @@ MeloTTS、Kokoro、Piper：本地语音，第一次要下载模型，之后不�
 1. 在「语音播报」中选择语音供应商。
 2. 选择音色；云端语音填写 API Key，本地语音安装模型。
 3. 点「试听语音」，确认能听到声音。
-4. 在「语音事件」里勾选要读的内容，再打开语音播报。
+4. 在「语音事件」里勾选要读的内容，再打开语音播报。默认不播报点赞。
 声音从运行 Arcana World 的电脑播放。每个供应商的设置单独保存，换回来不用重新填写。
 
 千问
@@ -383,7 +387,7 @@ How do I start?
 1. Open Speech and choose a speech provider.
 2. Pick a voice. For a cloud voice, enter your API key; for a local voice, install the model.
 3. Choose Preview voice and make sure you can hear it.
-4. In Voice events, choose what should be read, then turn on Speech.
+4. In Voice events, choose what should be read, then turn on Speech. Likes are off by default.
 Sound plays on the computer running Arcana World. Each provider keeps its own settings, so switching back does not lose them.
 
 Qwen

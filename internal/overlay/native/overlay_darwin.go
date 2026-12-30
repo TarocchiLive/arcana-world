@@ -55,6 +55,7 @@ func darwinConfig(cfg overlay.Config, apply func(C.AWOverlayConfig) C.int) C.int
 		for i, run := range runs {
 			unsafe.Slice(nativeRuns, len(runs))[i] = C.AWOverlayTextRun{
 				start: C.size_t(run.Start), end: C.size_t(run.End), rgb: C.uint32_t(run.RGB),
+				opacity: C.uint8_t(run.Opacity),
 			}
 		}
 	}
@@ -80,7 +81,8 @@ func darwinConfig(cfg overlay.Config, apply func(C.AWOverlayConfig) C.int) C.int
 	})
 }
 
-func runPlatform(ctx context.Context, cfg overlay.Config, updates <-chan overlay.Config, ready func()) error {
+func runPlatform(ctx context.Context, frames *frameStream, ready func()) error {
+	cfg := frames.current
 	if _, err := cfg.SelectedDisplays(); err != nil {
 		return err
 	}
@@ -95,42 +97,19 @@ func runPlatform(ctx context.Context, cfg overlay.Config, updates <-chan overlay
 	nativeDone := make(chan struct{})
 	done := make(chan error, 1)
 	go func() {
-		var updateErr error
-		defer func() { done <- updateErr }()
-		for {
-			select {
-			case <-nativeDone:
-				return
-			case <-ctx.Done():
-				C.overlay_stop()
-				return
-			case value, open := <-updates:
-				if !open {
-					updates = nil
-					continue
-				}
-				value, updateErr = value.Normalize()
-				if updateErr == nil {
-					_, updateErr = value.SelectedDisplays()
-				}
-				if updateErr == nil && value.Displays == "" && value.Output != "" {
-					updateErr = errors.New("overlay: macOS requires a display ID, not an output name")
-				}
-				if updateErr != nil {
-					C.overlay_stop()
-					return
-				}
-				if value == cfg {
-					continue
-				}
-				if darwinConfig(value, func(state C.AWOverlayConfig) C.int { return C.overlay_update(state) }) == 0 {
-					updateErr = errors.New("overlay: cannot apply macOS overlay configuration")
-					C.overlay_stop()
-					return
-				}
-				cfg = value
+		updateErr := frames.run(ctx, nativeDone, func(value overlay.Config) error {
+			if value.Displays == "" && value.Output != "" {
+				return errors.New("overlay: macOS requires a display ID, not an output name")
 			}
+			if darwinConfig(value, func(state C.AWOverlayConfig) C.int { return C.overlay_update(state) }) == 0 {
+				return errors.New("overlay: cannot apply macOS overlay configuration")
+			}
+			return nil
+		})
+		if updateErr != nil || ctx.Err() != nil {
+			C.overlay_stop()
 		}
+		done <- updateErr
 	}()
 	status := C.overlay_run()
 	close(nativeDone)

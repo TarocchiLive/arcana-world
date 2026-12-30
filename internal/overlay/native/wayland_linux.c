@@ -144,7 +144,8 @@ static bool equal_paint_config(const struct arcana_wayland_config *a, const stru
         return false;
     for (size_t i = 0; i < a->text_run_count; ++i)
         if (a->text_runs[i].start != b->text_runs[i].start ||
-            a->text_runs[i].end != b->text_runs[i].end || a->text_runs[i].rgb != b->text_runs[i].rgb)
+            a->text_runs[i].end != b->text_runs[i].end || a->text_runs[i].rgb != b->text_runs[i].rgb ||
+            a->text_runs[i].opacity != b->text_runs[i].opacity)
             return false;
     return !strcmp(a->text, b->text) && !strcmp(a->family, b->family) &&
            a->weight == b->weight && a->italic == b->italic && a->outline == b->outline &&
@@ -1046,9 +1047,14 @@ static bool paint_pixels(struct view *s, struct pixels *p)
                               ((c->text_rgb >> 8) & 255) / 255.0,
                               (c->text_rgb & 255) / 255.0, c->text_alpha);
         double baseline = ascent + (line_height - ascent - descent) / 2;
+        size_t run_index = 0;
         for (int row = 0; row < visible; ++row, lines = lines->next)
         {
             PangoLayoutLine *line = lines->data;
+            // 区间只在逻辑行边界变化，折行和裁切后的首行同样按字节位置取值。
+            while (run_index < c->text_run_count && (size_t)line->start_index >= c->text_runs[run_index].end)
+                ++run_index;
+            uint8_t opacity = run_index < c->text_run_count ? c->text_runs[run_index].opacity : 255;
             PangoRectangle logical;
             pango_layout_line_get_extents(line, NULL, &logical);
             double x = left;
@@ -1060,6 +1066,9 @@ static bool paint_pixels(struct view *s, struct pixels *p)
             cairo_save(cr);
             cairo_rectangle(cr, left, y, width, line_height);
             cairo_clip(cr);
+            // 先合成字形与描边，再一起渐隐，保留面板背景和原有文字透明度。
+            if (opacity < 255)
+                cairo_push_group(cr);
             if (c->outline)
             {
                 cairo_save(cr);
@@ -1073,6 +1082,11 @@ static bool paint_pixels(struct view *s, struct pixels *p)
             }
             cairo_move_to(cr, x, y + baseline);
             pango_cairo_show_layout_line(cr, line);
+            if (opacity < 255)
+            {
+                cairo_pop_group_to_source(cr);
+                cairo_paint_with_alpha(cr, opacity / 255.0);
+            }
             cairo_restore(cr);
         }
     }

@@ -55,6 +55,8 @@ const (
 	TUIOverlayAppearanceControls       Key = "overlay.ui.appearance_controls"
 	TUIOverlayNumberControls           Key = "overlay.ui.number_controls"
 	TUIOverlayContent                  Key = "overlay.ui.content"
+	TUIOverlayMessageExpiry            Key = "overlay.ui.message_expiry"
+	TUIOverlayMessageLifetime          Key = "overlay.ui.message_lifetime"
 	TUIOverlayStatus                   Key = "overlay.ui.status"
 	TUIOverlayDanmaku                  Key = "overlay.ui.danmaku"
 	TUIOverlayCombined                 Key = "overlay.ui.combined"

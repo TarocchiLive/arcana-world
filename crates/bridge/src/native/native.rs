@@ -524,6 +524,10 @@ pub struct Overlay {
     pub displays: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
     #[prost(bool, tag="37")]
     pub explicit_displays: bool,
+    #[prost(bool, tag="38")]
+    pub message_expiry_enabled: bool,
+    #[prost(int32, tag="39")]
+    pub message_lifetime_seconds: i32,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Voice {
@@ -882,6 +886,9 @@ pub struct OverlaySnapshot {
     /// 先是文本角色 c、a、g、s，再是金额色阶 0–7；角色不决定事件类型。
     #[prost(string, repeated, tag="33")]
     pub accents: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// 0 表示常驻，开启后按每条消息的接收时间计时。
+    #[prost(int32, tag="34")]
+    pub message_lifetime_seconds: i32,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct OverlayMessage {
@@ -889,6 +896,9 @@ pub struct OverlayMessage {
     pub line: i32,
     #[prost(message, optional, tag="19")]
     pub sender: ::core::option::Option<OverlaySender>,
+    /// Unix 毫秒，0 表示无接收时间。
+    #[prost(int64, tag="20")]
+    pub received_at_ms: i64,
     #[prost(int32, tag="6")]
     pub name_start: i32,
     #[prost(int32, tag="7")]

@@ -107,7 +107,7 @@ pub fn connect() -> io::Result<(Client, Reply, Writer)> {
     let mut output = output()?;
     write_frame(
         &mut output,
-        &hello("gui", &["window-v1", "handoff-v1"]),
+        &hello("gui", &["window-v1", "handoff-v1", "overlay-expiry-v1"]),
         MAX_FRAME,
     )?;
     let mut buffer = Vec::new();

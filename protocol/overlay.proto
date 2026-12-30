@@ -32,10 +32,13 @@ message OverlaySnapshot {
   Appearance elegant = 32;
   // 先是文本角色 c、a、g、s，再是金额色阶 0–7；角色不决定事件类型。
   repeated string accents = 33;
+  // 0 表示常驻，开启后按每条消息的接收时间计时。
+  int32 message_lifetime_seconds = 34;
 }
 message OverlayMessage {
   int32 line = 1; reserved 2 to 5;
   OverlaySender sender = 19;
+  int64 received_at_ms = 20; // Unix 毫秒，0 表示无接收时间。
   int32 name_start = 6; int32 name_end = 7; int64 room_id = 8;
   uint64 sequence = 9; repeated OverlayEmote emotes = 10;
   // 同行文字由宿主模板生成。布局只取决于事件类型，绝不从文字推断。

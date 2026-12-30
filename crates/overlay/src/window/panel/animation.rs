@@ -1,6 +1,13 @@
 use super::{Config, Motion, Panel, Phase, Position, Row, Transition};
 use crate::config::Appearance;
-use std::time::Instant;
+use gpui_kit::gpui::Context;
+use std::time::{Duration, Instant};
+
+const FADE_MS: i64 = 400;
+
+fn smoothstep(t: f32) -> f32 {
+    t * t * (3. - 2. * t)
+}
 
 // Transition 描述窗口收到的更新，Plan 描述这次排版实际执行的动效。
 #[derive(Clone, Copy, PartialEq)]
@@ -38,14 +45,37 @@ impl ScrollOrder {
 }
 
 impl Panel {
+    // 只为最早到期的可见消息设一次闹钟。整窗隐藏时跳过渐隐帧，仅到期清理布局。
+    pub(super) fn animate_expiry(&mut self, visibility: f32, cx: &Context<Self>) -> bool {
+        let Some(end) = self.next_expiry_ms else {
+            self.expiry_wake = None;
+            return false;
+        };
+        let wake = if visibility > 0. { end - FADE_MS } else { end };
+        if wake <= self.presented_ms {
+            self.expiry_wake = None;
+            return true;
+        }
+        // 沿用较早的闹钟，滚动时不为每条消息排队创建后台定时器。
+        if self.expiry_wake.as_ref().is_none_or(|(at, _)| *at > wake) {
+            let delay = (wake - jiff::Timestamp::now().as_millisecond()).max(0) as u64;
+            let timer = cx.background_executor().timer(Duration::from_millis(delay));
+            let task = cx.spawn(async move |panel, cx| {
+                timer.await;
+                let _ = panel.update(cx, |panel, cx| {
+                    panel.expiry_wake = None;
+                    cx.notify();
+                });
+            });
+            self.expiry_wake = Some((wake, task));
+        }
+        false
+    }
+
     pub(super) fn animation_plan(&self, prev: Option<&Config>, same_size: bool) -> Plan {
         let cfg = &self.cfg;
         let q = &cfg.style.elegant;
-        if cfg.reduced_motion
-            || !q.animation_enabled
-            || q.animation_duration_ms == 0
-            || cfg.text.is_empty()
-        {
+        if cfg.entry_duration_ms() == 0 || cfg.text.is_empty() {
             return Plan::Instant;
         }
         if matches!(self.transition, Transition::Opening | Transition::Intro) {
@@ -108,7 +138,7 @@ impl Panel {
             duration: if plan == Plan::Instant {
                 0.
             } else {
-                q.animation_duration_ms as f32 / 1000.
+                self.cfg.entry_duration_ms() as f32 / 1000.
             },
             from: 0.,
             to: 1.,
@@ -180,6 +210,17 @@ fn scroll(rows: &mut [Row], leaving: &mut [Row], q: &Appearance, height: f32) {
 }
 
 impl Row {
+    pub(super) fn lifetime_alpha(&self, now_ms: i64) -> f32 {
+        let Some(end) = self.expires_at_ms else {
+            return 1.;
+        };
+        let remaining = end - now_ms;
+        if remaining >= FADE_MS {
+            return 1.;
+        }
+        smoothstep(remaining.max(0) as f32 / FADE_MS as f32)
+    }
+
     pub(super) fn position(&self, time: f32, plan: Plan) -> Position {
         if time >= 1. {
             return self.to;
@@ -201,7 +242,7 @@ impl Row {
                 t = ((time - OUT) / (1. - OUT)).max(0.);
             }
         }
-        let slide = t * t * (3. - 2. * t);
+        let slide = smoothstep(t);
         let opacity = if self.phase == Phase::Enter {
             1. - (1. - t).powi(3)
         } else {

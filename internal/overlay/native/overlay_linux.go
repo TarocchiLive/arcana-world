@@ -66,6 +66,7 @@ func waylandConfig(cfg overlay.Config) (C.struct_arcana_wayland_config, func(), 
 		for i, run := range runs {
 			unsafe.Slice(nativeRuns, len(runs))[i] = C.struct_arcana_wayland_text_run{
 				start: C.size_t(run.Start), end: C.size_t(run.End), rgb: C.uint32_t(run.RGB),
+				opacity: C.uint8_t(run.Opacity),
 			}
 		}
 	}
@@ -101,7 +102,8 @@ func waylandConfig(cfg overlay.Config) (C.struct_arcana_wayland_config, func(), 
 	}, nil
 }
 
-func runPlatform(ctx context.Context, cfg overlay.Config, updates <-chan overlay.Config, ready func()) error {
+func runPlatform(ctx context.Context, frames *frameStream, ready func()) error {
+	cfg := frames.current
 	if cfg.Displays == "" && cfg.DisplayID != 0 {
 		return errors.New("Wayland does not support display IDs; use a native output name")
 	}
@@ -122,46 +124,22 @@ func runPlatform(ctx context.Context, cfg overlay.Config, updates <-chan overlay
 	var producerErr error
 	go func() {
 		defer close(joined)
-		previous := cfg
-		for {
-			select {
-			case <-done:
-				return
-			case <-ctx.Done():
-				C.arcana_wayland_stop(s)
-				return
-			case value, ok := <-updates:
-				if !ok {
-					updates = nil
-					continue
-				}
-				normalized, err := value.Normalize()
-				if err == nil && normalized.Displays == "" && normalized.DisplayID != 0 {
-					err = errors.New("Wayland does not support display IDs; use a native output name")
-				}
-				if err != nil {
-					producerErr = err
-					C.arcana_wayland_stop(s)
-					return
-				}
-				if normalized == previous {
-					continue
-				}
-				native, free, err := waylandConfig(normalized)
-				if err != nil {
-					producerErr = err
-					C.arcana_wayland_stop(s)
-					return
-				}
-				accepted := C.arcana_wayland_update(s, &native)
-				free()
-				if accepted == 0 {
-					producerErr = errors.New("Wayland overlay: cannot allocate full-state update")
-					C.arcana_wayland_stop(s)
-					return
-				}
-				previous = normalized
+		producerErr = frames.run(ctx, done, func(value overlay.Config) error {
+			if value.Displays == "" && value.DisplayID != 0 {
+				return errors.New("Wayland does not support display IDs; use a native output name")
 			}
+			native, free, err := waylandConfig(value)
+			if err != nil {
+				return err
+			}
+			defer free()
+			if C.arcana_wayland_update(s, &native) == 0 {
+				return errors.New("Wayland overlay: cannot allocate full-state update")
+			}
+			return nil
+		})
+		if producerErr != nil || ctx.Err() != nil {
+			C.arcana_wayland_stop(s)
 		}
 	}()
 	message := C.arcana_wayland_run(s)

@@ -12,12 +12,7 @@ func setDemoChat(cfg *overlay.Config, preview *presentation.ChatPreview) error {
 	if err := preview.Apply(cfg, time.Now(), nil); err != nil {
 		return err
 	}
-	text, err := cfg.NativeText()
-	if err != nil {
-		return err
-	}
-	cfg.Text, cfg.ChatMessages = text, nil
-	return nil
+	return cfg.PrepareNativeText()
 }
 
 func streamDemo(ctx context.Context, cfg overlay.Config, preview *presentation.ChatPreview, updates chan<- overlay.Config) error {

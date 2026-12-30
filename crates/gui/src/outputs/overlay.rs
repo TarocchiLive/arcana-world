@@ -95,6 +95,18 @@ impl Form {
                             shell.change_overlay(cx, move |s| s.content = CONTENT[index].into())
                         },
                     ))
+                    .child(switch!(
+                        "弹幕逐条渐隐",
+                        "Fade out each message",
+                        message_expiry_enabled
+                    ))
+                    .child(integer!(
+                        "单条显示时长（1..600 秒）",
+                        "Message lifetime (1..600 seconds)",
+                        message_lifetime_seconds,
+                        1.,
+                        600.
+                    ))
                     .child(self.select(
                         ("anchor", tr("屏幕锚点", "Screen anchor"), false),
                         s.anchor as usize,

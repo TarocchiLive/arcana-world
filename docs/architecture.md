@@ -77,7 +77,7 @@ flowchart LR
 
 `overlay.Start` 根据后端选择程序。每帧为 4 字节大端长度加 [Protobuf 负载](../protocol/overlay.proto)。主程序校验 `hello` 的版本、后端和能力，发送 `config`，收到 `ready` 后开始推送快照。切换后端时重建进程。
 
-主程序把平台事件映射为发言、礼物、盲盒、会员、付费留言、互动、通知或状态。`snapshot-v3` 按事件类型排版，正文不决定类型。精美浮层按可见素材标识请求图片，主程序负责目录查询和下载；图片回复独立于消息快照。
+主程序把平台事件映射为发言、礼物、盲盒、会员、付费留言、互动、通知或状态。`snapshot-v4` 按事件类型排版，正文不决定类型。逐条渐隐按每条消息的接收时间计时，房间状态常驻。精美浮层按可见素材标识请求图片，主程序负责目录查询和下载；图片回复独立于消息快照。
 
 显示器枚举通过 `-list-displays -display-config-stdin` 单独调用，返回 JSON。后端与显示限制见[浮层说明](../cmd/arcana-world-overlay/README.md)和 [GNOME 扩展](gnome-overlay.md)。
 

@@ -14,7 +14,7 @@ type Settings struct {
 	Provider       string                       `json:"provider"`
 	Providers      map[string]map[string]string `json:"providers"`
 	Volume         int                          `json:"volume"`
-	DisabledEvents []string                     `json:"disabled_events,omitempty"`
+	DisabledEvents []string                     `json:"disabled_events"`
 }
 
 // MarshalJSON 将密钥留在凭据后端，普通配置只保存供应商参数。
@@ -65,7 +65,7 @@ func (s *Settings) UnmarshalJSON(data []byte) error {
 }
 
 func DefaultSettings() Settings {
-	s := Settings{Provider: "edge", Volume: 80}
+	s := Settings{Provider: "edge", Volume: 80, DisabledEvents: []string{"like"}}
 	s.Providers = map[string]map[string]string{s.Provider: s.Values()}
 	return s
 }
@@ -76,7 +76,8 @@ func (s Settings) Clone() Settings {
 	for id, values := range s.Providers {
 		s.Providers[id] = maps.Clone(values)
 	}
-	s.DisabledEvents = append([]string(nil), s.DisabledEvents...)
+	// 主动开启全部事件时保存空列表，重启后保留选择。
+	s.DisabledEvents = append([]string{}, s.DisabledEvents...)
 	return s
 }
 

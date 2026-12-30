@@ -15,6 +15,7 @@ pub struct Entry<'a> {
     pub role: u8,
     pub author: Option<&'a Author>,
     pub identity: Option<(i64, u64)>,
+    pub expires_at_ms: Option<i64>,
     pub emotes: &'a [Emote],
 }
 
@@ -45,6 +46,7 @@ pub fn entries(cfg: &Config) -> Vec<Entry<'_>> {
             role: b'n',
             author: None,
             identity: None,
+            expires_at_ms: None,
             emotes: &[],
         }];
     }
@@ -58,13 +60,21 @@ pub fn entries(cfg: &Config) -> Vec<Entry<'_>> {
             role: cfg.text_roles.as_bytes().get(i).copied().unwrap_or(b'n'),
             author: None,
             identity: None,
+            expires_at_ms: None,
             emotes: &[],
         })
         .collect();
+    let lifetime_ms = i64::from(cfg.style.message_lifetime_seconds) * 1000;
     for chat in &cfg.chat_messages {
         if let Some(entry) = list.get_mut(chat.line) {
             entry.event = Some(&chat.event);
             entry.identity = chat.identity();
+            if lifetime_ms > 0
+                && chat.received_at_ms != 0
+                && !matches!(chat.event, Event::Status(_))
+            {
+                entry.expires_at_ms = Some(chat.received_at_ms.saturating_add(lifetime_ms));
+            }
             entry.emotes = &chat.emotes;
             let author = &chat.author;
             if !matches!(chat.event, Event::Notice(_) | Event::Status(_))

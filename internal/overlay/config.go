@@ -104,10 +104,12 @@ type Font struct {
 // 显式显示器选择断开时保持隐藏，重连后恢复；空选择不创建窗口。
 type Config struct {
 	// 仅托管期间有效。相同请求号的后续弹幕不会延长解锁时间。
-	UnlockID uint64            `json:"unlock_id,omitempty"`
-	Backend  Backend           `json:"backend"`
-	Elegant  ElegantAppearance `json:"elegant"`
-	Text     string            `json:"text"`
+	UnlockID               uint64            `json:"unlock_id,omitempty"`
+	Backend                Backend           `json:"backend"`
+	Elegant                ElegantAppearance `json:"elegant"`
+	Text                   string            `json:"text"`
+	MessageExpiryEnabled   bool              `json:"-"`
+	MessageLifetimeSeconds int               `json:"-"`
 	// 只读快照，复制配置或调整外观时不必重新编码弹幕资料。
 	ChatMessages *chatMessages `json:"-"`
 	// TextRoles 按逻辑行指定正文、金额色阶（0–7）或自定义配色（c/a/g/s）。
@@ -128,12 +130,16 @@ type Config struct {
 	// Displays 保存 JSON 编码的稳定 ID 列表，保持 Config 可比较。
 	// 空字符串保留 DisplayID/Output 的旧单屏行为；"[]" 禁用所有显示器。
 	Displays string `json:"displays"`
+	// 原生窗口按逻辑行计时。TextFade 每个字节表示一行的渐隐量，省略末尾的零。
+	nativeExpiry *nativeExpiry
+	TextFade     string `json:"-"`
 }
 
 func DefaultConfig() Config {
 	return Config{
 		Backend: BackendGPUI, Elegant: DefaultElegantAppearance(), Text: "Arcana World", Colors: DefaultColors(),
-		Position: Position{Anchor: Left}, Width: 420, Height: 236,
+		MessageLifetimeSeconds: 8,
+		Position:               Position{Anchor: Left}, Width: 420, Height: 236,
 		Padding: Insets{Top: 12, Right: 16, Bottom: 12, Left: 16},
 		Font:    Font{Size: 14, Weight: 500}, Outline: true, TextAlpha: 1, BackgroundAlpha: .35,
 	}
@@ -190,6 +196,9 @@ func (cfg Config) Normalize() (Config, error) {
 	var err error
 	if cfg.Backend, err = cfg.Backend.Normalize(); err != nil {
 		return Config{}, err
+	}
+	if cfg.MessageLifetimeSeconds < 1 || cfg.MessageLifetimeSeconds > 600 {
+		return Config{}, errors.New("overlay: message_lifetime_seconds must be in 1..600")
 	}
 	if cfg.Elegant == (ElegantAppearance{}) {
 		cfg.Elegant = DefaultElegantAppearance()

@@ -7,6 +7,7 @@ struct arcana_wayland_text_run
 {
     size_t start, end;
     uint32_t rgb;
+    uint8_t opacity;
 };
 
 struct arcana_wayland_config

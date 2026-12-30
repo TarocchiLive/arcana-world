@@ -45,6 +45,8 @@
   "overlay.ui.preview_active": "Showing samples; turn off preview or leave this page to restore actual content",
   "overlay.ui.preview_needs_running": "Enable the overlay and wait until it is ready",
   "overlay.ui.content": "Content mode",
+  "overlay.ui.message_expiry": "Fade out each message",
+  "overlay.ui.message_lifetime": "Message lifetime (1..600 seconds)",
   "overlay.ui.status": "Room status",
   "overlay.ui.danmaku": "Live danmaku",
   "overlay.ui.combined": "Status and danmaku",

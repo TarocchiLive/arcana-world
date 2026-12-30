@@ -68,7 +68,7 @@ func openWindow(parent context.Context, bootstrap *wire.Reply) (*windowProcess, 
 			if err := ipc.Read(child.Out, 4096, &hello); err != nil {
 				return err
 			}
-			if err := ipc.Check(&hello, "gui", "window-v1", "handoff-v1"); err != nil {
+			if err := ipc.Check(&hello, "gui", "window-v1", "handoff-v1", "overlay-expiry-v1"); err != nil {
 				logger.Warn("window handshake failed", "err", err)
 				return errors.New(i18n.T(i18n.NativeIncompatible))
 			}

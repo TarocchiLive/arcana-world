@@ -40,6 +40,7 @@ static AWOverlayState *copyState(AWOverlayConfig config) {
         }
         converted[i].end = utf16Offset;
         converted[i].rgb = run.rgb;
+        converted[i].opacity = run.opacity;
     }
     if (config.run_count && byteOffset != config.text_length) return nil;
     state.runs = runs;
@@ -171,6 +172,15 @@ static NSColor *colorForRGB(uint32_t rgb, CGFloat alpha) {
     [NSGraphicsContext saveGraphicsState];
     NSRectClip(bounds);
     NSRange textRange = NSMakeRange(0, _storage.length);
+    const AWOverlayTextRun *runs = self.runs.bytes;
+    NSUInteger count = self.runs.length / sizeof(AWOverlayTextRun);
+    CGContextRef context = NSGraphicsContext.currentContext.CGContext;
+    // 描边与填充叠加后再衰减，避免两者重叠的笔画在渐隐过程中偏深。
+    BOOL fading = NO;
+    for (NSUInteger i = 0; i < count; ++i) {
+        if (runs[i].opacity < 255) { fading = YES; break; }
+    }
+    if (fading) CGContextBeginTransparencyLayer(context, NULL);
     // 先绘制描边；单独的填充绘制阶段可保留 CJK 字形的细笔画。
     for (NSUInteger pass = self.outline ? 0 : 1; pass < 2; ++pass) {
         [_storage beginEditing];
@@ -184,7 +194,7 @@ static NSColor *colorForRGB(uint32_t rgb, CGFloat alpha) {
             [_storage removeAttribute:NSStrokeColorAttributeName range:textRange];
         }
         [_storage endEditing];
-        __block NSUInteger index = 0;
+        __block NSUInteger index = 0, runIndex = 0;
         [_layout enumerateLineFragmentsForGlyphRange:allGlyphs usingBlock:
             ^(NSRect rect, NSRect used, NSTextContainer *container, NSRange glyphs, BOOL *stop) {
                 NSUInteger row = index++;
@@ -194,11 +204,23 @@ static NSColor *colorForRGB(uint32_t rgb, CGFloat alpha) {
                 NSPoint origin = NSMakePoint(NSMinX(bounds),
                     top + self->_baseline - NSMinY(rect) - location.y);
                 [NSGraphicsContext saveGraphicsState];
-                NSRectClip(NSMakeRect(NSMinX(bounds), top, NSWidth(bounds), self->_lineHeight));
+                NSRect slot = NSMakeRect(NSMinX(bounds), top, NSWidth(bounds), self->_lineHeight);
+                NSRectClip(slot);
                 [self->_layout drawGlyphsForGlyphRange:glyphs atPoint:origin];
+                if (fading && pass == 1) {
+                    // 行首字形指向原文字区间，自动换行和顶部裁切均不影响归属。
+                    NSUInteger start = [self->_layout characterIndexForGlyphAtIndex:glyphs.location];
+                    while (runIndex < count && start >= runs[runIndex].end) ++runIndex;
+                    if (runIndex < count && runs[runIndex].opacity < 255) {
+                        CGContextSetBlendMode(context, kCGBlendModeDestinationIn);
+                        CGContextSetRGBFillColor(context, 0, 0, 0, runs[runIndex].opacity / 255.0);
+                        CGContextFillRect(context, slot);
+                    }
+                }
                 [NSGraphicsContext restoreGraphicsState];
             }];
     }
+    if (fading) CGContextEndTransparencyLayer(context);
     [NSGraphicsContext restoreGraphicsState];
 }
 @end

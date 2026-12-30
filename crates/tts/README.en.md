@@ -6,7 +6,7 @@
 
 1. Press `4` for TTS in the terminal (`--tui`) or open Speech → Voice in the native window (`--gui`).
 2. Pick a provider and voice. Enter an API key for Qwen or Doubao, or install a local model. Use Preview voice or Preview the current voice to check the volume on this computer.
-3. Choose chat messages, gifts, Super Chats, or other events under Select events (terminal) or Voice events (GUI), then turn on speech.
+3. Choose chat messages, gifts, Super Chats, or other events under Select events (terminal) or Voice events (GUI), then turn on speech. Likes are off by default.
 
 Provider settings, volume, and event choices are saved. The speech switch lasts only for this run. `--tts` enables speech; `--tts=false` disables speech and previews. Both lock the switch.
 

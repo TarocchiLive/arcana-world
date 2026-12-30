@@ -10,7 +10,7 @@ import (
 	"arcana-world/internal/overlay"
 )
 
-func runPlatform(context.Context, overlay.Config, <-chan overlay.Config, func()) error {
+func runPlatform(context.Context, *frameStream, func()) error {
 	switch runtime.GOOS {
 	case "darwin":
 		return errors.New("overlay: macOS requires an AppKit build with CGO_ENABLED=1; run make overlay on macOS")
@@ -24,5 +24,5 @@ func runPlatform(context.Context, overlay.Config, <-chan overlay.Config, func())
 }
 
 func listDisplaysPlatform(ctx context.Context, _ overlay.Config) ([]overlay.Display, error) {
-	return nil, runPlatform(ctx, overlay.Config{}, nil, nil)
+	return nil, runPlatform(ctx, nil, nil)
 }

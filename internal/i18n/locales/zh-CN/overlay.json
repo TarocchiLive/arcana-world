@@ -45,6 +45,8 @@
   "overlay.ui.preview_active": "正在显示示例；关闭预览或离开本页恢复实际内容",
   "overlay.ui.preview_needs_running": "请先启用浮层并等待就绪",
   "overlay.ui.content": "内容模式",
+  "overlay.ui.message_expiry": "弹幕逐条渐隐",
+  "overlay.ui.message_lifetime": "单条显示时长（1..600 秒）",
   "overlay.ui.status": "房间状态",
   "overlay.ui.danmaku": "实时弹幕",
   "overlay.ui.combined": "状态与弹幕",
