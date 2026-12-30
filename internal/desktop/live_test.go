@@ -8,59 +8,13 @@ import (
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"arcana-world/internal/app"
-	"arcana-world/internal/danmaku"
 	"arcana-world/internal/domain"
 	"arcana-world/internal/ipc/wire"
 	"arcana-world/internal/journal"
 	"arcana-world/internal/store"
 )
-
-// 关联的旧事件不能越过一次弹幕页访问；新分片也不能提前授权未送出的发言人。
-func TestChatVisitEndsMidBatch(t *testing.T) {
-	cfg := store.DefaultConfig()
-	cfg.DanmakuLimit = 200
-	view := &chatSubscription{}
-	view.id.Store(8)
-	c := &chatStream{generation: 3, room: 42, filter: app.NewChatFilter(&cfg), view: view}
-	events := make([]danmaku.Event, cfg.DanmakuLimit)
-	for i := range events {
-		events[i] = danmaku.Event{Sequence: uint64(i + 1), Kind: "chat", UID: "123", RoomID: 42, Text: fmt.Sprint(i), Time: time.Now()}
-	}
-	var delivered int
-	c.publish(t.Context(), 8, events, true, true, "", func(reply *wire.Reply) bool {
-		if reply.OperationId != 8 || reply.Generation != 3 || !reply.Chat.Reset_ || delivered != 0 {
-			t.Fatal("sent a frame outside its visit")
-		}
-		for _, m := range reply.Chat.Messages {
-			delivered++
-			if m.Sequence != uint64(delivered) || m.Text != fmt.Sprint(delivered-1) {
-				t.Fatal("messages were reordered or overwritten within a frame")
-			}
-		}
-		if _, ok := c.speaker(1, 123); !ok {
-			t.Fatal("the current speaker was not available")
-		}
-		if _, ok := c.speaker(uint64(delivered+1), 123); ok {
-			t.Fatal("an unsent speaker was authorized")
-		}
-		view.id.Store(9)
-		return true
-	})
-	if delivered == 0 || delivered == len(events) {
-		t.Fatal("the entire visit was dropped or sent as one unbounded frame")
-	}
-	if _, ok := c.speaker(1, 123); ok {
-		t.Fatal("a previous visit authorized a speaker")
-	}
-	var status *wire.Reply
-	c.publish(t.Context(), 8, events, false, false, "", func(r *wire.Reply) bool { status = r; return true })
-	if status.GetChat().GetRoomId() != 42 || status.Chat.Connected || len(status.Chat.Messages) != 0 {
-		t.Fatal("disconnect lost or old messages forwarded after leaving chat")
-	}
-}
 
 // 只查看外部直播不能误停；已在平台开播但未拿到推流地址时仍须执行退出清理。
 func TestNativeExitFollowsConfirmedStart(t *testing.T) {

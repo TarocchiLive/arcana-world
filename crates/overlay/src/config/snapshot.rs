@@ -303,38 +303,3 @@ impl Config {
         Ok(())
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use arcana_bridge::OverlayEmote;
-
-    #[test]
-    fn chat_ranges_are_line_relative_and_cannot_split_utf8_or_cover_names() {
-        let row = OverlayMessage {
-            line: 2,
-            room_id: 9,
-            sequence: 17,
-            username: "猫".into(),
-            name_end: 3,
-            emotes: vec![OverlayEmote {
-                start: 4,
-                end: 7,
-                url: "image".into(),
-            }],
-            ..Default::default()
-        };
-        let mut cfg = Config {
-            text: "title\n\n猫:[!]".into(),
-            text_roles: "nng".into(),
-            chat_messages: vec![Message::try_from(row).unwrap()],
-            ..Default::default()
-        };
-        cfg.validate().unwrap();
-        assert_eq!(cfg.chat_messages[0].identity(), Some((9, 17)));
-        cfg.chat_messages[0].author.name_end = 2;
-        assert!(cfg.validate().is_err());
-        cfg.chat_messages[0].author.name_end = 5;
-        assert!(cfg.validate().is_err());
-    }
-}

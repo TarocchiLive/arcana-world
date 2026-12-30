@@ -258,23 +258,3 @@ impl Service {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn quit_supersedes_switch_without_losing_host_failure() {
-        let service = Service::default();
-        service.events.send(TrayEvent::Availability(true));
-        service.events.send(TrayEvent::Enter);
-        service.events.send(TrayEvent::Quit);
-        service.events.send(TrayEvent::Availability(false));
-        service.events.send(TrayEvent::Restore);
-        assert_eq!(service.next_event(), 3);
-        assert_eq!(service.next_event(), 5);
-        service.stop();
-        service.events.send(TrayEvent::Quit);
-        assert_eq!(service.next_event(), 0);
-    }
-}

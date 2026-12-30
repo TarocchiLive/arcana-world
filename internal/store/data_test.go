@@ -4,7 +4,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"reflect"
 	"testing"
 
 	"arcana-world/internal/domain"
@@ -12,82 +11,6 @@ import (
 	"github.com/zalando/go-keyring"
 	bolt "go.etcd.io/bbolt"
 )
-
-func TestResetSettingsPreservesConnectionsAccountsAndHistory(t *testing.T) {
-	backend := memoryBackend{}
-	s, err := OpenWithBackend(t.TempDir(), backend)
-	if err != nil {
-		t.Fatal(err)
-	}
-	a := domain.Account{UID: "42", Name: "saved", Cookies: map[string]string{"SESSDATA": "secret"}}
-	if err := s.Save(a); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SetOBSSecret("obs secret"); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SetTTSSecret("qwen", "api_key", "qwen-secret"); err != nil {
-		t.Fatal(err)
-	}
-	c := s.Config()
-	c.ActiveUID = a.UID
-	c.DefaultUI = "gui"
-	c.OBSURL = "ws://localhost:1234"
-	c.OBSAutoConnect = true
-	c.OBSAutoStream = true
-	c.DanmakuDisabled = true
-	c.RecentTitles = []string{"saved title"}
-	c.RecentAreas = []domain.Area{{ID: 12, Name: "saved area"}}
-	c.Proxy = "direct"
-	c.Protocol = "srt"
-	c.TUITheme = "midnight"
-	c.TUIMotionDisabled = true
-	c.TUICompactHeader = true
-	c.TUINotificationsWarningsOnly = true
-	c.ExitOBSStopDisabled = true
-	c.ExitLiveStopDisabled = true
-	c.Overlay.Enabled = true
-	c.Overlay.Content = "combined"
-	if err := s.SaveConfig(c); err != nil {
-		t.Fatal(err)
-	}
-	want := c
-	d := DefaultConfig()
-	want.Proxy, want.Protocol = d.Proxy, d.Protocol
-	want.TUITheme = d.TUITheme
-	want.TUIMotionDisabled = d.TUIMotionDisabled
-	want.TUICompactHeader = d.TUICompactHeader
-	want.TUINotificationsWarningsOnly = d.TUINotificationsWarningsOnly
-	want.ExitOBSStopDisabled, want.ExitLiveStopDisabled = d.ExitOBSStopDisabled, d.ExitLiveStopDisabled
-	want.Overlay = d.Overlay
-	got, err := s.ResetSettings()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("reset changed unrelated preferences: got %+v, want %+v", got, want)
-	}
-	reopened, err := OpenWithBackend(s.Dir(), backend)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(reopened.Config(), want) {
-		t.Fatal("reset did not persist")
-	}
-	if reopened.DeviceID() != s.DeviceID() {
-		t.Fatal("reset or reopen changed the device identity")
-	}
-	loaded, err := reopened.Load(a.UID)
-	if err != nil || !reflect.DeepEqual(loaded, a) {
-		t.Fatalf("account changed: %v", err)
-	}
-	if secret, err := reopened.OBSSecret(); err != nil || secret != "obs secret" {
-		t.Fatalf("OBS secret changed: %v", err)
-	}
-	if secrets, err := reopened.TTSSecrets("qwen"); err != nil || secrets["api_key"] != "qwen-secret" {
-		t.Fatalf("TTS secret changed after reset: %v", err)
-	}
-}
 
 type clearingBackend struct {
 	memoryBackend

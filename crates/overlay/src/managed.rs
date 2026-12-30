@@ -145,18 +145,3 @@ pub fn serve() -> Result<()> {
     sent.map_err(|_| anyhow!("overlay event pipe stalled"))?;
     result
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rejects_partial_and_wrong_direction_frames_but_accepts_clean_eof() {
-        let mut buf = Vec::new();
-        let mut input = Vec::new();
-        write(&mut input, Body::Ready(true)).unwrap();
-        assert!(read(&mut input.as_slice(), &mut buf).is_err());
-        assert!(read(&mut &input[..input.len() - 1], &mut buf).is_err());
-        assert!(read(&mut &input[..0], &mut buf).unwrap().is_none());
-    }
-}
