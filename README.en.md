@@ -12,7 +12,7 @@
 
 [中文](README.md) · **English**
 
-Arcana World is a Bilibili streaming and chat client for Windows, macOS, and Linux, with both graphical and terminal interfaces.
+Arcana World is a high-performance Bilibili streaming and chat client built with Go and Rust. It runs on Windows, macOS, and Linux and offers both a desktop GUI and a terminal interface (TUI).
 
 **[Documentation](https://tarocchilive.github.io/arcana-world/)** (Chinese only for now) · [Download](https://github.com/TarocchiLive/arcana-world/releases/latest) · [Troubleshooting](https://tarocchilive.github.io/arcana-world/reference/troubleshooting)
 
@@ -29,6 +29,7 @@ Arcana World is a Bilibili streaming and chat client for Windows, macOS, and Lin
 - Send and receive chat, browse [history](docs/danmaku-whitelist.md), moderate viewers, and [filter messages](docs/blocklist.md)
 - Display a click-through [desktop overlay](cmd/arcana-world-overlay/README.en.md) and read messages aloud with [cloud or local voices](cmd/arcana-world-tts/README.en.md)
 - [Broadcast chat over WebSocket](docs/websocket-broadcast.md) to OBS browser sources or custom scripts
+- Use just 20–30 MB of RAM in the TUI or the GUI’s Lite Mode. Opening the main window adds only 60 MB.
 
 ## Install and run
 

@@ -13,7 +13,7 @@
 
 **中文** · [English](README.en.md)
 
-Arcana World 是跨平台的 bilibili 直播姬 + 弹幕姬，支持 Windows、macOS 和 Linux，提供图形和终端两种界面。
+Arcana World 是基于 Golang 和 Rust 的高性能跨平台 bilibili 直播姬 + 弹幕姬，支持 Windows、macOS 和 Linux，提供桌面图形和终端两种界面。
 
 **[使用文档](https://tarocchilive.github.io/arcana-world/)** · [下载](https://github.com/TarocchiLive/arcana-world/releases/latest) · [常见问题](https://tarocchilive.github.io/arcana-world/reference/troubleshooting)
 
@@ -30,6 +30,7 @@ Arcana World 是跨平台的 bilibili 直播姬 + 弹幕姬，支持 Windows、m
 - 收发弹幕、查看[历史记录](docs/danmaku-whitelist.md)、管理观众和[屏蔽词](docs/blocklist.md)
 - 鼠标可穿透的[桌面浮层](cmd/arcana-world-overlay/README.md)，支持云端和本地[语音播报](cmd/arcana-world-tts/README.md)
 - [WebSocket 弹幕广播](docs/websocket-broadcast.md)，可接入 OBS 浏览器源或自定义脚本
+- 在 TUI 模式或 GUI 轻量模式下，常驻内存仅 20-30MB ，GUI 有头模式下，内存占用仅增长 60MB。
 
 ## 安装与启动
 
