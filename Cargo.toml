@@ -12,7 +12,8 @@ publish = false
 [workspace.dependencies]
 arcana-bridge = { path = "crates/bridge" }
 async-channel = "2.5"
-gpui-kit = { version = "1.1.0", default-features = false }
+gpui-kit = { version = "1.2.0", default-features = false }
+windows-sys = "0.101"
 
 [profile.dev]
 debug = 0
