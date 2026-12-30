@@ -19,6 +19,7 @@ type chatMessages struct {
 	assets map[string]string
 	// 非空时与 TextRoles 按逻辑行对齐，包括状态区及其后的空行。
 	customRoles string
+	cardPalette *[8]string
 }
 
 func (m *chatMessages) wireMessages() []*wire.OverlayMessage {
@@ -41,13 +42,13 @@ func (m *chatMessages) asset(source string) string {
 	return key
 }
 
-// SetChatMessages 接管新构建的行及其子消息。自定义色槽和素材来源只由宿主持有。
-func (cfg *Config) SetChatMessages(rows []*wire.OverlayMessage, customRoles string) {
+// SetChatMessages 接管新构建的行及其子消息。卡片色阶由事件来源提供，发布后只读。
+func (cfg *Config) SetChatMessages(rows []*wire.OverlayMessage, customRoles string, palette *[8]string) {
 	if len(rows) == 0 {
 		cfg.ChatMessages = nil
 		return
 	}
-	m := &chatMessages{rows: rows, customRoles: customRoles}
+	m := &chatMessages{rows: rows, customRoles: customRoles, cardPalette: palette}
 	remaining := maxEmotesPerSnapshot
 	for i, row := range slices.Backward(rows) {
 		row.Line = int32(i)
@@ -80,7 +81,7 @@ func (cfg Config) equal(other Config) bool {
 		return cfg == other
 	}
 	left, right := cfg.ChatMessages, other.ChatMessages
-	if left == nil || right == nil || left.customRoles != right.customRoles {
+	if left == nil || right == nil || left.customRoles != right.customRoles || left.cardPalette != right.cardPalette {
 		return false
 	}
 	cfg.ChatMessages, other.ChatMessages = nil, nil
@@ -115,7 +116,9 @@ func (cfg *Config) AppendChat(chat Config) {
 	if custom != "" {
 		custom = cfg.TextRoles[:offset] + custom
 	}
-	cfg.ChatMessages = &chatMessages{rows: rows, assets: chat.ChatMessages.assets, customRoles: custom}
+	messages := *chat.ChatMessages
+	messages.rows, messages.customRoles = rows, custom
+	cfg.ChatMessages = &messages
 }
 
 // CopyChatContent 在调整外观时保留当前的文本、角色和事件资料。

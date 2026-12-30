@@ -1,6 +1,6 @@
 use std::{env, path::PathBuf, process::Command};
 
-fn main() {
+pub fn main() {
     println!("cargo::rerun-if-changed=../icons/windows.rs");
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;

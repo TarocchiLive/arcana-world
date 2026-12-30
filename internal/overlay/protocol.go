@@ -16,12 +16,24 @@ const (
 
 func component(backend Backend) string { return "overlay-" + string(backend) }
 
+// WriteDemo 仅供构建时打包内置示例。独立窗口没有宿主，保留示例的公开素材地址。
+func WriteDemo(w io.Writer, text, roles string, rows []*wire.OverlayMessage, palette *[8]string) error {
+	cfg := DefaultConfig()
+	cfg.Text, cfg.TextRoles = text, roles
+	for i, row := range rows {
+		row.Line = int32(i)
+	}
+	cfg.ChatMessages = &chatMessages{rows: rows, cardPalette: palette}
+	return writeConfig(new(ipc.Encoder), w, cfg)
+}
+
 // 两个后端共用事件快照，只有精美浮层需要窗口动效与拖动设置。
 func writeConfig(enc *ipc.Encoder, w io.Writer, cfg Config) error {
 	displays, err := cfg.SelectedDisplays()
 	if err != nil {
 		return err
 	}
+	accents := [12]string{cfg.Colors.Captain, cfg.Colors.Admiral, cfg.Colors.Governor, cfg.Colors.SuperChat}
 	s := &wire.OverlaySnapshot{
 		Backend: string(cfg.Backend), Text: cfg.Text, TextRoles: cfg.displayRoles(),
 		Width: cfg.Width, Height: cfg.Height, Anchor: string(cfg.Position.Anchor), X: cfg.Position.X, Y: cfg.Position.Y,
@@ -30,11 +42,19 @@ func writeConfig(enc *ipc.Encoder, w io.Writer, cfg Config) error {
 		Outline: cfg.Outline, TextAlpha: cfg.TextAlpha, BackgroundAlpha: cfg.BackgroundAlpha,
 		DisplayId: cfg.DisplayID, Output: cfg.Output, ExplicitDisplays: displays != nil, Displays: displays,
 		Background: cfg.Colors.Background, Foreground: cfg.Colors.Text,
-		Accents:      []string{cfg.Colors.Captain, cfg.Colors.Admiral, cfg.Colors.Governor, cfg.Colors.SuperChat},
+		Accents:      accents[:4],
 		ChatMessages: cfg.ChatMessages.wireMessages(),
 	}
 	if cfg.Backend == BackendGPUI {
-		s.Accents = append(s.Accents, cardPalette[:]...)
+		if m := cfg.ChatMessages; m != nil && m.cardPalette != nil {
+			copy(accents[4:], m.cardPalette[:])
+		} else {
+			// 纯文字和状态页没有卡片，协议仍要求完整的色槽。
+			for i := 4; i < len(accents); i++ {
+				accents[i] = s.Foreground
+			}
+		}
+		s.Accents = accents[:]
 		s.UnlockId = cfg.UnlockID
 		a := cfg.Elegant
 		s.Elegant = &wire.Appearance{

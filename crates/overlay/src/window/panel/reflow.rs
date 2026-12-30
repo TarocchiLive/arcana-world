@@ -1,4 +1,7 @@
-use super::{Missing, Motion, Panel, Phase, Position, Row, Transition};
+use super::{
+    Missing, Panel, Phase, Position, Row,
+    animation::{Plan, ScrollOrder},
+};
 use crate::{
     config::{Color, Style},
     render::{
@@ -9,45 +12,6 @@ use crate::{
 use arcana_bridge::overlay_message::Event;
 use gpui_kit::gpui::{App, Window};
 use std::time::Instant;
-
-// 起点、终点都留足行高，使用同一缓动曲线时中途也不会穿插。
-fn scroll(rows: &mut [Row], leaving: &mut [Row], style: &Style, height: f32) {
-    let q = &style.elegant;
-    // 复用时交换取行打乱了顺序。把最先出屏的放到队尾，每帧只需检查队尾。
-    leaving.sort_unstable_by(|a, b| b.from.y.total_cmp(&a.from.y));
-    let entering = rows.iter().take_while(|r| r.phase == Phase::Enter).count();
-    let (new, kept) = rows.split_at_mut(entering);
-    // 顶部消息可能在上一次滚动时只移出去了一部分，不能把它推回裁剪线内。
-    let mut floor = leaving.first().map_or(f32::NEG_INFINITY, |row| {
-        row.from.y + row.layout.height + q.message_spacing
-    });
-    // 最新行改用较大的历史字号时，向下给它腾地方，不能把顶部尚可见的行挤走。
-    // 上一批还没进屏的行从裁剪边界接起，连续打断也不会累积屏外队列。
-    for row in kept.iter_mut().rev() {
-        row.from.y = row.from.y.min(height).max(floor);
-        floor = row.from.y + row.layout.height + q.message_spacing;
-    }
-    let push = new.last().map_or(0., |first| {
-        q.animation_distance.max(floor.max(height) - first.to.y)
-    });
-    for row in new {
-        row.from.y = row.to.y + push;
-    }
-    // 退场行跟紧下方第一条保留消息。即使整批旧消息都放不下，也只移动新消息推开的距离。
-    let shift = kept.last().map_or(push, |row| row.from.y - row.to.y);
-    for row in leaving {
-        let y = row.from.y - shift;
-        // 条数先于高度达到上限时，旧行仍在框内，随整列移动淡出，不为赶到上沿单独加速。
-        row.to = Position {
-            y,
-            alpha: if y + row.layout.height > 0. {
-                0.
-            } else {
-                row.from.alpha
-            },
-        };
-    }
-}
 
 // 仅重测本次命中新表情或物品图标的行，保留当前动画的起点。
 struct Typesetter<'a> {
@@ -152,20 +116,12 @@ impl Panel {
                     && old.max_lines == q.max_lines
                     && old.alignment == q.alignment
             });
-        let intro = matches!(self.transition, Transition::Opening | Transition::Intro);
-        let animate = !cfg.reduced_motion
-            && q.animation_enabled
-            && q.animation_duration_ms > 0
-            && !cfg.text.is_empty()
-            && (intro
-                || (self.transition == Transition::Scroll
-                    && same_size
-                    && prev.as_ref().is_some_and(|p| !cfg.same_messages(p))));
+        let plan = self.animation_plan(prev.as_deref(), same_size);
         self.scale = scale;
         let (_, _, width, height) = self.content();
         let before = prev
             .as_deref()
-            .filter(|_| !intro)
+            .filter(|_| plan != Plan::Intro)
             .map(layout::entries)
             .unwrap_or_default();
         let entries = layout::entries(cfg);
@@ -188,11 +144,9 @@ impl Panel {
         if !previous.is_empty() && !entries.is_empty() {
             self.rows.reserve(previous.len() + 1);
         }
-        let progress = self.animation.time(now);
+        let progress = self.progress(now);
         let mut y = height;
-        let mut shared = false;
-        let mut middle = false;
-        let mut first_shared = usize::MAX;
+        let mut order = ScrollOrder::default();
         for (index, &entry) in entries.iter().enumerate().rev().take(q.max_messages) {
             let latest = index + 1 == entries.len();
             let gap = if latest { 0. } else { q.message_spacing };
@@ -217,36 +171,32 @@ impl Panel {
             });
             // 先试排再取走旧行。图片替代回退文字或字号缩小后，只占用实际行高。
             let old = slot.map(|i| &mut previous[i]);
-            let (measured, block, card) = if let Some(r) = old.filter(|r| {
+            let (measured, block) = if let Some(r) = old.filter(|r| {
                 reuse
                     && before[r.index] == entry
                     && (r.latest == latest || q.latest_scale == q.history_scale)
             }) {
                 typesetter.refresh(r, entry, latest);
-                (None, r.layout.height, r.layout.is_card())
+                (None, r.layout.height)
             } else {
                 let Some((layout, missing)) = typesetter.measure(entry, latest, height - gap)
                 else {
                     break;
                 };
                 let block = layout.height;
-                let card = layout.is_card();
-                (Some((layout, missing)), block, card)
+                (Some((layout, missing)), block)
             };
-            // 追加时允许旧消息跨多次滚动自然出界，双行消息不会因只剩一行空间而提前离场。
-            let clipped = block + gap > y + 0.01;
-            if clipped
-                && (card
-                    || !animate
-                    || q.animation_distance == 0.
-                    || slot.is_none()
-                    || index < prefix)
+            // 已显示的消息可以跨多次滚动越过上沿。裁剪只影响绘制，不改变行高和透明度。
+            if block + gap > y + 0.01 && (plan != Plan::Scroll || slot.is_none() || index < prefix)
             {
                 break;
             }
             y -= block + gap;
-            let old = slot.map(|i| previous.swap_remove(i));
-            let from = old.as_ref().map(|r| r.position(progress, self.replace));
+            // 原地换页遇到字号或正文变化时，保留原布局退场，避免旧位置提前换成新字形。
+            let old = slot
+                .filter(|_| plan != Plan::Replace || measured.is_none())
+                .map(|i| previous.swap_remove(i));
+            let from = old.as_ref().map(|r| r.position(progress, self.plan));
             let mut row = if let Some((layout, missing)) = measured {
                 typesetter.build(index, entry, layout, missing)
             } else {
@@ -262,140 +212,25 @@ impl Panel {
                         0.76
                     } else {
                         1.
-                    }
-                    * if clipped { (block + y) / block } else { 1. },
+                    },
             };
             row.phase = if from.is_some() {
                 Phase::Stay
             } else {
                 Phase::Enter
             };
-            if let Some(i) = old_index.filter(|_| from.is_some()) {
-                middle |= i >= first_shared;
-                first_shared = first_shared.min(i);
-                shared |= index >= prefix;
-            } else if shared {
-                middle = true;
+            if plan == Plan::Scroll {
+                order.record(old_index.filter(|_| from.is_some()));
             }
-            row.from = from.unwrap_or(Position {
-                y: y + q.animation_distance,
-                alpha: 0.,
-            });
-            // 最新行改为较大的历史字号时，旧位置可能已容不下新卡，直接从新位置淡入。
-            if card && row.from.y + block > height + 0.01 {
-                row.from = Position { y, alpha: 0. };
-            }
-            if intro && matches!(entry.event, None | Some(Event::Status(_))) {
+            row.from = from.unwrap_or(Position { y, alpha: 0. });
+            if plan == Plan::Intro && matches!(entry.event, None | Some(Event::Status(_))) {
                 row.phase = Phase::Stay;
                 row.from = row.to;
             }
             self.rows.push(row);
         }
-        let distance = q.animation_distance;
-        let was_replace = self.replace;
-        let keep_old = !intro
-            && animate
-            && prev
-                .as_ref()
-                .is_some_and(|p| p.feed().is_empty() == cfg.feed().is_empty());
-        // 条数为一或新行很高时，承接的旧消息可能全部在窗口外。真实弹幕即使
-        // 表情资料有变，也按序号判断是否追加；整批换新仍走替换动效。
-        let appended = !shared
-            && entries.len() > prefix + overlap
-            && (overlap > 0
-                || (prefix > 0 && prefix == before.len())
-                || before.last().is_some_and(|old| {
-                    old.identity.is_some()
-                        && entries[..entries.len() - 1]
-                            .iter()
-                            .any(|entry| entry.identity == old.identity)
-                }));
-        // 被打断的退场行不再属于上一份快照，不能拿过期下标判断插入或替换。
-        let crossing = middle
-            || (was_replace && progress < 0.4)
-            || previous
-                .iter()
-                .any(|r| r.phase != Phase::Leave && r.index > first_shared);
-        // 进出边界的卡片整张淡入淡出，留在面板内的卡片仍跟随普通消息滚动。
-        let card_transition = keep_old
-            && (previous.iter().any(|r| r.layout.is_card())
-                || self.rows.iter().any(|r| {
-                    r.layout.is_card() && (r.phase == Phase::Enter || r.from.alpha == 0.)
-                }));
-        self.replace = keep_old
-            && ((!shared && !appended && !previous.is_empty())
-                || crossing
-                || card_transition
-                || distance == 0.);
-        let active = self.rows.len();
-        if keep_old {
-            for mut row in previous {
-                let current = row.position(progress, was_replace);
-                // 包括上一批尚未越过裁剪线的退场行。只承接可见部分，数量受窗口高度限制。
-                if current
-                    .visible_y(scale, row.layout.height, height)
-                    .is_none()
-                {
-                    continue;
-                }
-                row.phase = Phase::Leave;
-                row.from = current;
-                self.rows.push(row);
-            }
-        }
-        let (rows, leaving) = self.rows.split_at_mut(active);
-        if self.replace {
-            // 中段插入、局部替换及零距离模式先退后入，不让两份正文穿插。
-            for row in rows {
-                if row.phase == Phase::Stay && (row.from.y != row.to.y || row.from.alpha == 0.) {
-                    row.phase = Phase::Relocate;
-                } else if crossing || row.layout.is_card() {
-                    row.from.y = row.to.y;
-                }
-            }
-            for row in leaving {
-                row.to = Position {
-                    y: row.from.y
-                        - if crossing || row.layout.is_card() {
-                            0.
-                        } else {
-                            distance
-                        },
-                    alpha: 0.,
-                };
-            }
-        } else if animate && intro {
-            // 首条没有上一行可推动，用自身高度补足起始位移，零距离仍只淡入。
-            let mut push = distance;
-            if let Some(last) = rows.iter().take_while(|r| r.phase == Phase::Enter).last() {
-                push += (last.layout.line_height * 0.65).min(distance * 1.5);
-            }
-            for row in rows {
-                if row.phase == Phase::Enter {
-                    if row.layout.is_card() {
-                        push = 0.;
-                    }
-                    row.from.y = row.to.y + push;
-                } else {
-                    // 首屏中的状态/无名行不动，位于它上方的发言不能滑入其文字区域。
-                    push = 0.;
-                }
-            }
-        } else if animate {
-            scroll(rows, leaving, &cfg.style, height);
-        }
-        self.animation = Motion {
-            start: now,
-            duration: if animate
-                && (!intro || self.rows.iter().any(|row| row.phase == Phase::Enter))
-            {
-                q.animation_duration_ms as f32 / 1000.
-            } else {
-                0.
-            },
-            from: 0.,
-            to: 1.,
-        };
+        drop(images);
+        self.start_animation(plan, order, previous, progress, now);
     }
 
     pub(super) fn refresh_images(&mut self, window: &mut Window, cx: &mut App) {
@@ -423,11 +258,7 @@ impl Panel {
         let mut freed = 0.;
         for row in &mut self.rows {
             if row.phase == Phase::Leave {
-                if freed > 0. {
-                    row.to.y += freed;
-                    row.to.alpha = 0.;
-                }
-                continue;
+                break;
             }
             let height = row.layout.height;
             typesetter.refresh(row, entries[row.index], row.latest);

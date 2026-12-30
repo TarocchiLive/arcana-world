@@ -31,16 +31,17 @@ type Config struct {
 	ExitOBSStopDisabled  bool `json:"exit_obs_stop_disabled"`
 	ExitLiveStopDisabled bool `json:"exit_live_stop_disabled"`
 	// 默认启用；使用禁用字段使旧配置无需迁移即可自动监听。
-	DanmakuDisabled       bool             `json:"danmaku_disabled"`
-	DanmakuLimit          int              `json:"danmaku_limit"`
-	DanmakuShowOther      bool             `json:"danmaku_show_other"`
-	WebSocketEnabled      bool             `json:"websocket_enabled"`
-	WebSocketAddr         string           `json:"websocket_addr"`
-	RecentTitles          []string         `json:"recent_titles"`
-	RecentAreas           []domain.Area    `json:"recent_areas"`
-	Overlay               overlay.Settings `json:"overlay"`
-	OverlayDisabledEvents []string         `json:"overlay_disabled_events,omitempty"`
-	TTS                   tts.Settings     `json:"tts"`
+	DanmakuDisabled  bool             `json:"danmaku_disabled"`
+	DanmakuLimit     int              `json:"danmaku_limit"`
+	DanmakuShowOther bool             `json:"danmaku_show_other"`
+	WebSocketEnabled bool             `json:"websocket_enabled"`
+	WebSocketAddr    string           `json:"websocket_addr"`
+	RecentTitles     []string         `json:"recent_titles"`
+	RecentAreas      []domain.Area    `json:"recent_areas"`
+	Overlay          overlay.Settings `json:"overlay"`
+	// 空列表表示手动开启全部事件，省略字段则使用默认过滤项。
+	OverlayDisabledEvents []string     `json:"overlay_disabled_events"`
+	TTS                   tts.Settings `json:"tts"`
 	// 屏蔽词属于用户整理的内容，重置设置时保留。
 	Blocklist presentation.Blocklist `json:"blocklist"`
 }

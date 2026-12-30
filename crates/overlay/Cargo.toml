@@ -1,6 +1,5 @@
 [package]
 name = "arcana-overlay"
-build = "../icons/windows.rs"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

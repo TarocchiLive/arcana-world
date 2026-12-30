@@ -28,7 +28,7 @@ Elegant overlay: macOS, Windows and Linux. Wayland requires layer-shell or the A
   -italic                  use italic font
   -outline                 draw a thin text outline (default true; disable with -outline=false)
   -text-alpha float        text opacity 0..1 (default 1)
-  -background-alpha float  background opacity 0..1 (default 0)
+  -background-alpha float  background opacity 0..1 (default 0.35)
   -display uint            macOS display ID or one-based Windows monitor index; 0 selects the default
   -output string           Linux output name or Windows display device name; alternative to -display
   -displays string         JSON array of stable display IDs; [] hides all; cannot combine with -display/-output
@@ -48,7 +48,7 @@ Elegant overlay: macOS, Windows and Linux. Wayland requires layer-shell or the A
   -message-spacing float   message spacing 0..64 (default 6)
   -history-alpha float     history opacity multiplier 0..1 (default 0.95)
   -max-messages int        visible messages 1..100 (default 100)
-  -max-lines int           wrapped lines per message 1..12 (default 4); only whole messages fit
+  -max-lines int           wrapped lines per message 1..12 (default 4)
   -gradient                use a gradient for the latest message
   -accent-start string     gradient start color #RRGGBB (default #FF4FA3)
   -accent-end string       gradient end color #RRGGBB (default #FF8FCB)

@@ -2,52 +2,41 @@ package main
 
 import (
 	"context"
-	"strings"
 	"time"
 
-	"arcana-world/internal/i18n"
 	"arcana-world/internal/overlay"
+	"arcana-world/internal/presentation"
 )
 
-// 两种后端共用同一组示例，便于比较文字排版和动态更新。
-func loadDemoLines() []string {
-	_ = i18n.SetLanguage("auto")
-	return strings.Split(i18n.T(i18n.OverlayDemoText), "\n")
-}
-
-func setDemoChat(cfg *overlay.Config, lines []string, first, count int) {
-	var text strings.Builder
-	for i := range count {
-		if i != 0 {
-			text.WriteByte('\n')
-		}
-		text.WriteString(lines[(first+i)%len(lines)])
+func setDemoChat(cfg *overlay.Config, preview *presentation.ChatPreview) error {
+	if err := preview.Apply(cfg, time.Now(), nil); err != nil {
+		return err
 	}
-	cfg.Text, cfg.TextRoles = text.String(), strings.Repeat("n", count)
+	text, err := cfg.NativeText()
+	if err != nil {
+		return err
+	}
+	cfg.Text, cfg.ChatMessages = text, nil
+	return nil
 }
 
-func streamDemo(ctx context.Context, cfg overlay.Config, lines []string, updates chan<- overlay.Config) {
+func streamDemo(ctx context.Context, cfg overlay.Config, preview *presentation.ChatPreview, updates chan<- overlay.Config) error {
 	defer close(updates)
-	ticker := time.NewTicker(1800 * time.Millisecond)
-	defer ticker.Stop()
-	// 保留最近六条，不插入空白帧；最后内容一直显示到下一次更新。
-	first, count := 0, 1
+	timer := time.NewTimer(time.Until(preview.Next()))
+	defer timer.Stop()
 	for {
 		select {
 		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			if count < len(lines) {
-				count++
-			} else {
-				first = (first + 1) % len(lines)
+			return nil
+		case <-timer.C:
+			if err := setDemoChat(&cfg, preview); err != nil {
+				return err
 			}
-			next := cfg
-			setDemoChat(&next, lines, first, count)
 			select {
-			case updates <- next:
+			case updates <- cfg:
+				timer.Reset(time.Until(preview.Next()))
 			case <-ctx.Done():
-				return
+				return nil
 			}
 		}
 	}

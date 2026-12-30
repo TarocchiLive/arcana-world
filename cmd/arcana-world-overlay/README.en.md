@@ -21,7 +21,7 @@ Choose Live danmaku, Room status, or Status and danmaku. In the terminal, use Ov
 
 The terminal uses the main chat list. The GUI reads recent room events independently, so pausing the list leaves the overlay running. Both use the chat limit up to 100 messages, prioritizing the newest complete messages that fit. The Elegant overlay lets you lower the limit under Typography → Visible messages and may skip messages during bursts.
 
-Overlay and speech have separate event selections but share [global block words](../../docs/blocklist.md). To change the wording, edit `templates/overlay.en.yaml` or `templates/overlay.zh-CN.yaml` in the data directory and restart. See Customize overlay and TTS formats in terminal help for examples.
+The overlay hides likes by default. Enable them in the event list. Overlay and speech have separate event selections but share [global block words](../../docs/blocklist.md). To change the wording, edit `templates/overlay.en.yaml` or `templates/overlay.zh-CN.yaml` in the data directory and restart. See Customize overlay and TTS formats in terminal help for examples.
 
 ### Appearance
 
@@ -29,6 +29,7 @@ Turn on Sample preview to check the overlay without signing in. Samples stay out
 
 - Adjust position, size, padding, fonts, and colors under Overlay content and appearance (terminal) or Overlay (GUI). The terminal previews changes live. Use `↑` / `↓` to adjust numbers, `Enter` to save, and `Esc` to revert.
 - Move the Elegant overlay: click Unlock overlay under Overlay → Position & size. Start dragging within 10 seconds and release to save. If you don't drag, click-through resumes after 10 seconds.
+- In the Elegant overlay, chat and cards scroll together. Messages are clipped at the top edge without fading out.
 - Auto-hide: enable Hide when no new messages on the Elegant overlay. The panel fades out after the text stays unchanged for the specified interval and fades back in on update.
 - OBS capture: enable Show in Dock (macOS) or Show in taskbar (Windows) to help OBS find the Elegant overlay window.
 
@@ -80,7 +81,7 @@ Use `-help` for all options and ranges. Press `Ctrl+C` to exit or add `-duration
 ./libexec/arcana-world-overlay -text 'Welcome to the stream' -anchor bottom-left -x 24 -y 24 -width 480 -height 200 -padding 20 -font-size 28 -background-alpha 0.25
 ```
 
-The default is 420 × 236, centered on the left edge, with font size 14 and a transparent window background. Position, dimensions, padding, and font size follow display scaling. Text wraps and newlines separate messages. The native overlay aligns text at the top; the Elegant overlay places the newest message at the bottom.
+The default is 420 × 236, centered on the left edge, with font size 14 and 35% background opacity. Position, dimensions, padding, and font size follow display scaling. Text wraps and newlines separate messages. The native overlay aligns text at the top; the Elegant overlay places the newest message at the bottom.
 
 | Option | Purpose |
 | --- | --- |

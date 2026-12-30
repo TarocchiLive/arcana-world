@@ -125,19 +125,21 @@ func (f *LiveOutput) Configure(ctx context.Context, s *store.Store, c config.Con
 	}
 	listening := source.AccountUID != "" && source.AccountUID == c.ActiveUID
 	voiceErr := f.configureVoice(ctx, s, &c, source.Generation, speak && listening)
+	var templateErr error
+	needsChat := c.Overlay.Enabled && (f.Preview || listening && c.Overlay.Content != "status")
+	if (needsChat || f.voice != nil) && f.templates == nil {
+		templates, problems := presentation.LoadTemplates(s.Dir(), i18n.Language() == "en")
+		f.templates = templates
+		templateErr = errors.Join(problems...)
+	}
 	base, panelErr := f.configurePanel(ctx, c.Overlay, room, executable, c.Proxy)
-	result := errors.Join(voiceErr, panelErr)
+	result := errors.Join(voiceErr, templateErr, panelErr)
 	if f.panel == nil && f.voice == nil {
 		return result
 	}
 	var chat *panelChat
 	if listening && f.panel != nil && !f.Preview && c.Overlay.Content != "status" {
 		chat = &panelChat{base: base, limit: c.DanmakuLimit, disabled: c.OverlayDisabledEvents, blocked: c.Blocklist.DisplayMatcher()}
-	}
-	if (chat != nil || f.voice != nil) && f.templates == nil {
-		templates, problems := presentation.LoadTemplates(s.Dir(), i18n.Language() == "en")
-		f.templates = templates
-		result = errors.Join(result, errors.Join(problems...))
 	}
 	poll, cancel := context.WithCancel(ctx)
 	f.stop, f.done = cancel, make(chan struct{})
@@ -190,7 +192,7 @@ func (f *LiveOutput) configurePanel(ctx context.Context, settings overlay.Settin
 	}
 	base := settings.Config("")
 	if f.Preview {
-		f.previewChat.Apply(&base, time.Now())
+		previous = errors.Join(previous, f.previewChat.Apply(&base, time.Now(), f.templates))
 	} else {
 		f.previewChat = presentation.ChatPreview{}
 		if settings.Content != "danmaku" {
@@ -376,7 +378,7 @@ func (f *LiveOutput) watch(ctx context.Context, l *danmaku.Listener, h *danmaku.
 			preview = false
 		case <-rotate:
 			cfg := f.panel.Snapshot()
-			f.previewChat.Apply(&cfg, time.Now())
+			report(f.previewChat.Apply(&cfg, time.Now(), f.templates))
 			report(f.panel.SetConfig(cfg))
 			previewTimer.Reset(time.Until(f.previewChat.Next()))
 		case <-tick:

@@ -105,7 +105,12 @@ func addCookieSecrets(cookies map[string]string) {
 
 // DefaultConfig 返回新配置和设置重置所用的默认值。
 func DefaultConfig() config.Config {
-	return config.Config{Protocol: "rtmp", OBSURL: "ws://127.0.0.1:4455", OBSAutoConnect: true, OBSAutoStream: true, DanmakuLimit: 30, WebSocketAddr: "127.0.0.1:7391", Overlay: overlay.DefaultSettings(), TTS: tts.DefaultSettings()}
+	return config.Config{
+		Protocol: "rtmp", OBSURL: "ws://127.0.0.1:4455", OBSAutoConnect: true, OBSAutoStream: true,
+		DanmakuLimit: 30, WebSocketAddr: "127.0.0.1:7391",
+		Overlay: overlay.DefaultSettings(), OverlayDisabledEvents: []string{"like"},
+		TTS: tts.DefaultSettings(),
+	}
 }
 
 func applyConfigDefaults(c *config.Config) {
@@ -384,7 +389,7 @@ func clone(c config.Config) config.Config {
 	c.Accounts = append([]domain.AccountInfo(nil), c.Accounts...)
 	c.RecentTitles = append([]string(nil), c.RecentTitles...)
 	c.RecentAreas = append([]domain.Area(nil), c.RecentAreas...)
-	c.OverlayDisabledEvents = append([]string(nil), c.OverlayDisabledEvents...)
+	c.OverlayDisabledEvents = append([]string{}, c.OverlayDisabledEvents...)
 	if c.Overlay.Displays != nil {
 		c.Overlay.Displays = append([]string{}, c.Overlay.Displays...)
 	}

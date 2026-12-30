@@ -1,3 +1,4 @@
+mod animation;
 mod drag;
 mod reflow;
 
@@ -12,6 +13,7 @@ use crate::{
         snapshot,
     },
 };
+use animation::Plan;
 use anyhow::{Context as _, Result};
 use gpui_kit::gpui::{
     Bounds, ContentMask, Context, Interactivity, IntoElement, Pixels, Point, Render, Window,
@@ -109,42 +111,6 @@ struct Row {
 }
 
 impl Row {
-    fn position(&self, time: f32, replace: bool) -> Position {
-        // 空间不足时先让旧行退场，再从同一区域淡入新行，禁止叠印两份正文。
-        let leaving = self.phase == Phase::Leave || (self.phase == Phase::Relocate && time < 0.4);
-        let t = if !replace || self.phase == Phase::Stay {
-            time
-        } else if leaving {
-            (time / 0.4).min(1.)
-        } else {
-            ((time - 0.4) / 0.6).clamp(0., 1.)
-        };
-        // 入场先显字、后到位。所有行用相同的平滑位移曲线，避免相邻消息相撞。
-        let slide = t * t * (3. - 2. * t);
-        let opacity = if self.phase == Phase::Enter {
-            1. - (1. - t).powi(3)
-        } else {
-            slide
-        };
-        if self.phase == Phase::Relocate {
-            return if leaving {
-                Position {
-                    y: self.from.y,
-                    alpha: self.from.alpha * (1. - opacity),
-                }
-            } else {
-                Position {
-                    y: self.to.y,
-                    alpha: self.to.alpha * opacity,
-                }
-            };
-        }
-        Position {
-            y: self.from.y + (self.to.y - self.from.y) * slide,
-            alpha: self.from.alpha + (self.to.alpha - self.from.alpha) * opacity,
-        }
-    }
-
     fn message(&self) -> Message<'_> {
         Message {
             layout: &self.layout,
@@ -168,7 +134,7 @@ pub struct Panel {
     animation: Motion,
     visibility: Motion,
     transition: Transition,
-    replace: bool,
+    plan: Plan,
     generation: u64,
     presented: Instant,
 }
@@ -199,7 +165,7 @@ impl Panel {
             animation: Motion::settled(now),
             visibility: Motion::settled(now),
             transition,
-            replace: false,
+            plan: Plan::Instant,
             generation: 0,
             presented: now,
         }
@@ -345,7 +311,10 @@ impl Panel {
     }
 
     fn placement(&self, row: &Row, progress: f32, clip: Rect) -> Option<(Rect, f32)> {
-        let pos = row.position(progress, self.replace);
+        if progress >= 1. && row.phase == Phase::Leave {
+            return None;
+        }
+        let pos = row.position(progress, self.plan);
         let y = pos.visible_y(self.scale, row.layout.height, clip.size.height.as_f32())?;
         Some((
             Bounds::new(

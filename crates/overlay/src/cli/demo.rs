@@ -1,13 +1,7 @@
-use crate::config::{Config, Emote, Message};
-use anyhow::Result;
-use serde::Deserialize;
+use crate::config::{Config, Message};
+use anyhow::{Result, bail, ensure};
+use arcana_bridge::{OVERLAY_LIMIT, OverlayFrame, overlay_frame::Body, read_frame};
 use std::env;
-
-#[derive(Deserialize)]
-struct Catalog {
-    #[serde(rename = "overlay.ui.demo_text")]
-    lines: String,
-}
 
 fn english() -> bool {
     #[cfg(target_os = "macos")]
@@ -33,80 +27,68 @@ fn chinese(language: &str) -> bool {
         .is_some_and(|s| s.eq_ignore_ascii_case("zh"))
 }
 
-// 复用两种浮层的示例词条，不依赖可执行文件旁的翻译文件。
-pub(super) fn lines() -> Result<Vec<(String, Message)>> {
-    let data = if english() {
-        include_str!("../../../../internal/i18n/locales/en/overlay.json")
-    } else {
-        include_str!("../../../../internal/i18n/locales/zh-CN/overlay.json")
-    };
-    let source = serde_json::from_str::<Catalog>(data)?.lines;
-    Ok(source
-        .split('\n')
-        .enumerate()
-        .map(|(i, text)| (text.to_owned(), message(text, i)))
-        .collect())
+pub(super) struct Demo {
+    text: String,
+    roles: String,
+    messages: Vec<Message>,
+    first: usize,
+    count: usize,
 }
 
-fn emote(name: &str) -> Option<String> {
-    let key = match name {
-        "来了来了" | "I'm here" => "61e790813c51eab55ebe0699df1e9834c90b68ba",
-        "稳住能赢" | "You've got this" => "b3495aaa935b045bfc2e1d52738ea7b124e0d552",
-        "打call" | "Cheering" => "fa1eb4dce3ad198bb8650499830560886ce1116c",
-        "花" | "Flower" => "7dd2ef03e13998575e4d8a803c6e12909f94e72b",
-        "笑哭" | "LOL" => "c5436c6806c32b28d471bb23d42f0f8f164a187a",
-        "比心" | "Heart" => "4e029593562283f00d39b99e0557878c4199c71d",
-        "哇" | "Wow" => "650c3e22c06edcbca9756365754d38952fc019c3",
-        "鼓掌" | "Clap" => "d581d0bc30c8f9712b46ec02303579840c72c42d",
-        _ => return None,
-    };
-    Some(format!("https://i0.hdslb.com/bfs/live/{key}.png"))
-}
-
-fn message(text: &str, index: usize) -> Message {
-    let mut row = Message::default();
-    if let Some(end) = text.find(['：', ':', ' ']).filter(|end| *end > 0) {
-        row.author.username = text[..end].into();
-        row.author.name_end = end;
-        if index.is_multiple_of(2) {
-            row.author.medal_name = "Arcana".into();
-            row.author.medal_level = 8 + index as u64;
-        }
+impl Demo {
+    pub(super) fn load(cfg: &mut Config) -> Result<Self> {
+        let mut data: &[u8] = if english() {
+            include_bytes!(concat!(env!("OUT_DIR"), "/en.bin"))
+        } else {
+            include_bytes!(concat!(env!("OUT_DIR"), "/zh-CN.bin"))
+        };
+        let frame: OverlayFrame = read_frame(&mut data, &mut Vec::new(), OVERLAY_LIMIT)?;
+        let Some(Body::Config(snapshot)) = frame.body else {
+            bail!("expected overlay demo snapshot");
+        };
+        // 仅取事件和配色，位置、字体、动效等仍使用命令行选项。
+        let sample = Config::try_from(*snapshot)?;
+        ensure!(
+            !sample.chat_messages.is_empty()
+                && sample.chat_messages.len() == sample.text_roles.len(),
+            "invalid overlay demo messages"
+        );
+        cfg.style.colors = sample.style.colors;
+        cfg.text.clear();
+        Ok(Self {
+            text: sample.text,
+            roles: sample.text_roles,
+            messages: sample.chat_messages,
+            first: 0,
+            count: 0,
+        })
     }
-    let mut rest = &text[row.author.name_end..];
-    while row.emotes.len() < 8 {
-        let Some((_, tail)) = rest.split_once('[') else {
-            break;
-        };
-        let Some((name, next)) = tail.split_once(']') else {
-            break;
-        };
-        if let Some(url) = emote(name) {
-            row.emotes.push(Emote {
-                start: text.len() - tail.len() - 1,
-                end: text.len() - next.len(),
-                url,
+
+    pub(super) fn advance(&mut self, cfg: &mut Config) {
+        if self.count < self.messages.len().min(cfg.style.elegant.max_messages) {
+            self.count += 1;
+        } else {
+            self.first = (self.first + 1) % self.messages.len();
+        }
+        let lines = self
+            .text
+            .split('\n')
+            .zip(self.roles.bytes())
+            .zip(&self.messages);
+        cfg.chat_messages.reserve(self.count);
+        cfg.text_roles.reserve(self.count);
+        for (line, ((text, role), message)) in
+            lines.cycle().skip(self.first).take(self.count).enumerate()
+        {
+            if line != 0 {
+                cfg.text.push('\n');
+            }
+            cfg.text.push_str(text);
+            cfg.text_roles.push(role as char);
+            cfg.chat_messages.push(Message {
+                line,
+                ..message.clone()
             });
         }
-        rest = next;
-    }
-    row
-}
-
-pub(super) fn frame(cfg: &mut Config, lines: &[(String, Message)], first: usize, count: usize) {
-    cfg.chat_messages.reserve(count);
-    cfg.text_roles.reserve(count);
-    for line in 0..count {
-        let index = (first + line) % lines.len();
-        if line != 0 {
-            cfg.text.push('\n');
-        }
-        let (text, message) = &lines[index];
-        cfg.text.push_str(text);
-        cfg.text_roles.push('n');
-        cfg.chat_messages.push(Message {
-            line,
-            ..message.clone()
-        });
     }
 }

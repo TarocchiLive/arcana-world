@@ -135,7 +135,7 @@ func DefaultConfig() Config {
 		Backend: BackendGPUI, Elegant: DefaultElegantAppearance(), Text: "Arcana World", Colors: DefaultColors(),
 		Position: Position{Anchor: Left}, Width: 420, Height: 236,
 		Padding: Insets{Top: 12, Right: 16, Bottom: 12, Left: 16},
-		Font:    Font{Size: 14, Weight: 500}, Outline: true, TextAlpha: 1,
+		Font:    Font{Size: 14, Weight: 500}, Outline: true, TextAlpha: 1, BackgroundAlpha: .35,
 	}
 }
 

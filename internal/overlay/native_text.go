@@ -7,6 +7,11 @@ import (
 	"arcana-world/internal/ipc/wire"
 )
 
+// NativeText 在独立运行时也按托管窗口的规则显示事件前缀。
+func (cfg Config) NativeText() (string, error) {
+	return nativeText(cfg.Text, cfg.ChatMessages.wireMessages())
+}
+
 // 原生窗口只绘制文字。独立前缀来自事件类型，用户正文始终位于发言者之后。
 func nativeText(text string, rows []*wire.OverlayMessage) (string, error) {
 	var out strings.Builder

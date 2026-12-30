@@ -30,7 +30,7 @@ func OverlayStatus(room *domain.Room) overlay.Config {
 	for i := range rows {
 		rows[i] = &wire.OverlayMessage{Event: &wire.OverlayMessage_Status{Status: &wire.OverlayStatus{}}}
 	}
-	cfg.SetChatMessages(rows, "")
+	cfg.SetChatMessages(rows, "", nil)
 	return cfg
 }
 
@@ -42,16 +42,25 @@ func (t *TemplateSet) OverlayLines(entries []danmaku.Event, disabled []string, b
 	if t == nil {
 		t = DefaultTemplates(i18n.Language() == "en")
 	}
-	cfg, err := t.overlayLines(entries, disabled, blocked, limit, pictures)
-	if err == nil {
-		return cfg, nil
+	batch, err := t.overlayLines(entries, disabled, blocked, limit, pictures)
+	if err != nil {
+		// 自定义模板执行失败会停用整份文件，整屏按内置模板重排一次，避免混用两种格式。
+		var fallbackErr error
+		batch, fallbackErr = DefaultTemplates(t.english).overlayLines(entries, disabled, blocked, limit, pictures)
+		err = errors.Join(err, fallbackErr)
 	}
-	// 自定义模板执行失败会停用整份文件，整屏按内置模板重排一次，避免混用两种格式。
-	cfg, fallbackErr := DefaultTemplates(t.english).overlayLines(entries, disabled, blocked, limit, pictures)
-	return cfg, errors.Join(err, fallbackErr)
+	cfg := overlay.Config{Text: batch.text, TextRoles: batch.roles}
+	cfg.SetChatMessages(batch.rows, batch.custom, &biliCardPalette)
+	return cfg, err
 }
 
-func (t *TemplateSet) overlayLines(entries []danmaku.Event, disabled []string, blocked BlockMatcher, limit int, pictures bool) (overlay.Config, error) {
+// 独立演示在构建时保留公开素材地址；托管快照发布时才将地址替换为素材标识。
+type overlayBatch struct {
+	text, roles, custom string
+	rows                []*wire.OverlayMessage
+}
+
+func (t *TemplateSet) overlayLines(entries []danmaku.Event, disabled []string, blocked BlockMatcher, limit int, pictures bool) (overlayBatch, error) {
 	limit = min(limit, len(entries), overlay.MaxChatMessages)
 	var lines [overlay.MaxChatMessages]string
 	var roles, custom [overlay.MaxChatMessages]byte
@@ -70,7 +79,7 @@ func (t *TemplateSet) overlayLines(entries []danmaku.Event, disabled []string, b
 		}
 		text, err := t.renderOverlay(data, row, pictures)
 		if err != nil {
-			return overlay.Config{}, err
+			return overlayBatch{}, err
 		}
 		if text == "" {
 			continue
@@ -87,14 +96,12 @@ func (t *TemplateSet) overlayLines(entries []danmaku.Event, disabled []string, b
 	slices.Reverse(rows)
 	slices.Reverse(lines[:len(rows)])
 	slices.Reverse(roles[:len(rows)])
-	cfg := overlay.Config{Text: strings.Join(lines[:len(rows)], "\n"), TextRoles: string(roles[:len(rows)])}
-	var slots string
+	batch := overlayBatch{rows: rows, text: strings.Join(lines[:len(rows)], "\n"), roles: string(roles[:len(rows)])}
 	if hasCustom {
 		slices.Reverse(custom[:len(rows)])
-		slots = string(custom[:len(rows)])
+		batch.custom = string(custom[:len(rows)])
 	}
-	cfg.SetChatMessages(rows, slots)
-	return cfg, nil
+	return batch, nil
 }
 
 func detailSpeakerField(id string) string {

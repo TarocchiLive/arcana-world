@@ -87,7 +87,7 @@ pub struct Message {
     pub author: Author,
 }
 
-// 独立演示只生成普通发言。托管消息必须由宿主明确指定事件类型。
+// 显示器查询的 JSON 没有事件类型。实际渲染的快照必须明确指定事件类型。
 impl Default for Message {
     fn default() -> Self {
         Self {
@@ -165,7 +165,7 @@ impl Default for Style {
             font: Typeface::default(),
             padding: Insets::default(),
             text_alpha: 1.,
-            background_alpha: 0.,
+            background_alpha: 0.35,
             outline: true,
             elegant: Appearance::default(),
         }
@@ -281,7 +281,7 @@ impl Default for Colors {
         Self {
             background: Color(0x181c24),
             text: Color(0xffffff),
-            // 独立模式只显示普通文字，托管模式的调色板由宿主传入。
+            // 普通文字不使用卡片色槽，托管和独立演示均从各自的快照读取配色。
             accents: [Color(0xffffff); 12],
         }
     }

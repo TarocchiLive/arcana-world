@@ -9,6 +9,9 @@ import (
 	"arcana-world/internal/ipc/wire"
 )
 
+// B 站卡片按下方金额档位配色，零档用于免费或未知金额。
+var biliCardPalette = [8]string{"#53657B", "#197AC8", "#007E91", "#087D58", "#A96300", "#C24C13", "#C51D67", "#CA263A"}
+
 // 文案与色阶必须使用同一个金额。SC 直接传整元，避免大额整数乘千溢出。
 type cardAmount struct {
 	text string

@@ -52,7 +52,6 @@ const (
 	TUIOverlayPreview                  Key = "overlay.ui.preview"
 	TUIOverlayPreviewActive            Key = "overlay.ui.preview_active"
 	TUIOverlayPreviewNeedsRunning      Key = "overlay.ui.preview_needs_running"
-	OverlayDemoText                    Key = "overlay.ui.demo_text"
 	TUIOverlayAppearanceControls       Key = "overlay.ui.appearance_controls"
 	TUIOverlayNumberControls           Key = "overlay.ui.number_controls"
 	TUIOverlayContent                  Key = "overlay.ui.content"

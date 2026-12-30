@@ -183,7 +183,9 @@ func (m *Model) publishOverlay() {
 	cfg := m.previewOverlayAppearance(owner.options.Config)
 	if owner.preview {
 		// 示例只覆盖展示快照，不进入弹幕源、历史或语音播报路径。
-		owner.previewChat.Apply(&cfg, time.Now())
+		if err := owner.previewChat.Apply(&cfg, time.Now(), m.outputTemplates); err != nil {
+			m.warnOutputTemplates(err)
+		}
 	} else {
 		cfg.CopyChatContent(m.overlayContent())
 	}

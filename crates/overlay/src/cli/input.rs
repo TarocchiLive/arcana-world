@@ -22,20 +22,18 @@ pub(super) fn start(options: &mut Options, tx: Sender<Update>) -> Result<()> {
     }
     let cfg = &mut options.config;
     if options.demo {
-        let lines = demo::lines()?;
-        cfg.text.clear();
+        let mut demo = demo::Demo::load(cfg)?;
         let base = cfg.clone();
-        demo::frame(cfg, &lines, 0, 1);
-        let mut first = 0;
-        let mut count = 1;
-        periodic(tx, Duration::from_millis(1800), move || {
-            if count < lines.len() {
-                count += 1;
-            } else {
-                first = (first + 1) % lines.len();
-            }
+        demo.advance(cfg);
+        let q = &cfg.style.elegant;
+        let interval = if q.animation_enabled && !cfg.reduced_motion {
+            1800.max(q.animation_duration_ms + 400)
+        } else {
+            1800
+        };
+        periodic(tx, Duration::from_millis(interval), move || {
             let mut cfg = base.clone();
-            demo::frame(&mut cfg, &lines, first, count);
+            demo.advance(&mut cfg);
             Ok(cfg)
         })?;
     } else if options.clock {

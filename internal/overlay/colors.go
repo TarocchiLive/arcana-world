@@ -96,9 +96,6 @@ func (cfg Config) displayRoles() string {
 	return string(roles)
 }
 
-// 精美浮层的卡片直接叠在桌面上，底色要能衬出浅色昵称和白色金额。
-var cardPalette = [...]string{"#53657B", "#197AC8", "#007E91", "#087D58", "#A96300", "#C24C13", "#C51D67", "#CA263A"}
-
 // 原生浮层用文字着色，按背景深浅调整明度。第零档用于免费或金额未知的事件。
 func (colors Colors) amountPalette() [8]string {
 	bg, _ := ParseColor(colors.Background)

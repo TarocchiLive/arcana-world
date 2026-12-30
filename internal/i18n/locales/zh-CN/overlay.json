@@ -44,7 +44,6 @@
   "overlay.ui.preview": "示例预览",
   "overlay.ui.preview_active": "正在显示示例；关闭预览或离开本页恢复实际内容",
   "overlay.ui.preview_needs_running": "请先启用浮层并等待就绪",
-  "overlay.ui.demo_text": "阿盐：[来了来了]\n睡不醒的鱼：左下角那撮毛是啥 👀 [哇]\n芝麻糊糊：猫！！！[花][比心]\n脆脆鲨：别踩键盘啊喂 [笑哭]\n烤奶少冰：猫师傅请 🐾 [稳住能赢]\n咸鱼翻个面：好闪 比刚才那个人强 [鼓掌][打call]",
   "overlay.ui.content": "内容模式",
   "overlay.ui.status": "房间状态",
   "overlay.ui.danmaku": "实时弹幕",

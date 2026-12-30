@@ -44,7 +44,6 @@
   "overlay.ui.preview": "Sample preview",
   "overlay.ui.preview_active": "Showing samples; turn off preview or leave this page to restore actual content",
   "overlay.ui.preview_needs_running": "Enable the overlay and wait until it is ready",
-  "overlay.ui.demo_text": "salty: [I'm here]\nsleepyfish: what's that fluff in the corner 👀 [Wow]\nmochi: KITTY [Flower][Heart]\ncrispy: not the keyboard lmao [LOL]\nicedchai: all yours buddy 🐾 [You've got this]\nflops: better flash than the last guy [Clap][Cheering]",
   "overlay.ui.content": "Content mode",
   "overlay.ui.status": "Room status",
   "overlay.ui.danmaku": "Live danmaku",

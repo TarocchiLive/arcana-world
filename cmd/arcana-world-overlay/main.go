@@ -18,8 +18,10 @@ import (
 	"time"
 
 	"arcana-world/internal/helperpath"
+	"arcana-world/internal/i18n"
 	"arcana-world/internal/overlay"
 	"arcana-world/internal/overlay/native"
+	"arcana-world/internal/presentation"
 )
 
 func init() { runtime.LockOSThread() }
@@ -182,10 +184,12 @@ func run() error {
 	if *reducedMotion || *unlocked {
 		return errors.New("-reduced-motion and -unlocked require the Elegant overlay helper")
 	}
-	var demoLines []string
+	var preview presentation.ChatPreview
 	if *demo {
-		demoLines = loadDemoLines()
-		setDemoChat(&cfg, demoLines, 0, 1)
+		_ = i18n.SetLanguage("auto")
+		if err := setDemoChat(&cfg, &preview); err != nil {
+			return err
+		}
 	}
 	if *duration > 0 {
 		var stop context.CancelFunc
@@ -198,7 +202,12 @@ func run() error {
 		updates = make(chan overlay.Config)
 	}
 	if *demo {
-		go streamDemo(ctx, cfg, demoLines, updates)
+		go func() {
+			if err := streamDemo(ctx, cfg, &preview, updates); err != nil {
+				inputError <- err
+				cancel()
+			}
+		}()
 	}
 	if *clock {
 		go func() {
