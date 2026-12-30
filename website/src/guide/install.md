@@ -84,13 +84,14 @@ Nix 安装目录只读，语音播报请选用在线音色。
 
 ## 首次启动 {#first-launch}
 
-首次启动默认打开终端界面的「直播」页。按[快速上手：终端界面](/guide/start-tui)完成扫码登录、连接 OBS 和第一次开播。
+- **[原生窗口](/guide/start-gui)**：将安装示例中的 `--tui` 换成 `--gui`。Windows PowerShell 使用 `.\arcana-world.exe --gui`。想让下次启动直接打开窗口，用 `--default-gui` [保存默认界面](/reference/cli#launch)。
+- **[终端界面](/guide/start-tui)**：首次不带参数启动时默认打开「直播」页，按 `5` 进入「账号」扫码登录。
 
-要切换到原生窗口，退出后运行 `./arcana-world --gui`（Windows PowerShell：`.\arcana-world.exe --gui`）。可用 `--default-gui` [保存默认界面](/reference/cli#launch)。
+切换前先退出已有实例。处于[轻量模式](/guide/start-gui#lite)时，可从系统托盘恢复主窗口。
 
 ## 升级 {#update}
 
-终端标题旁出现「↑ 新版本」时，按安装方式升级。按 `8` 进入「设置」→「更新」，可手动检查更新或关闭启动时检查。
+在「设置 → 更新」中手动检查更新，或开启「启动时检查更新」。终端按 `8` 打开设置。升级前完全退出应用，按原安装方式更新。
 
 ::: code-group
 

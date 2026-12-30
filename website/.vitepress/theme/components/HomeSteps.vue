@@ -4,15 +4,15 @@ import { withBase } from 'vitepress';
 // 首页“三步开播”与平台下载区文案。
 const t = {
 	title: '三步开始直播',
-	lead: '使用终端界面，开启 OBS 自动推流后按以下步骤开播。',
+	lead: '先在 OBS 中配置好场景和声音，再打开 Arcana World。',
 	steps: [
-		{ title: '扫码登录', text: '使用哔哩哔哩 App 扫码，自动载入直播间。' },
-		{ title: '连接 OBS', text: '在 OBS 中启用 WebSocket 服务器，回到终端填写密码并连接。' },
-		{ title: '开播', text: '确认后推流地址自动写入 OBS 并开始推流。停播同样一步完成。' },
+		{ title: '扫码登录', text: '使用哔哩哔哩 App 扫码并确认，核对直播间标题和分区。' },
+		{ title: '连接 OBS', text: '在 OBS 中开启 WebSocket 服务器，回到应用填写密码并连接。' },
+		{ title: '开播', text: '开启自动推流后，确认开播即可将推流地址写入 OBS 并开始推流。' },
 	],
 	starts: [
-		{ text: '终端界面快速上手', link: '/guide/start-tui', theme: 'brand' },
-		{ text: 'OBS 与推流', link: '/features/obs', theme: 'alt' },
+		{ text: '原生窗口快速上手', link: '/guide/start-gui', theme: 'brand' },
+		{ text: '终端界面快速上手', link: '/guide/start-tui', theme: 'alt' },
 	],
 	platformsTitle: '支持的平台',
 	platforms: [

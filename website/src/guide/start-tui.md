@@ -77,6 +77,6 @@ B 站可能要求先验证身份，按提示用手机扫码验证后，再次开
 
 ## 后续步骤 {#next}
 
-- [弹幕浮层](/features/overlay)：在桌面上显示弹幕。
+- [弹幕浮层](/features/overlay)：按 `3` 开启浮层，在「浮层内容与外观」中设置[逐条渐隐](/features/overlay#expiry)。
 - [语音播报](/features/tts)：朗读弹幕和礼物。
 - [弹幕与观众管理](/features/chat)：在「弹幕」页回复弹幕、管理房管和禁言。

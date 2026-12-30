@@ -28,8 +28,8 @@ description: "Arcana World 的命令行参数：选择启动界面、临时覆�
 
 | 参数 | 作用 |
 | --- | --- |
-| `--tui` | 本次以终端界面启动。 |
-| `--gui` | 本次打开原生窗口。 |
+| `--tui` | 本次以[终端界面](/guide/start-tui)启动。 |
+| `--gui` | 本次打开[原生窗口](/guide/start-gui)。 |
 | `--default-tui` | 将终端界面设为默认，保存后退出。 |
 | `--default-gui` | 将原生窗口设为默认，保存后退出。 |
 
@@ -37,18 +37,18 @@ description: "Arcana World 的命令行参数：选择启动界面、临时覆�
 
 ## 本次运行的临时设置 {#overrides}
 
-以下参数以终端界面为例，仅对本次运行生效。
+以下参数仅对本次运行生效。要修改被参数锁定的设置，请退出应用后去掉对应参数再启动。
 
 | 参数 | 作用 |
 | --- | --- |
 | `--lang 语言` | 界面语言：`auto`（跟随系统）、`zh-CN`、`en`。 |
 | `--obs-auto-connect` | 自动连接 OBS；`=false` 关闭。 |
 | `--obs-auto-stream` | 开播时自动启动 OBS 推流；`=false` 关闭。 |
-| `--tts` | 开启语音播报；`=false` 关闭。 |
+| `--tts` | 开启语音播报；`=false` 同时关闭播报和试听。两者都会锁定播报开关。 |
 | `--overlay` | 开启已选的浮层样式；`=false` 关闭。 |
 | `--overlay-executable 路径` | 使用指定的浮层辅助程序，须与主程序同版本、与所选浮层样式相符。 |
 | `--proxy 地址` | 代理：HTTP(S) 或 SOCKS5 地址，`direct` 表示不使用代理。 |
-| `--websocket-addr IP:端口` | 在指定地址开启 [WebSocket 弹幕广播](/features/websocket)。 |
+| `--websocket-addr IP:端口` | 在指定地址开启 [WebSocket 弹幕广播](/features/websocket)。地址只读，终端可临时开关，原生窗口开关锁定。 |
 
 ## 数据与日志 {#data}
 

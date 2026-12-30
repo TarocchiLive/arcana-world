@@ -2,15 +2,16 @@
 import { computed, ref } from 'vue';
 import { withBase } from 'vitepress';
 
-// 首页界面预览：按标签切换截图，图片来自仓库 assets/。
+// 首页界面预览：按标签切换截图。
 const t = {
 	title: '界面预览',
-	lead: '在终端管理直播和弹幕，使用完整版本还可将弹幕显示在桌面上。',
+	lead: '在原生窗口或终端管理直播间，游戏时用桌面浮层查看消息。',
 	tabs: [
+		{ label: '原生窗口', image: '/screenshots/gui-studio.webp', caption: '在直播台准备房间、连接 OBS，顶栏随时可以开播或停播。' },
 		{ label: '终端界面', image: '/images/arcana-world-01.webp', caption: '数字键切换页面，开播和停播在「直播」页操作。' },
 		{ label: '弹幕与管理', image: '/images/arcana-world-03.webp', caption: '点击观众昵称可禁言、拉黑或设为房管。' },
 		{ label: '封面预览', image: '/images/arcana-world-04.webp', caption: '在支持图片显示的终端中查看直播封面。' },
-		{ label: '弹幕浮层', image: '/images/arcana-world-05.webp', caption: '半透明、鼠标可穿透，提供简洁和精美两种样式。' },
+		{ label: '弹幕浮层', image: '/images/arcana-world-05.webp', caption: '默认使用精美浮层，也可切换到纯文字的原生浮层。' },
 	],
 };
 

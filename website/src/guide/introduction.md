@@ -19,14 +19,14 @@ Arcana World 是哔哩哔哩直播辅助工具。通过手机扫码登录，连�
 
 ## 选择界面 {#interfaces}
 
-- **终端界面**（首次启动默认）：本指南以此为例，可用[键盘或鼠标](/guide/terminal#keys)操作。
-- **原生窗口**（`--gui`）：在「账号」扫码登录，在「直播台」编辑房间、连接 OBS，在「弹幕」收发消息和管理观众。各页顶栏均可开播和停播。
+- **[原生窗口](/guide/start-gui)**（`--gui`）：在直播台编辑房间、裁剪封面、连接 OBS，任意页面都能开播或停播。直播时可切到[轻量模式](/guide/start-gui#lite)，从托盘恢复主窗口。
+- **[终端界面](/guide/start-tui)**（`--tui`，首次启动默认）：可用[键盘或鼠标](/guide/terminal#keys)操作，支持按时间[检索弹幕历史](/features/chat#history)。
 
 两个界面共用账号和设置。切换前先检查退出时的停播设置，再退出当前界面。[切换或保存默认界面](/reference/cli#launch)
 
 ## 后续步骤 {#next}
 
 1. [安装](/guide/install)程序。
-2. 按[快速上手：终端界面](/guide/start-tui)完成第一次开播。
+2. 按[原生窗口指南](/guide/start-gui)或[终端指南](/guide/start-tui)完成第一次开播。
 
 遇到问题请参见[常见问题](/reference/troubleshooting)。
