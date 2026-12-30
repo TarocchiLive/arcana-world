@@ -5,6 +5,7 @@ package desktop
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"arcana-world/internal/app"
@@ -168,6 +169,8 @@ func (b *backend) changeAccount(ctx context.Context, req *wire.Request, out *wir
 		if result.Client == nil {
 			return nil
 		}
+	} else {
+		out.Notice = i18n.T(i18n.TUILogAccountSwitched) + result.Account.Name + " / " + result.Account.UID
 	}
 	b.session.Release(b.client)
 	b.client = result.Client
@@ -175,6 +178,16 @@ func (b *backend) changeAccount(ctx context.Context, req *wire.Request, out *wir
 		b.generation++
 		b.invalidateRoom()
 		b.room = nil
+		if previous != "" {
+			// 账号已提交。先隔离旧房间，再等待新房间的网络请求。
+			if b.listener != nil {
+				b.listener.Configure(nil, b.store.Config().Proxy, false)
+			}
+			b.chat.halt()
+			if err := b.feed.Close(); err != nil {
+				out.Notice = strings.TrimSpace(out.Notice + " " + err.Error())
+			}
+		}
 	}
 	b.login = loginOperation{}
 	if req.Action == wire.Action_DELETE_ACCOUNT {
@@ -182,6 +195,5 @@ func (b *backend) changeAccount(ctx context.Context, req *wire.Request, out *wir
 		return nil
 	}
 	b.verified = &result.Account
-	out.Notice = i18n.T(i18n.TUILogAccountSwitched) + result.Account.Name + " / " + result.Account.UID
 	return b.fetchRoom(ctx, out)
 }

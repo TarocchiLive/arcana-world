@@ -23,6 +23,7 @@ type Manager struct {
 	mu          sync.Mutex
 	ctx         context.Context
 	voice       *Voice
+	volume      uint32
 	queue       []string
 	head, count int
 	state       Snapshot
@@ -44,7 +45,11 @@ func New(ctx context.Context, options Options) (*Manager, error) {
 	if capacity == 0 {
 		capacity = DefaultQueueCapacity
 	}
-	m := &Manager{ctx: ctx, voice: options.Voice, queue: make([]string, capacity), state: Snapshot{Phase: PhaseIdle}, wake: make(chan struct{}, 1), done: make(chan struct{})}
+	m := &Manager{
+		ctx: ctx, voice: options.Voice, volume: options.Voice.volume,
+		queue: make([]string, capacity), state: Snapshot{Phase: PhaseIdle},
+		wake: make(chan struct{}, 1), done: make(chan struct{}),
+	}
 	// AfterFunc 避免额外创建生命周期协程，且绝不在持锁时等待。
 	stop := context.AfterFunc(ctx, func() { m.Close() })
 	go func() {
@@ -58,6 +63,21 @@ func New(ctx context.Context, options Options) (*Manager, error) {
 	logger.Info("manager started", "queue_capacity", capacity)
 	return m, nil
 }
+
+// SetVolume 从下一句出队时生效，不中断合成或播放。
+func (m *Manager) SetVolume(volume int) error {
+	if err := validateVolume(volume); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.state.Phase == PhaseClosed || m.ctx.Err() != nil {
+		return ErrClosed
+	}
+	m.volume = uint32(volume)
+	return nil
+}
+
 func (m *Manager) notify() {
 	select {
 	case m.wake <- struct{}{}:
@@ -180,7 +200,7 @@ func (m *Manager) run() {
 			<-m.wake
 			continue
 		}
-		text := m.queue[m.head]
+		text, volume := m.queue[m.head], m.volume
 		m.queue[m.head] = ""
 		m.head = (m.head + 1) % len(m.queue)
 		m.count--
@@ -191,7 +211,7 @@ func (m *Manager) run() {
 		chars := utf8.RuneCountInString(text)
 		started := time.Now()
 		stage := "synthesize"
-		_, err := m.voice.run(ctx, text, false, func() {
+		_, err := m.voice.run(ctx, text, volume, false, func() {
 			stage = "play"
 			m.mu.Lock()
 			if m.state.Phase == PhaseSynthesizing {

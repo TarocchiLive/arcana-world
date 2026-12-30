@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync/atomic"
 
@@ -41,6 +42,8 @@ type backend struct {
 	history        *danmaku.History
 	listener       *danmaku.Listener
 	broadcast      *broadcast.Server
+	boundBroadcast *broadcast.Server
+	broadcastWords []string
 	feed           app.LiveOutput
 	chat           *chatStream
 	chatView       chatSubscription
@@ -119,6 +122,8 @@ func (b *backend) handle(ctx context.Context, r *wire.Request) *wire.Reply {
 	if r.Generation != b.generation && r.Action != wire.Action_INITIALIZE {
 		err = errors.New(i18n.T(i18n.TUIErrorAccountMismatch))
 	} else {
+		// 示例进程异常退出后，普通保存只恢复实时内容；新的预览请求由 dispatch 设置。
+		b.feed.Preview = b.feed.Previewing()
 		err = b.dispatch(ctx, r, out)
 	}
 	out.Generation = b.generation
@@ -202,15 +207,12 @@ func (b *backend) dispatch(ctx context.Context, r *wire.Request, out *wire.Reply
 	case wire.Action_UNLOCK_OVERLAY:
 		return b.feed.UnlockOverlay(r.Id)
 	case wire.Action_PREVIEW_OVERLAY:
-		previous := b.feed.Previewing()
 		b.feed.Preview = r.Preview
 		if err := b.syncFeed(); err != nil {
-			// 语音等其他通道的故障不应让已关闭的示例重新出现。
-			if !r.Preview {
+			if b.feed.Previewing() != r.Preview {
 				return err
 			}
-			b.feed.Preview = previous
-			return errors.Join(err, b.syncFeed())
+			out.Notice = strings.TrimSpace(out.Notice + " " + err.Error())
 		}
 		return nil
 	case wire.Action_SAVE_OUTPUTS, wire.Action_CHOOSE_DISPLAYS, wire.Action_PREVIEW_VOICE, wire.Action_STOP_VOICE, wire.Action_INSTALL_VOICE_MODEL, wire.Action_VERIFY_VOICE_MODEL, wire.Action_SAVE_VOICE_KEY:
@@ -308,11 +310,24 @@ func (b *backend) applyOutput(ctx context.Context, r *wire.Request, out *wire.Re
 	}
 	return err
 }
+
+func (b *backend) syncBroadcast(words presentation.Blocklist) {
+	if b.listener == nil || b.broadcast == b.boundBroadcast && (b.broadcast == nil || slices.Equal(words.Global, b.broadcastWords)) {
+		return
+	}
+	app.SetBroadcast(b.listener, b.broadcast, words)
+	b.boundBroadcast = b.broadcast
+	b.broadcastWords = nil
+	if b.broadcast != nil {
+		b.broadcastWords = words.Global
+	}
+}
+
 func (b *backend) syncFeed() error {
 	cfg := b.store.Config()
 	if b.listener != nil {
 		b.listener.Configure(b.verified, cfg.Proxy, !cfg.DanmakuDisabled)
-		app.SetBroadcast(b.listener, b.broadcast, cfg.Blocklist)
+		b.syncBroadcast(cfg.Blocklist)
 	}
 	b.syncChat(cfg)
 	if b.options.Overlay != nil {

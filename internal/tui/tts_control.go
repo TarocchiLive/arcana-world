@@ -125,7 +125,7 @@ func (m *Model) syncTTS() {
 		}
 	}
 	identity := m.config.TTS.Identity()
-	if r.listener != listener || r.history != history || r.account != account || r.room != room || r.generation != generation || r.identity != identity || r.volume != m.config.TTS.Volume || r.proxy != m.config.Proxy || r.listeningDisabled != m.config.DanmakuDisabled || !slices.Equal(r.disabled, m.config.TTS.DisabledEvents) {
+	if r.listener != listener || r.history != history || r.account != account || r.room != room || r.generation != generation || r.identity != identity || r.proxy != m.config.Proxy || r.listeningDisabled != m.config.DanmakuDisabled || !slices.Equal(r.disabled, m.config.TTS.DisabledEvents) {
 		r.retire()
 		if r.account != account {
 			r.preview = false
@@ -142,12 +142,25 @@ func (m *Model) syncTTS() {
 		}
 		r.listener, r.history, r.account, r.room, r.generation = listener, history, account, room, generation
 		r.identity, r.proxy = identity, m.config.Proxy
-		r.volume = m.config.TTS.Volume
 		r.listeningDisabled = m.config.DanmakuDisabled
 		r.disabled = slices.Clone(m.config.TTS.DisabledEvents)
 		r.request++
 		r.cursor, r.revision = app.VoiceCursor{}, 0
 		r.loading, r.failed = false, false
+	}
+	if volume := m.config.TTS.Volume; volume != r.volume {
+		var err error
+		if r.manager != nil {
+			err = r.manager.SetVolume(volume)
+		}
+		switch {
+		case errors.Is(err, tts.ErrClosed):
+			r.retire()
+		case err != nil:
+			m.ttsError(err)
+		default:
+			r.volume = volume
+		}
 	}
 	pending := r.retired[:0]
 	for _, retired := range r.retired {
@@ -191,6 +204,7 @@ func (m *Model) startTTSManager() {
 		return
 	}
 	r.manager, r.cancel = manager, cancel
+	r.volume = m.config.TTS.Volume
 	r.lastError = ""
 	logger.Info("tts manager started")
 }

@@ -128,9 +128,16 @@ func (s Settings) Identity() string {
 	return string(value)
 }
 
+func validateVolume(volume int) error {
+	if volume < 0 || volume > 100 {
+		return errors.New(i18n.T(i18n.OutputVolumeInvalid))
+	}
+	return nil
+}
+
 func (s Settings) Normalize() (Settings, error) {
-	if s.Volume < 0 || s.Volume > 100 {
-		return Settings{}, errors.New(i18n.T(i18n.OutputVolumeInvalid))
+	if err := validateVolume(s.Volume); err != nil {
+		return Settings{}, err
 	}
 	provider, ok := providerByID(s.providerID())
 	if !ok {

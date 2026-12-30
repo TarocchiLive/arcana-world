@@ -61,11 +61,11 @@ func NewVoice(settings Settings, appDir, proxy string) (*Voice, error) {
 }
 
 func (v *Voice) Speak(ctx context.Context, text string) error {
-	_, err := v.run(ctx, text, false, nil)
+	_, err := v.run(ctx, text, v.volume, false, nil)
 	return err
 }
 
-func (v *Voice) run(ctx context.Context, text string, measure bool, playing func()) (*wire.TtsMeasurement, error) {
+func (v *Voice) run(ctx context.Context, text string, volume uint32, measure bool, playing func()) (*wire.TtsMeasurement, error) {
 	text, err := validateText(text)
 	if err != nil {
 		return nil, err
@@ -80,7 +80,7 @@ func (v *Voice) run(ctx context.Context, text string, measure bool, playing func
 		v.verified.Store(true)
 	}
 	return v.client.request(ctx, func(ctx context.Context) (*wire.TtsRequest, error) {
-		req := &wire.TtsRequest{Volume: v.volume}
+		req := &wire.TtsRequest{Volume: volume}
 		if v.cloud != nil {
 			audio, err := v.cloud.Synthesize(ctx, text)
 			if err != nil {

@@ -123,7 +123,7 @@ func measure(ctx context.Context, s Settings, appDir, text string) (seconds floa
 			return 0, 0, e
 		}
 		defer func() { err = errors.Join(err, v.Close()) }()
-		result, e := v.run(ctx, text, true, nil)
+		result, e := v.run(ctx, text, v.volume, true, nil)
 		if e != nil {
 			return 0, 0, e
 		}

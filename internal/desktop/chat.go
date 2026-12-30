@@ -50,6 +50,15 @@ type chatSpeaker struct {
 	expires  time.Time
 }
 
+func (c *chatStream) halt() {
+	if c == nil || c.stop == nil {
+		return
+	}
+	c.stop()
+	<-c.done
+	c.stop, c.done = nil, nil
+}
+
 func (b *backend) syncChat(cfg config.Config) {
 	var room int64
 	if b.room != nil && b.verified != nil && b.verified.UID == cfg.ActiveUID && cfg.ActiveUID != "" {
@@ -65,10 +74,7 @@ func (b *backend) syncChat(cfg config.Config) {
 		return
 	}
 	// 旧推送全部退出后再发配置回执，防止同代同房间的旧屏蔽规则覆盖新列表。
-	if old != nil && old.stop != nil {
-		old.stop()
-		<-old.done
-	}
+	old.halt()
 	c := &chatStream{
 		generation: b.generation, source: source, room: room, uid: cfg.ActiveUID,
 		client: b.client, listener: b.listener, history: b.history, view: &b.chatView,

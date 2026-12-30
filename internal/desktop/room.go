@@ -118,6 +118,13 @@ func (b *backend) adoptRoom(room *domain.Room) {
 		b.areas, b.delay, b.delayHint, b.stream = nil, nil, "", nil
 		b.cover = coverOperation{}
 	}
+	// 首次取得房间资料时，监听器也可能已经独立连到了旧房间。
+	if b.listener != nil && b.verified != nil {
+		snap := b.listener.Snapshot()
+		if snap.AccountUID == b.verified.UID && snap.RoomID > 0 && snap.RoomID != room.ID {
+			b.listener.Retry()
+		}
+	}
 	if !room.Live {
 		b.stream = nil
 	}

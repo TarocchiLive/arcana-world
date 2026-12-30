@@ -130,9 +130,7 @@ func (b *backend) replaceClient(client *bili.Client, out *wire.Reply) {
 func (b *backend) replaceBroadcast(server *broadcast.Server) {
 	old := b.broadcast
 	b.broadcast = server
-	if b.listener != nil {
-		app.SetBroadcast(b.listener, server, b.store.Config().Blocklist)
-	}
+	b.syncBroadcast(b.store.Config().Blocklist)
 	if old != nil {
 		if err := old.Close(); err != nil {
 			logger.Warn("broadcast close failed", "err", err)
