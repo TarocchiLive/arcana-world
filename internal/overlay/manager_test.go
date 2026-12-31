@@ -54,7 +54,9 @@ func TestManagerReapsChildThatStopsReading(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer m.Close()
-	if err := m.SetText(strings.Repeat("x", MaxTextBytes)); err != nil {
+	cfg := m.Snapshot()
+	cfg.Text, cfg.TextRoles, cfg.ChatMessages = strings.Repeat("x", MaxTextBytes), "", nil
+	if err := m.SetConfig(cfg); err != nil {
 		t.Fatal(err)
 	}
 	select {

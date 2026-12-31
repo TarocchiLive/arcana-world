@@ -1,7 +1,7 @@
 mod snapshot;
 
 use anyhow::{Result, ensure};
-use arcana_bridge::{OverlayChat, overlay_message::Event};
+use arcana_bridge::overlay_message::Event;
 use gpui_kit::gpui::{
     Bounds, Font, FontFallbacks, FontStyle, FontWeight, Pixels, SharedString, point, px, size,
 };
@@ -16,7 +16,7 @@ pub const MAX_TEXT_BYTES: usize = 1024 * 1024;
 pub struct Config {
     pub text: String,
     pub text_roles: String,
-    #[serde(deserialize_with = "messages")]
+    #[serde(skip)]
     pub chat_messages: Vec<Message>,
     pub position: Position,
     pub width: f32,
@@ -70,37 +70,15 @@ fn display_list<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Vec<String>>, 
         .map_err(serde::de::Error::custom)
 }
 
-fn messages<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Message>, D::Error> {
-    Ok(Option::<Vec<Message>>::deserialize(d)?.unwrap_or_default())
-}
-
-#[derive(Deserialize, PartialEq, Clone)]
-#[serde(default, deny_unknown_fields)]
+#[derive(PartialEq, Clone)]
 pub struct Message {
-    #[serde(skip)]
     pub event: Event,
     pub line: usize,
     pub room_id: i64,
     pub sequence: u64,
     pub received_at_ms: i64,
     pub emotes: Vec<Emote>,
-    #[serde(flatten)]
     pub author: Author,
-}
-
-// 显示器查询的 JSON 没有事件类型。实际渲染的快照必须明确指定事件类型。
-impl Default for Message {
-    fn default() -> Self {
-        Self {
-            event: Event::Chat(OverlayChat {}),
-            line: 0,
-            room_id: 0,
-            sequence: 0,
-            received_at_ms: 0,
-            emotes: Vec::new(),
-            author: Author::default(),
-        }
-    }
 }
 
 impl Message {
@@ -111,16 +89,14 @@ impl Message {
 }
 
 // 相对模板渲染后整行的 UTF-8 字节区间，原文始终保留在 text 中。
-#[derive(Deserialize, PartialEq, Clone)]
-#[serde(deny_unknown_fields)]
+#[derive(PartialEq, Clone)]
 pub struct Emote {
     pub start: usize,
     pub end: usize,
     pub url: String,
 }
 
-#[derive(Deserialize, Default, PartialEq, Clone)]
-#[serde(default, deny_unknown_fields)]
+#[derive(PartialEq, Clone)]
 pub struct Author {
     pub username: String,
     pub name_start: usize,

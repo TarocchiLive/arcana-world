@@ -146,9 +146,7 @@ fn selection(input: impl Read) -> Result<Config> {
         }
     }
     let mut cfg: Config = serde_json::from_value(value)?;
-    if cfg.chat_messages.is_empty() {
-        cfg.text.retain(|c| c != '\0');
-    }
+    cfg.text.retain(|c| c != '\0');
     Ok(cfg)
 }
 
