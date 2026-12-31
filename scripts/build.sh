@@ -123,7 +123,10 @@ build_host() {
   esac
   local link_flags="-linkmode=external \"-extldflags=$flags\""
   if [[ "$target" == check-gui ]]; then
-    CGO_ENABLED=1 go test -count=1 -tags nativegui -ldflags="$link_flags" ./cmd/arcana-world ./internal/desktop
+    # 其他目标平台不全部支持竞态检测，由 Linux 统一覆盖。
+    local args=(-count=1 -tags nativegui)
+    if [[ "$GOOS" == linux ]]; then args+=(-race); fi
+    CGO_ENABLED=1 go test "${args[@]}" -ldflags="$link_flags" ./cmd/arcana-world ./internal/desktop
   else
     build_go arcana-world "$out_dir/arcana-world$suffix" 1 nativegui "$host_ldflags $link_flags"
   fi

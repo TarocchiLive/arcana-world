@@ -44,6 +44,9 @@ jobs:
             CGO_ENABLED=0 go test ./...
           fi
       - uses: ./.github/actions/setup-desktop
+      - name: Check Rust
+        if: inputs.version == '' && matrix.goos == 'linux' && matrix.goarch == 'amd64'
+        run: rustup component add rustfmt clippy && make check-rust
       - name: Build and package Arcana World
         run: bash scripts/ci-desktop.sh
       - name: Check native overlay without device access

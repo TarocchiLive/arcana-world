@@ -104,7 +104,7 @@ impl ksni::Tray for Item {
 pub(super) fn run(service: &Service, language: Language) -> Result<(), String> {
     let (mut data, width, height) = crate::tray_icon()?;
     // StatusNotifierItem 使用网络字节序的 ARGB。
-    for pixel in data.chunks_exact_mut(4) {
+    for pixel in data.as_chunks_mut::<4>().0 {
         pixel.rotate_right(1);
     }
     let item = Item {

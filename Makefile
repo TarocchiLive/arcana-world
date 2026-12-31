@@ -10,6 +10,7 @@ check:
 	go test -race ./...
 	go vet ./...
 	go vet -tags ttssmoke ./internal/tts
+	CGO_ENABLED=1 go vet -tags nativegui ./cmd/arcana-world ./internal/desktop ./internal/tray
 
 proto:
 	protoc -I protocol --go_out=paths=source_relative:internal/ipc/wire \
