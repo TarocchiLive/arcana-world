@@ -37,6 +37,7 @@ impl Form {
     pub(super) fn voice(
         &mut self,
         data: &api::Voice,
+        job: Option<&api::Job>,
         playable: bool,
         window: &mut Window,
         cx: &mut Context<Shell>,
@@ -66,96 +67,113 @@ impl Form {
                 });
             },
         );
-        column()
-            .child(
-                fields(window, false)
-                    .child(providers)
-                    .child(self.volume(data.volume, cx)),
-            )
-            .child(
-                row()
-                    .flex_wrap()
-                    .child(
-                        button("outputs-voice-play", tr("试听语音", "Preview voice"))
-                            .disabled(!playable)
-                            .on_click(cx.listener(|shell, _, _, cx| {
-                                shell.request(Command::PreviewVoice, cx)
-                            })),
+        let provider = current(data);
+        let mut main = fields(window, false).child(providers);
+        // 参数控件按原始下标回查字段，筛选前先编号。
+        for (index, field) in provider
+            .fields
+            .iter()
+            .enumerate()
+            .filter(|(_, field)| field.id == "voice")
+        {
+            main = main.child(self.param(index, field, window, cx));
+        }
+        main = main.child(self.volume(data.volume, cx));
+
+        let mut settings = None;
+        for (index, field) in provider
+            .fields
+            .iter()
+            .enumerate()
+            .filter(|(_, field)| field.id != "voice")
+        {
+            let grid = settings.take().unwrap_or_else(|| fields(window, false));
+            settings = Some(grid.child(self.param(index, field, window, cx)));
+        }
+        let body = column().child(main).child(
+            row()
+                .flex_wrap()
+                .child(
+                    button("outputs-voice-play", tr("试听语音", "Preview voice"))
+                        .disabled(!playable)
+                        .on_click(
+                            cx.listener(|shell, _, _, cx| shell.request(Command::PreviewVoice, cx)),
+                        ),
+                )
+                .child(
+                    button(
+                        "outputs-voice-stop",
+                        tr("停止播放并清空队列", "Stop playback and clear queue"),
                     )
-                    .child(
-                        button(
-                            "outputs-voice-stop",
-                            tr("停止播放并清空队列", "Stop playback and clear queue"),
-                        )
-                        .ghost()
-                        .on_click(cx.listener(|shell, _, _, cx| match &shell.voice_job {
-                            Some(job) if job.kind() == api::JobKind::PreviewVoice => {
-                                shell.cancel_voice_job(cx);
-                            }
-                            _ => shell.request(Command::StopVoice, cx),
-                        })),
-                    ),
-            )
+                    .ghost()
+                    .on_click(cx.listener(|shell, _, _, cx| match &shell.voice_job {
+                        Some(job) if job.kind() == api::JobKind::PreviewVoice => {
+                            shell.cancel_voice_job(cx);
+                        }
+                        _ => shell.request(Command::StopVoice, cx),
+                    })),
+                ),
+        );
+        if settings.is_none() && !provider.model {
+            return body;
+        }
+        body.child(section(
+            settings_title(&data.provider),
+            column().children(settings).when(provider.model, |body| {
+                body.child(model_controls(provider, job, cx))
+            }),
+        ))
     }
 
-    pub(super) fn provider(
+    fn param(
         &mut self,
-        data: &api::Voice,
-        job: Option<&api::Job>,
+        index: usize,
+        field: &api::Parameter,
         window: &mut Window,
         cx: &mut Context<Shell>,
     ) -> Div {
-        let provider = current(data);
-        let mut grid = fields(window, false);
-        for (index, field) in provider.fields.iter().enumerate() {
-            let control = if !field.options.is_empty() {
-                let selected = field
+        if field.options.is_empty() {
+            let key = if field.secret {
+                TextKey::Secret
+            } else {
+                TextKey::Param(index)
+            };
+            return self.text(key, &field.label, &field.value, window, cx);
+        }
+        let selected = field
+            .options
+            .iter()
+            .position(|id| id == &field.value)
+            .unwrap();
+        let backend = field.id == "backend";
+        self.select(
+            (
+                if backend { "backend" } else { "voice" },
+                &field.label,
+                !backend,
+            ),
+            selected,
+            || {
+                field
                     .options
                     .iter()
-                    .position(|id| id == &field.value)
-                    .unwrap();
-                let backend = field.id == "backend";
-                self.select(
-                    (
-                        if backend { "backend" } else { "voice" },
-                        &field.label,
-                        !backend,
-                    ),
-                    selected,
-                    || {
-                        field
-                            .options
-                            .iter()
-                            .zip(&field.labels)
-                            .map(|(id, label)| (id.clone().into(), label.clone().into()))
-                            .collect()
-                    },
-                    window,
-                    cx,
-                    move |shell, option, cx| {
-                        let provider = current(shell.outputs.data.voice.as_ref().unwrap());
-                        let field = &provider.fields[index];
-                        let (provider, id, value) = (
-                            provider.id.clone(),
-                            field.id.clone(),
-                            field.options[option].clone(),
-                        );
-                        shell.change_outputs(cx, move |data| set_param(data, provider, id, value));
-                    },
-                )
-            } else {
-                let key = if field.secret {
-                    TextKey::Secret
-                } else {
-                    TextKey::Param(index)
-                };
-                self.text(key, &field.label, &field.value, window, cx)
-            };
-            grid = grid.child(control);
-        }
-        column().child(grid).when(provider.model, |body| {
-            body.child(model_controls(provider, job, cx))
-        })
+                    .zip(&field.labels)
+                    .map(|(id, label)| (id.clone().into(), label.clone().into()))
+                    .collect()
+            },
+            window,
+            cx,
+            move |shell, option, cx| {
+                let provider = current(shell.outputs.data.voice.as_ref().unwrap());
+                let field = &provider.fields[index];
+                let (provider, id, value) = (
+                    provider.id.clone(),
+                    field.id.clone(),
+                    field.options[option].clone(),
+                );
+                shell.change_outputs(cx, move |data| set_param(data, provider, id, value));
+            },
+        )
     }
 }
 

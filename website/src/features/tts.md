@@ -27,18 +27,18 @@ description: "让电脑朗读弹幕、礼物和醒目留言：选择语音、试
 
 Edge、千问和豆包会把要读的文字发送给服务商。本地模型安装后不用联网，但会占用 CPU 或显卡。各家的设置分开保存，换回来不用重新填写。
 
-在所选语音的设置（例如「Edge 设置」）中更换音色，用「TTS 音量（0–100）」调节音量，默认 80。
+在「声音」中更换音色，用「TTS 音量（0–100）」调节音量，默认 80。
 
 ### 填写 API Key {#cloud}
 
-- **千问**：在[阿里云百炼](https://www.alibabacloud.com/help/en/model-studio/qwen-tts-api)开通语音合成，创建 API Key，填入「千问 TTS 设置」。默认地址对应中国内地，国际站账号需把「Base URL」改为所在地域的地址。
-- **豆包**：在[火山引擎](https://www.volcengine.com/docs/6561/1598757)开通语音合成，获取 API Key，填入「豆包 TTS 设置」。更换音色时，填写账号已开通的「资源 ID」和[音色 ID](https://www.volcengine.com/docs/6561/1257544)。
+- **千问**：在[阿里云百炼](https://www.alibabacloud.com/help/en/model-studio/qwen-tts-api)开通语音合成，创建 API Key，填入「声音」页的「千问 TTS 设置」。默认地址对应中国内地，国际站账号需把「Base URL」改为所在地域的地址。
+- **豆包**：在[火山引擎](https://www.volcengine.com/docs/6561/1598757)开通语音合成，获取 API Key，填入「声音」页的「豆包 TTS 设置」。更换音色时，填写账号已开通的「资源 ID」和[音色 ID](https://www.volcengine.com/docs/6561/1257544)。
 
 API Key 保存后不再显示，更换时直接填新的。
 
 ### 安装本地模型 {#install-models}
 
-选择 MeloTTS、Kokoro 或 Piper，在它的设置中点「安装模型」。模型保存在程序旁的 `models/tts/`，程序需要放在能写入的位置。
+选择 MeloTTS、Kokoro 或 Piper，在「声音」页下方点「安装模型」。模型保存在程序旁的 `models/tts/`，程序需要放在能写入的位置。
 
 下载和校验在后台进行，期间可以开播、停播和发弹幕，**语音播报会暂停到任务结束**。可以随时取消，下次接着下载。
 

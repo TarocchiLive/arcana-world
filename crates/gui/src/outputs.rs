@@ -19,14 +19,14 @@ use gpui_kit::{
 };
 use std::collections::VecDeque;
 
-const LAYOUT: usize = 0;
-const PADDING: usize = 1;
+const GENERAL: usize = 0;
+const POSITION: usize = 1;
 const TYPOGRAPHY: usize = 2;
 const COLORS: usize = 3;
-const OVERLAY_EVENTS: usize = 4;
+const MOTION: usize = 4;
+const OVERLAY_EVENTS: usize = 5;
 const VOICE: usize = 0;
-const PROVIDER: usize = 1;
-const VOICE_EVENTS: usize = 2;
+const VOICE_EVENTS: usize = 1;
 
 type Edit = Box<dyn FnOnce(&mut api::Outputs)>;
 
@@ -368,21 +368,18 @@ impl Shell {
             (
                 tr("语音播报", "Speech"),
                 state.voice_tab,
-                &[
-                    tr("声音", "Voice"),
-                    voice::settings_title(&voice.provider),
-                    tr("语音事件", "Voice events"),
-                ],
+                &[tr("声音", "Voice"), tr("语音事件", "Voice events")],
             )
         } else {
             (
                 tr("浮层", "Overlay"),
                 state.overlay_tab,
                 &[
+                    tr("常规", "General"),
                     tr("位置与尺寸", "Position & size"),
-                    tr("内边距", "Padding"),
                     tr("文字", "Typography"),
-                    tr("配色", "Colors"),
+                    tr("配色与面板", "Colors & panel"),
+                    tr("动效与隐藏", "Motion & hiding"),
                     tr("弹幕姬事件", "Overlay events"),
                 ],
             )
@@ -458,11 +455,10 @@ impl Shell {
             (true, VOICE) => {
                 let playable =
                     self.voice_job.is_none() && (voice.enabled || !state.data.voice_locked);
-                state.form.voice(voice, playable, window, cx)
+                state
+                    .form
+                    .voice(voice, self.voice_job.as_ref(), playable, window, cx)
             }
-            (true, PROVIDER) => state
-                .form
-                .provider(voice, self.voice_job.as_ref(), window, cx),
             (false, _) => state.form.overlay(tab, overlay, window, cx),
             _ => unreachable!(),
         };
@@ -486,6 +482,13 @@ impl Shell {
             )
             .into_any_element()
     }
+}
+
+fn section(title: &'static str, body: impl IntoElement) -> Div {
+    column()
+        .gap(px(12.))
+        .child(heading(title).text_size(px(14.)))
+        .child(body)
 }
 
 fn fields(window: &Window, events: bool) -> Div {

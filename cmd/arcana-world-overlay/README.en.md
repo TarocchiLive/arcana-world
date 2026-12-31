@@ -9,7 +9,7 @@ The desktop overlay shows room status and live chat. By default it lets clicks p
 Extract the archive and keep `libexec/` next to the main program. The overlay appears on this computer and closes when Arcana World exits.
 
 - **Terminal (`--tui`):** Press `3` for Danmaku overlay, choose an Overlay style, and turn on Overlay. Pick screens under Select overlay displays (`r` refreshes the list) and events under Select events.
-- **Native window (`--gui`):** Under Overlay → Position & size, choose a style and content mode. Click Choose displays, select screens, then click Apply. Pick events under Overlay events and turn on Desktop overlay.
+- **Native window (`--gui`):** Under Overlay → General, choose a style and content mode. Click Choose displays, select screens, then click Apply. Pick events under Overlay events and turn on Desktop overlay.
 
 Select multiple screens to show the overlay on each, or select none to hide it. If a selected screen disconnects, its overlay returns when it reconnects.
 
@@ -19,7 +19,7 @@ Select multiple screens to show the overlay on each, or select none to hide it. 
 
 Choose Live danmaku, Room status, or Status and danmaku. In the terminal, use Overlay content and appearance. Room status can stay visible when chat listening is off.
 
-The terminal uses the main chat list. The GUI reads recent room events independently, so pausing the list leaves the overlay running. Both use the chat limit up to 100 messages, prioritizing the newest complete messages that fit. The Elegant overlay lets you lower the limit under Typography → Visible messages and may skip messages during bursts.
+The terminal uses the main chat list. The GUI reads recent room events independently, so pausing the list leaves the overlay running. Both use the chat limit up to 100 messages, prioritizing the newest complete messages that fit. The Elegant overlay lets you lower the limit under General → Visible messages and may skip messages during bursts.
 
 The overlay hides likes by default. Enable them in the event list. Overlay and speech have separate event selections but share [global block words](../../docs/blocklist.md). To change the wording, edit `templates/overlay.en.yaml` or `templates/overlay.zh-CN.yaml` in the data directory and restart. See Customize overlay and TTS formats in terminal help for examples.
 
