@@ -54,13 +54,14 @@ func TestLoginCannotCommitExpiredOrReplacedOperation(t *testing.T) {
 	defer func() { b.session.Release(b.client) }()
 
 	var seq uint64
-	run := func(action wire.Action, op uint64, wantErr bool) *wire.Reply {
+	run := func(r *wire.Request, wantErr bool) *wire.Reply {
 		t.Helper()
 		seq++
-		out := &wire.Reply{}
-		err := b.roomCommand(t.Context(), &wire.Request{Id: seq, Action: action, OperationId: op}, out)
+		r.Id = seq
+		out := &wire.Reply{State: &wire.State{}}
+		err := b.roomCommand(t.Context(), r, out)
 		if (err != nil) != wantErr {
-			t.Fatalf("action %v, expected failure %v, got %v", action, wantErr, err)
+			t.Fatalf("command %T, expected failure %v, got %v", r.Command, wantErr, err)
 		}
 		data, err := proto.Marshal(out)
 		if err != nil || bytes.Contains(data, []byte(secret)) || bytes.Contains(data, []byte("test-login-key")) {
@@ -68,31 +69,35 @@ func TestLoginCannotCommitExpiredOrReplacedOperation(t *testing.T) {
 		}
 		return out
 	}
+	confirm := func(id uint64) *wire.Reply {
+		t.Helper()
+		return run(&wire.Request{Command: &wire.Request_ConfirmLogin{ConfirmLogin: id}}, true)
+	}
 	begin := func() uint64 {
 		t.Helper()
-		qr := run(wire.Action_LOGIN, 0, false)
-		if _, err := png.DecodeConfig(bytes.NewReader(qr.GetLogin().GetQrPng())); err != nil || qr.OperationId != seq {
+		qr := run(&wire.Request{Command: &wire.Request_Login{Login: &wire.Unit{}}}, false).GetLogin()
+		if _, err := png.DecodeConfig(bytes.NewReader(qr.GetQrPng())); err != nil || qr.Id != seq {
 			t.Fatal("login did not issue a scannable operation")
 		}
-		poll := run(wire.Action_POLL_LOGIN, qr.OperationId, false)
-		if poll.GetLogin().GetPendingName() == "" || poll.GetLogin().GetPolling() || len(poll.GetLogin().GetQrPng()) != 0 {
+		poll := run(&wire.Request{Command: &wire.Request_PollLogin{PollLogin: qr.Id}}, false).GetLogin()
+		if poll.GetPendingName() == "" || poll.Id != qr.Id {
 			t.Fatal("scan did not enter explicit confirmation state")
 		}
-		return qr.OperationId
+		return qr.Id
 	}
 	expired := begin()
 	b.login.expires = time.Time{}
-	run(wire.Action_CONFIRM_LOGIN, expired, true)
+	confirm(expired)
 	replaced := begin()
 	current := begin()
-	run(wire.Action_CANCEL_LOGIN, replaced, true)
-	run(wire.Action_CONFIRM_LOGIN, replaced, true)
+	run(&wire.Request{Command: &wire.Request_CancelLogin{CancelLogin: replaced}}, true)
+	confirm(replaced)
 	if b.verified != nil || b.generation != 1 || len(storage.Accounts()) != 0 || storage.Config().ActiveUID != "" {
 		t.Fatal("scan or stale confirmation committed credentials")
 	}
-	out := run(wire.Action_CONFIRM_LOGIN, current, true)
-	if b.generation != 2 || out.GetIdentity().GetActiveUid() != "42" || !out.GetIdentity().GetVerified() || !out.RoomCleared || out.Login != nil || storage.Config().ActiveUID != "42" {
+	out := confirm(current)
+	if identity := out.State.Identity; b.generation != 2 || identity.GetActiveUid() != "42" || !identity.GetVerified() || !out.State.RoomCleared || out.Result != nil || storage.Config().ActiveUID != "42" {
 		t.Fatal("room lookup failure lost the explicitly confirmed identity")
 	}
-	run(wire.Action_CONFIRM_LOGIN, current, true)
+	confirm(current)
 }

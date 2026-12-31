@@ -2,7 +2,7 @@ mod editor;
 mod panel;
 
 use crate::{Action, Page, Shell, ui::*};
-use arcana_bridge::{Area, Reply};
+use arcana_bridge::{Area, Reply, State, Thumbnail, reply};
 use editor::RoomEditor;
 use gpui_kit::{
     component::{ActiveTheme, Disableable, button::Button},
@@ -54,15 +54,10 @@ fn area_name(area: &Area) -> String {
 
 impl Shell {
     // 缩略图和刷新回执分别到达，旧账号、旧封面或上一轮解码均不能覆盖新图。
-    pub(super) fn apply_thumbnail(&mut self, reply: &mut Reply, cx: &mut Context<Self>) {
-        if reply.thumbnail.is_empty()
-            || self.generation != reply.generation
-            || self.studio.thumbnail_id == 0
-            || self.studio.thumbnail_id != reply.operation_id
-        {
-            return;
+    pub(super) fn apply_thumbnail(&mut self, thumbnail: Thumbnail, cx: &mut Context<Self>) {
+        if self.studio.thumbnail_id != 0 && self.studio.thumbnail_id == thumbnail.id {
+            self.decode_thumbnail(thumbnail.jpeg, cx);
         }
-        self.decode_thumbnail(std::mem::take(&mut reply.thumbnail), cx);
     }
 
     fn decode_thumbnail(&mut self, bytes: Vec<u8>, cx: &mut Context<Self>) {
@@ -88,6 +83,7 @@ impl Shell {
         &mut self,
         action: Action,
         reply: &mut Reply,
+        state: &mut State,
         changed_identity: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -98,7 +94,7 @@ impl Shell {
             .room_id
             .zip(self.room.as_ref())
             .is_some_and(|(id, room)| id != room.id);
-        if changed_identity || new_room || reply.room_cleared {
+        if changed_identity || new_room || state.room_cleared {
             self.close_studio_panel(window, cx);
             self.studio.clear_thumbnail(cx);
             // 修改代理会重建客户端，同一账号重新查询房间时保留尚未提交的草稿。
@@ -111,24 +107,24 @@ impl Shell {
         }
         if self.room.as_ref().is_some_and(|room| !room.has_cover) {
             self.studio.clear_thumbnail(cx);
-        } else if action == Action::UploadCover && !reply.thumbnail.is_empty() {
-            self.studio.clear_thumbnail(cx);
-            self.decode_thumbnail(std::mem::take(&mut reply.thumbnail), cx);
-        } else if matches!(
-            action,
-            Action::RestoreWindow
-                | Action::QueryRoom
-                | Action::RefreshRoom
-                | Action::SwitchAccount
-                | Action::ConfirmLogin
-        ) && reply.operation_id == reply.id
+        } else if action == Action::UploadCover
+            && let Some(reply::Result::Image(bytes)) = &mut reply.result
         {
+            let bytes = std::mem::take(bytes);
             self.studio.clear_thumbnail(cx);
-            self.studio.thumbnail_id = reply.id;
+            self.decode_thumbnail(bytes, cx);
+        } else if state.thumbnail_id != 0 {
+            self.studio.clear_thumbnail(cx);
+            self.studio.thumbnail_id = state.thumbnail_id;
         }
-        self.studio
-            .editor
-            .apply(self.room.as_ref(), action, reply, window, cx);
+        self.studio.editor.apply(
+            self.room.as_ref(),
+            action,
+            !reply.error.is_empty(),
+            state.blocklist.take(),
+            window,
+            cx,
+        );
         self.apply_studio_panel(action, reply, window, cx);
     }
 

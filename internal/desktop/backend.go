@@ -80,11 +80,8 @@ type chatSubscription struct {
 	wake chan struct{}
 }
 
-func (v *chatSubscription) set(r *wire.Request) {
-	var id uint64
-	if r.ChatVisible {
-		id = r.Id
-	}
+// id 为进入弹幕页的请求号，离开时为零。
+func (v *chatSubscription) set(id uint64) {
 	v.id.Store(id)
 	select {
 	case v.wake <- struct{}{}:
@@ -124,11 +121,17 @@ func formatUpdate(update app.UpdateResult) string {
 	return fmt.Sprintf(i18n.T(i18n.TUIUpdateFound), update.Latest, update.URL)
 }
 
+func commandIs[T any](r *wire.Request) bool {
+	_, ok := r.GetCommand().(T)
+	return ok
+}
+
 func (b *backend) handle(ctx context.Context, r *wire.Request) *wire.Reply {
-	out := &wire.Reply{Id: r.Id}
+	state := &wire.State{}
+	out := &wire.Reply{Id: r.Id, State: state}
 	previous := b.chat
 	var err error
-	if r.Generation != b.generation && r.Action != wire.Action_INITIALIZE {
+	if r.Generation != b.generation && !commandIs[*wire.Request_Initialize](r) {
 		err = errors.New(i18n.T(i18n.TUIErrorAccountMismatch))
 	} else {
 		// 示例进程异常退出后，普通保存只恢复实时内容；新的预览请求由 dispatch 设置。
@@ -136,21 +139,22 @@ func (b *backend) handle(ctx context.Context, r *wire.Request) *wire.Reply {
 		err = b.dispatch(ctx, r, out)
 	}
 	out.Generation = b.generation
-	out.ExitControlsLive = b.claim != liveUnclaimed
-	out.Obs = b.obsSnapshot()
-	preview := b.feed.Previewing()
-	out.OverlayPreview = &preview
+	state.ExitControlsLive = b.claim != liveUnclaimed
+	state.Obs = b.obsSnapshot()
+	state.OverlayPreview = new(b.feed.Previewing())
 	if b.chat != previous {
-		out.Chat = b.chat.status()
-		out.Chat.Reset_ = previous == nil || previous.generation != b.chat.generation || previous.room != b.chat.room
+		state.Chat = b.chat.status()
+		state.Chat.Reset_ = previous == nil || previous.generation != b.chat.generation || previous.room != b.chat.room
 	}
 	if err != nil {
-		logger.Warn("native command failed", "action", r.Action.String(), "id", r.Id, "err", err)
+		action := strings.TrimPrefix(fmt.Sprintf("%T", r.Command), "*wire.Request_")
+		logger.Warn("native command failed", "action", action, "id", r.Id, "err", err)
 		switch {
 		case errors.Is(err, context.Canceled):
 			out.Error = i18n.T(i18n.TUIStatusOperationCanceled)
-			switch r.Action {
-			case wire.Action_SAVE_ROOM, wire.Action_SET_AREA, wire.Action_UPLOAD_COVER, wire.Action_START_LIVE, wire.Action_STOP_LIVE, wire.Action_SWITCH_ACCOUNT, wire.Action_CONFIRM_LOGIN, wire.Action_DELETE_ACCOUNT, wire.Action_SEND_CHAT, wire.Action_MODERATE:
+			switch r.Command.(type) {
+			case *wire.Request_SaveRoom, *wire.Request_SetArea, *wire.Request_UploadCover, *wire.Request_StartLive, *wire.Request_StopLive,
+				*wire.Request_SwitchAccount, *wire.Request_ConfirmLogin, *wire.Request_DeleteAccount, *wire.Request_SendChat, *wire.Request_Moderate:
 				out.Error = i18n.T(i18n.TUIStatusRemoteCancelWarning)
 			}
 		case errors.Is(err, context.DeadlineExceeded):
@@ -164,21 +168,22 @@ func (b *backend) handle(ctx context.Context, r *wire.Request) *wire.Reply {
 }
 
 func (b *backend) dispatch(ctx context.Context, r *wire.Request, out *wire.Reply) error {
-	switch r.Action {
-	case wire.Action_INITIALIZE:
+	state := out.State
+	switch c := r.Command.(type) {
+	case *wire.Request_Initialize:
 		return b.initialize(out)
-	case wire.Action_RESTORE_WINDOW:
-		b.windowSnapshot(out)
-		out.Room = b.roomSnapshot()
-		if out.Room.GetHasCover() {
-			out.OperationId = out.Id
+	case *wire.Request_RestoreWindow:
+		b.windowSnapshot(state)
+		state.Room = b.roomSnapshot()
+		if state.Room.GetHasCover() {
+			state.ThumbnailId = r.Id
 		}
 		// 运行中的推送协程独占人数缓存，恢复只需要连接状态。
-		if c := b.chat; c != nil && out.Room != nil && c.room == out.Room.Id {
-			out.Chat = &wire.ChatFeed{RoomId: c.room, Connected: c.connected()}
+		if c := b.chat; c != nil && state.Room != nil && c.room == state.Room.Id {
+			state.Chat = &wire.ChatFeed{RoomId: c.room, Connected: c.connected()}
 		}
 		return nil
-	case wire.Action_RELEASE_WINDOW:
+	case *wire.Request_ReleaseWindow:
 		b.cancelThumbnail()
 		b.viewers = viewerSelection{}
 		b.areas = nil
@@ -189,53 +194,56 @@ func (b *backend) dispatch(ctx context.Context, r *wire.Request, out *wire.Reply
 			return b.syncFeed()
 		}
 		return nil
-	case wire.Action_SAVE_SETTINGS, wire.Action_RESET_SETTINGS, wire.Action_SAVE_BLOCKLIST, wire.Action_SAVE_OBS_PASSWORD, wire.Action_SAVE_BROADCAST_TOKEN, wire.Action_SAVE_THEME:
+	case *wire.Request_SaveSettings, *wire.Request_ResetSettings, *wire.Request_SaveBlocklist, *wire.Request_SaveObsPassword, *wire.Request_SaveBroadcastToken, *wire.Request_SaveTheme:
 		return b.changeSettings(ctx, r, out)
-	case wire.Action_CLEAR_DATA:
-		if err := app.ConfirmClearData(r.Confirmation); err != nil {
+	case *wire.Request_ClearData:
+		if err := app.ConfirmClearData(c.ClearData); err != nil {
 			return err
 		}
-		b.clearData, out.Quit = true, true
+		b.clearData = true
+		out.Result = &wire.Reply_Quit{Quit: true}
 		return nil
-	case wire.Action_CHECK_UPDATE:
+	case *wire.Request_CheckUpdate:
 		update, err := b.options.CheckUpdate(ctx, b.store.Config().Proxy)
 		if err != nil {
 			return err
 		}
+		found := &wire.Update{Text: fmt.Sprintf(i18n.T(i18n.TUIUpdateLatest), b.options.Version, update.Latest)}
 		if update.Newer {
-			out.Notice = formatUpdate(update)
-			out.UpdateUrl = update.URL
-		} else {
-			out.Notice = fmt.Sprintf(i18n.T(i18n.TUIUpdateLatest), b.options.Version, update.Latest)
+			found.Url, found.Text = update.URL, formatUpdate(update)
 		}
+		out.Notice = found.Text
+		state.Job = &wire.Job{Id: r.Id, Kind: wire.JobKind_CHECK_UPDATE, Done: true, Update: found}
 		return nil
-	case wire.Action_CONNECT_OBS, wire.Action_DISCONNECT_OBS:
-		return b.connectOBS(ctx, r.Action, out)
-	case wire.Action_SEND_CHAT, wire.Action_LIST_VIEWERS, wire.Action_SEARCH_VIEWERS, wire.Action_MODERATE:
+	case *wire.Request_ConnectObs, *wire.Request_DisconnectObs:
+		return b.connectOBS(ctx, commandIs[*wire.Request_ConnectObs](r), out)
+	case *wire.Request_SendChat, *wire.Request_ListViewers, *wire.Request_FindViewer, *wire.Request_ViewSpeaker, *wire.Request_ViewListed, *wire.Request_Moderate:
 		return b.chatCommand(ctx, r, out)
-	case wire.Action_UNLOCK_OVERLAY:
+	case *wire.Request_UnlockOverlay:
 		return b.feed.UnlockOverlay(r.Id)
-	case wire.Action_PREVIEW_OVERLAY:
-		b.feed.Preview = r.Preview
+	case *wire.Request_PreviewOverlay:
+		b.feed.Preview = c.PreviewOverlay
 		if err := b.syncFeed(); err != nil {
-			if b.feed.Previewing() != r.Preview {
+			if b.feed.Previewing() != c.PreviewOverlay {
 				return err
 			}
 			out.Notice = strings.TrimSpace(out.Notice + " " + err.Error())
 		}
 		return nil
-	case wire.Action_SAVE_OUTPUTS, wire.Action_CHOOSE_DISPLAYS, wire.Action_PREVIEW_VOICE, wire.Action_STOP_VOICE, wire.Action_INSTALL_VOICE_MODEL, wire.Action_VERIFY_VOICE_MODEL, wire.Action_SAVE_VOICE_KEY:
+	case *wire.Request_SaveOutputs, *wire.Request_ChooseDisplays, *wire.Request_PreviewVoice, *wire.Request_StopVoice, *wire.Request_InstallVoiceModel, *wire.Request_VerifyVoiceModel, *wire.Request_SaveVoiceKey:
 		return b.applyOutput(ctx, r, out)
-	case wire.Action_SAVE_ROOM, wire.Action_COVER, wire.Action_REFRAME_COVER, wire.Action_VIEW_COVER, wire.Action_UPLOAD_COVER, wire.Action_CATEGORY, wire.Action_STREAM_INFO, wire.Action_SET_AREA, wire.Action_START_LIVE, wire.Action_STOP_LIVE:
+	case *wire.Request_SaveRoom, *wire.Request_OpenCover, *wire.Request_ReframeCover, *wire.Request_ViewCover, *wire.Request_UploadCover,
+		*wire.Request_ListAreas, *wire.Request_StreamInfo, *wire.Request_SetArea, *wire.Request_StartLive, *wire.Request_StopLive:
 		if b.room == nil || b.room.ID != r.RoomId {
 			return errors.New(i18n.T(i18n.TUIStatusRoomRequired))
 		}
-	case wire.Action_QUERY_ROOM, wire.Action_LOGIN, wire.Action_LOGIN_LINK, wire.Action_POLL_LOGIN, wire.Action_CANCEL_LOGIN, wire.Action_CONFIRM_LOGIN, wire.Action_SWITCH_ACCOUNT, wire.Action_DELETE_ACCOUNT, wire.Action_REFRESH_ROOM, wire.Action_CANCEL_COVER:
+	case *wire.Request_QueryRoom, *wire.Request_RefreshRoom, *wire.Request_Login, *wire.Request_LoginLink, *wire.Request_PollLogin,
+		*wire.Request_CancelLogin, *wire.Request_ConfirmLogin, *wire.Request_SwitchAccount, *wire.Request_DeleteAccount, *wire.Request_CancelCover:
 	default:
 		return errors.New(i18n.T(i18n.NativeUnknown))
 	}
 	err := b.roomCommand(ctx, r, out)
-	if out.Room != nil || out.RoomCleared || out.Identity != nil || r.Action == wire.Action_QUERY_ROOM {
+	if state.Room != nil || state.RoomCleared || state.Identity != nil || commandIs[*wire.Request_QueryRoom](r) {
 		if syncErr := b.syncFeed(); syncErr != nil {
 			out.Notice = strings.TrimSpace(out.Notice + " " + syncErr.Error())
 		}
@@ -243,7 +251,7 @@ func (b *backend) dispatch(ctx context.Context, r *wire.Request, out *wire.Reply
 	return err
 }
 
-func (b *backend) windowSnapshot(out *wire.Reply) {
+func (b *backend) windowSnapshot(out *wire.State) {
 	out.Version = b.options.Version
 	out.Identity = b.identity()
 	out.Settings = b.settingsSnapshot()
@@ -256,7 +264,7 @@ func (b *backend) initialize(out *wire.Reply) error {
 		return errors.New(i18n.T(i18n.NativeInitialized))
 	}
 	b.initialized = true
-	b.windowSnapshot(out)
+	b.windowSnapshot(out.State)
 	switch b.store.CredentialStorage() {
 	case store.StorageFile:
 		out.Notice = i18n.T(i18n.StoreFileStorageFallback)
@@ -267,19 +275,19 @@ func (b *backend) initialize(out *wire.Reply) error {
 	b.history, err = danmaku.Open(b.store.Dir())
 	if err == nil {
 		b.listener = danmaku.NewListener(b.ctx, b.history, b.store.DeviceID())
-		if out.Settings.Broadcast {
-			b.broadcast, err = b.listen(out.Settings.BroadcastAddr)
+		if settings := out.State.Settings; settings.Broadcast {
+			b.broadcast, err = b.listen(settings.BroadcastAddr)
 		}
 	}
 	return errors.Join(err, b.syncFeed())
 }
 
-func (b *backend) connectOBS(ctx context.Context, action wire.Action, out *wire.Reply) error {
+func (b *backend) connectOBS(ctx context.Context, connect bool, out *wire.Reply) error {
 	if err := b.session.Lock(ctx); err != nil {
 		return err
 	}
 	defer b.session.Unlock()
-	if action == wire.Action_DISCONNECT_OBS {
+	if !connect {
 		if err := b.obs.Disconnect(); err != nil {
 			return err
 		}
@@ -294,10 +302,10 @@ func (b *backend) connectOBS(ctx context.Context, action wire.Action, out *wire.
 }
 
 func (b *backend) applyOutput(ctx context.Context, r *wire.Request, out *wire.Reply) error {
-	if r.Action == wire.Action_CHOOSE_DISPLAYS || r.Action == wire.Action_STOP_VOICE {
+	switch r.Command.(type) {
+	case *wire.Request_ChooseDisplays, *wire.Request_StopVoice:
 		return b.outputCommand(ctx, r, out)
-	}
-	if r.Action == wire.Action_PREVIEW_VOICE || r.Action == wire.Action_VERIFY_VOICE_MODEL || r.Action == wire.Action_INSTALL_VOICE_MODEL || r.Action == wire.Action_SAVE_VOICE_KEY {
+	case *wire.Request_PreviewVoice, *wire.Request_VerifyVoiceModel, *wire.Request_InstallVoiceModel, *wire.Request_SaveVoiceKey:
 		if err := b.feed.StopVoice(); err != nil {
 			// 旧进程清理失败也已移除播报器，按已保存的设置恢复实时输出。
 			return errors.Join(err, b.syncFeed())
@@ -305,7 +313,7 @@ func (b *backend) applyOutput(ctx context.Context, r *wire.Request, out *wire.Re
 	}
 	err := b.outputCommand(ctx, r, out)
 	// 仅保存成功后再应用设置。辅助进程故障不应把已经写入的偏好或密钥报告为保存失败。
-	if err != nil && r.Action == wire.Action_SAVE_OUTPUTS {
+	if err != nil && commandIs[*wire.Request_SaveOutputs](r) {
 		return err
 	}
 	if syncErr := b.syncFeed(); syncErr != nil {

@@ -73,61 +73,261 @@ pub struct ChatMessage {
     #[prost(bool, tag="10")]
     pub deleted: bool,
 }
+/// 宿主验证窗口 Hello 后先发 Launch，窗口以 initialize 或 restore_window 表示就绪。
+/// 窗口与主程序同包发布，不兼容其他版本。
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Unit {
+}
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Request {
+    /// 由窗口递增；0 仅用于 quit
     #[prost(uint64, tag="1")]
     pub id: u64,
-    #[prost(enumeration="Action", tag="2")]
-    pub action: i32,
+    /// 账号代次，由宿主发布
+    #[prost(uint64, tag="2")]
+    pub generation: u64,
+    /// 窗口显示的直播间；房间命令必须与宿主一致
+    #[prost(int64, tag="3")]
+    pub room_id: i64,
+    #[prost(oneof="request::Command", tags="10, 11, 12, 13, 14, 15, 16, 17, 20, 21, 22, 23, 24, 25, 26, 30, 31, 32, 33, 34, 35, 36, 37, 40, 41, 42, 43, 44, 50, 51, 60, 61, 62, 63, 64, 65, 66, 67, 70, 71, 72, 73, 74, 75, 76, 77, 78, 80, 81, 82, 83, 84, 85")]
+    pub command: ::core::option::Option<request::Command>,
+}
+/// Nested message and enum types in `Request`.
+pub mod request {
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Command {
+        #[prost(message, tag="10")]
+        Initialize(super::Unit),
+        #[prost(message, tag="11")]
+        RestoreWindow(super::Unit),
+        #[prost(message, tag="12")]
+        ReleaseWindow(super::Unit),
+        #[prost(message, tag="13")]
+        CancelRelease(super::Unit),
+        /// 关闭前的最后一帧，由宿主接管
+        #[prost(message, tag="14")]
+        Handoff(super::WindowState),
+        #[prost(message, tag="15")]
+        Quit(super::Unit),
+        /// 要取消的请求号或任务号
+        #[prost(uint64, tag="16")]
+        Cancel(u64),
+        /// 页面订阅独立于业务命令，推送带回本次请求号
+        #[prost(bool, tag="17")]
+        ChatVisible(bool),
+        /// 以下四项的值为 login 的请求号。
+        #[prost(message, tag="20")]
+        Login(super::Unit),
+        #[prost(uint64, tag="21")]
+        PollLogin(u64),
+        #[prost(uint64, tag="22")]
+        LoginLink(u64),
+        #[prost(uint64, tag="23")]
+        ConfirmLogin(u64),
+        #[prost(uint64, tag="24")]
+        CancelLogin(u64),
+        #[prost(string, tag="25")]
+        SwitchAccount(::prost::alloc::string::String),
+        #[prost(string, tag="26")]
+        DeleteAccount(::prost::alloc::string::String),
+        #[prost(message, tag="30")]
+        QueryRoom(super::Unit),
+        #[prost(message, tag="31")]
+        RefreshRoom(super::Unit),
+        #[prost(message, tag="32")]
+        SaveRoom(super::RoomChanges),
+        #[prost(message, tag="33")]
+        ListAreas(super::Unit),
+        #[prost(int64, tag="34")]
+        SetArea(i64),
+        #[prost(message, tag="35")]
+        StreamInfo(super::Unit),
+        #[prost(message, tag="36")]
+        StartLive(super::Unit),
+        #[prost(message, tag="37")]
+        StopLive(super::Unit),
+        /// 图片路径
+        #[prost(string, tag="40")]
+        OpenCover(::prost::alloc::string::String),
+        #[prost(message, tag="41")]
+        ReframeCover(super::ReframeCover),
+        #[prost(message, tag="42")]
+        ViewCover(super::Unit),
+        /// 封面草稿号
+        #[prost(uint64, tag="43")]
+        UploadCover(u64),
+        /// 封面草稿号
+        #[prost(uint64, tag="44")]
+        CancelCover(u64),
+        #[prost(message, tag="50")]
+        ConnectObs(super::Unit),
+        #[prost(message, tag="51")]
+        DisconnectObs(super::Unit),
+        #[prost(message, tag="60")]
+        SaveSettings(super::Settings),
+        #[prost(message, tag="61")]
+        ResetSettings(super::Unit),
+        /// 确认文字
+        #[prost(string, tag="62")]
+        ClearData(::prost::alloc::string::String),
+        #[prost(string, tag="63")]
+        SaveTheme(::prost::alloc::string::String),
+        #[prost(message, tag="64")]
+        SaveBlocklist(super::Blocklist),
+        #[prost(string, tag="65")]
+        SaveObsPassword(::prost::alloc::string::String),
+        #[prost(string, tag="66")]
+        SaveBroadcastToken(::prost::alloc::string::String),
+        #[prost(message, tag="67")]
+        CheckUpdate(super::Unit),
+        #[prost(message, tag="70")]
+        SaveOutputs(super::Outputs),
+        #[prost(message, tag="71")]
+        ChooseDisplays(super::Overlay),
+        #[prost(bool, tag="72")]
+        PreviewOverlay(bool),
+        #[prost(message, tag="73")]
+        UnlockOverlay(super::Unit),
+        #[prost(message, tag="74")]
+        PreviewVoice(super::Unit),
+        #[prost(message, tag="75")]
+        StopVoice(super::Unit),
+        /// 供应商
+        #[prost(string, tag="76")]
+        InstallVoiceModel(::prost::alloc::string::String),
+        /// 供应商
+        #[prost(string, tag="77")]
+        VerifyVoiceModel(::prost::alloc::string::String),
+        #[prost(message, tag="78")]
+        SaveVoiceKey(super::VoiceKey),
+        #[prost(string, tag="80")]
+        SendChat(::prost::alloc::string::String),
+        #[prost(enumeration="super::ViewerGroup", tag="81")]
+        ListViewers(i32),
+        #[prost(message, tag="82")]
+        FindViewer(super::FindViewer),
+        #[prost(message, tag="83")]
+        ViewSpeaker(super::ViewSpeaker),
+        #[prost(message, tag="84")]
+        ViewListed(super::ListedViewer),
+        #[prost(message, tag="85")]
+        Moderate(super::Moderate),
+    }
+}
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct ReframeCover {
+    #[prost(uint64, tag="1")]
+    pub cover_id: u64,
+    #[prost(message, optional, tag="2")]
+    pub framing: ::core::option::Option<Framing>,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct VoiceKey {
+    #[prost(string, tag="1")]
+    pub provider: ::prost::alloc::string::String,
+    #[prost(string, tag="2")]
+    pub secret: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FindViewer {
+    #[prost(enumeration="ViewerGroup", tag="1")]
+    pub group: i32,
+    #[prost(string, tag="2")]
+    pub query: ::prost::alloc::string::String,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ViewSpeaker {
+    #[prost(uint64, tag="1")]
+    pub sequence: u64,
+    #[prost(int64, tag="2")]
+    pub uid: i64,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ListedViewer {
+    #[prost(enumeration="ViewerGroup", tag="1")]
+    pub group: i32,
+    #[prost(int64, tag="2")]
+    pub uid: i64,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Moderate {
+    #[prost(enumeration="ViewerGroup", tag="1")]
+    pub group: i32,
+    #[prost(int64, tag="2")]
+    pub uid: i64,
+    #[prost(int64, tag="3")]
+    pub hours: i64,
+    #[prost(bool, tag="4")]
+    pub remove: bool,
+    /// 非 0 表示来自弹幕
+    #[prost(uint64, tag="5")]
+    pub sequence: u64,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct HostFrame {
+    #[prost(oneof="host_frame::Body", tags="1, 2, 3")]
+    pub body: ::core::option::Option<host_frame::Body>,
+}
+/// Nested message and enum types in `HostFrame`.
+pub mod host_frame {
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Body {
+        #[prost(message, tag="1")]
+        Launch(::prost::alloc::boxed::Box<super::Launch>),
+        #[prost(message, tag="2")]
+        Reply(::prost::alloc::boxed::Box<super::Reply>),
+        #[prost(message, tag="3")]
+        Push(super::Push),
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct Launch {
+    #[prost(message, optional, tag="1")]
+    pub window: ::core::option::Option<WindowState>,
+    #[prost(bool, tag="2")]
+    pub tray_available: bool,
     #[prost(uint64, tag="3")]
     pub generation: u64,
-    #[prost(string, tag="4")]
-    pub uid: ::prost::alloc::string::String,
-    #[prost(int64, tag="5")]
-    pub room_id: i64,
-    #[prost(int64, tag="6")]
-    pub area_id: i64,
-    #[prost(message, optional, tag="7")]
-    pub room: ::core::option::Option<RoomChanges>,
+    /// 续接会话的请求序号
+    #[prost(uint64, tag="4")]
+    pub sequence: u64,
+    #[prost(bool, tag="5")]
+    pub exit_controls_live: bool,
+    #[prost(bool, tag="6")]
+    pub request_quit: bool,
+    #[prost(bool, tag="7")]
+    pub english: bool,
+}
+/// 每次回执都带的会话快照；未设置的字段表示没有变化。
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct State {
+    #[prost(bool, tag="1")]
+    pub exit_controls_live: bool,
+    #[prost(message, optional, tag="2")]
+    pub obs: ::core::option::Option<Obs>,
+    #[prost(bool, optional, tag="3")]
+    pub overlay_preview: ::core::option::Option<bool>,
+    #[prost(message, optional, tag="4")]
+    pub identity: ::core::option::Option<Identity>,
+    #[prost(message, optional, tag="5")]
+    pub room: ::core::option::Option<Room>,
+    #[prost(bool, tag="6")]
+    pub room_cleared: bool,
+    /// 非 0：随后会推送这个编号的封面缩略图
+    #[prost(uint64, tag="7")]
+    pub thumbnail_id: u64,
     #[prost(message, optional, tag="8")]
     pub settings: ::core::option::Option<Settings>,
     #[prost(message, optional, tag="9")]
     pub blocklist: ::core::option::Option<Blocklist>,
     #[prost(message, optional, tag="10")]
     pub outputs: ::core::option::Option<Outputs>,
-    #[prost(string, tag="11")]
-    pub path: ::prost::alloc::string::String,
+    #[prost(message, optional, tag="11")]
+    pub chat: ::core::option::Option<ChatFeed>,
     #[prost(string, tag="12")]
-    pub secret: ::prost::alloc::string::String,
-    #[prost(string, tag="13")]
-    pub provider: ::prost::alloc::string::String,
-    #[prost(uint64, tag="14")]
-    pub operation_id: u64,
-    #[prost(string, tag="15")]
-    pub confirmation: ::prost::alloc::string::String,
-    #[prost(message, optional, tag="16")]
-    pub framing: ::core::option::Option<Framing>,
-    #[prost(string, tag="17")]
-    pub text: ::prost::alloc::string::String,
-    #[prost(enumeration="ViewerGroup", tag="18")]
-    pub group: i32,
-    #[prost(int64, tag="19")]
-    pub target: i64,
-    #[prost(int64, tag="20")]
-    pub hours: i64,
-    #[prost(bool, tag="21")]
-    pub remove: bool,
-    #[prost(bool, tag="22")]
-    pub preview: bool,
-    #[prost(string, tag="23")]
-    pub theme: ::prost::alloc::string::String,
-    #[prost(bool, tag="24")]
-    pub chat_visible: bool,
-    /// 窗口进程关闭前的最后一帧，由宿主接管，绝不交给业务命令处理。
-    #[prost(message, optional, tag="25")]
-    pub window: ::core::option::Option<WindowState>,
-    #[prost(bool, tag="26")]
-    pub quit: bool,
+    pub version: ::prost::alloc::string::String,
+    #[prost(message, optional, tag="13")]
+    pub job: ::core::option::Option<Job>,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Reply {
@@ -139,65 +339,177 @@ pub struct Reply {
     pub error: ::prost::alloc::string::String,
     #[prost(string, tag="4")]
     pub notice: ::prost::alloc::string::String,
-    #[prost(string, tag="5")]
-    pub version: ::prost::alloc::string::String,
-    #[prost(message, optional, tag="6")]
-    pub identity: ::core::option::Option<Identity>,
-    #[prost(message, optional, tag="7")]
-    pub room: ::core::option::Option<Room>,
-    #[prost(message, optional, tag="8")]
-    pub obs: ::core::option::Option<Obs>,
-    #[prost(message, optional, tag="9")]
-    pub settings: ::core::option::Option<Settings>,
-    #[prost(message, optional, tag="10")]
-    pub blocklist: ::core::option::Option<Blocklist>,
-    #[prost(message, optional, tag="11")]
-    pub outputs: ::core::option::Option<Outputs>,
-    #[prost(message, optional, tag="12")]
-    pub login: ::core::option::Option<Login>,
-    #[prost(message, repeated, tag="13")]
-    pub areas: ::prost::alloc::vec::Vec<Area>,
-    #[prost(bytes="vec", tag="14")]
-    pub cover_jpeg: ::prost::alloc::vec::Vec<u8>,
-    #[prost(message, optional, tag="15")]
-    pub stream: ::core::option::Option<Stream>,
-    #[prost(message, repeated, tag="16")]
-    pub displays: ::prost::alloc::vec::Vec<Display>,
-    #[prost(bool, tag="17")]
-    pub quit: bool,
-    #[prost(uint64, tag="18")]
-    pub operation_id: u64,
-    #[prost(bool, tag="19")]
-    pub room_cleared: bool,
-    #[prost(string, tag="20")]
-    pub update_url: ::prost::alloc::string::String,
-    #[prost(bool, tag="21")]
-    pub exit_controls_live: bool,
-    #[prost(message, optional, tag="22")]
+    #[prost(message, optional, tag="5")]
+    pub state: ::core::option::Option<State>,
+    #[prost(oneof="reply::Result", tags="10, 11, 12, 13, 14, 15, 16, 17, 18")]
+    pub result: ::core::option::Option<reply::Result>,
+}
+/// Nested message and enum types in `Reply`.
+pub mod reply {
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Result {
+        #[prost(message, tag="10")]
+        Login(super::Login),
+        #[prost(message, tag="11")]
+        Cover(super::Cover),
+        /// 完整封面、头像或上传后的缩略图
+        #[prost(bytes, tag="12")]
+        Image(::prost::alloc::vec::Vec<u8>),
+        #[prost(message, tag="13")]
+        Areas(super::Areas),
+        #[prost(message, tag="14")]
+        Stream(super::Stream),
+        #[prost(message, tag="15")]
+        Displays(super::Displays),
+        #[prost(message, tag="16")]
+        Viewers(super::ViewerList),
+        #[prost(message, tag="17")]
+        Match(super::ViewerMatch),
+        #[prost(bool, tag="18")]
+        Quit(bool),
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Login {
+    #[prost(uint64, tag="1")]
+    pub id: u64,
+    #[prost(oneof="login::Step", tags="2, 3, 4, 5, 6")]
+    pub step: ::core::option::Option<login::Step>,
+}
+/// Nested message and enum types in `Login`.
+pub mod login {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    pub enum Step {
+        #[prost(bytes, tag="2")]
+        QrPng(::prost::alloc::vec::Vec<u8>),
+        /// 仍在轮询，值为是否已扫码
+        #[prost(bool, tag="3")]
+        Scanned(bool),
+        #[prost(string, tag="4")]
+        PendingName(::prost::alloc::string::String),
+        #[prost(string, tag="5")]
+        Link(::prost::alloc::string::String),
+        #[prost(message, tag="6")]
+        Verification(super::Verification),
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Verification {
+    #[prost(bytes="vec", tag="1")]
+    pub qr_png: ::prost::alloc::vec::Vec<u8>,
+    #[prost(string, tag="2")]
+    pub url: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct Cover {
+    #[prost(uint64, tag="1")]
+    pub id: u64,
+    #[prost(message, optional, tag="2")]
     pub framing: ::core::option::Option<Framing>,
-    #[prost(message, optional, tag="23")]
-    pub chat: ::core::option::Option<ChatFeed>,
-    #[prost(message, optional, tag="24")]
-    pub viewers: ::core::option::Option<ViewerList>,
-    #[prost(bool, optional, tag="25")]
-    pub overlay_preview: ::core::option::Option<bool>,
-    #[prost(bytes="vec", tag="26")]
-    pub thumbnail: ::prost::alloc::vec::Vec<u8>,
-    #[prost(string, tag="27")]
+    #[prost(bytes="vec", tag="3")]
+    pub jpeg: ::prost::alloc::vec::Vec<u8>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct Areas {
+    #[prost(message, repeated, tag="1")]
+    pub entries: ::prost::alloc::vec::Vec<Area>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct Displays {
+    #[prost(message, repeated, tag="1")]
+    pub entries: ::prost::alloc::vec::Vec<Display>,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ViewerMatch {
+    #[prost(message, optional, tag="1")]
+    pub viewer: ::core::option::Option<Viewer>,
+    #[prost(bytes="vec", tag="2")]
+    pub avatar: ::prost::alloc::vec::Vec<u8>,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct Push {
+    /// 0 表示与账号无关
+    #[prost(uint64, tag="1")]
+    pub generation: u64,
+    #[prost(string, tag="2")]
+    pub notice: ::prost::alloc::string::String,
+    #[prost(oneof="push::Body", tags="10, 11, 12, 13, 14, 15, 16, 17, 18, 19")]
+    pub body: ::core::option::Option<push::Body>,
+}
+/// Nested message and enum types in `Push`.
+pub mod push {
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
+    pub enum Body {
+        #[prost(message, tag="10")]
+        Obs(super::Obs),
+        #[prost(message, tag="11")]
+        Chat(super::ChatPush),
+        #[prost(message, tag="12")]
+        Thumbnail(super::Thumbnail),
+        #[prost(message, tag="13")]
+        OverlayMoved(super::OverlayMoved),
+        #[prost(bool, tag="14")]
+        OverlayPreview(bool),
+        #[prost(message, tag="15")]
+        Job(::prost::alloc::boxed::Box<super::Job>),
+        #[prost(message, tag="16")]
+        Update(super::Update),
+        #[prost(bool, tag="17")]
+        TrayAvailable(bool),
+        #[prost(message, tag="18")]
+        EnterLite(super::Unit),
+        #[prost(message, tag="19")]
+        RequestQuit(super::Unit),
+    }
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ChatPush {
+    #[prost(uint64, tag="1")]
+    pub visit: u64,
+    #[prost(message, optional, tag="2")]
+    pub feed: ::core::option::Option<ChatFeed>,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Thumbnail {
+    #[prost(uint64, tag="1")]
+    pub id: u64,
+    #[prost(bytes="vec", tag="2")]
+    pub jpeg: ::prost::alloc::vec::Vec<u8>,
+}
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct OverlayMoved {
+    #[prost(uint64, tag="1")]
+    pub unlock_id: u64,
+    #[prost(double, tag="2")]
+    pub x: f64,
+    #[prost(double, tag="3")]
+    pub y: f64,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Update {
+    #[prost(string, tag="1")]
+    pub url: ::prost::alloc::string::String,
+    #[prost(string, tag="2")]
+    pub text: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct Job {
+    #[prost(uint64, tag="1")]
+    pub id: u64,
+    #[prost(enumeration="JobKind", tag="2")]
+    pub kind: i32,
+    #[prost(string, tag="3")]
+    pub provider: ::prost::alloc::string::String,
+    #[prost(string, tag="4")]
     pub progress: ::prost::alloc::string::String,
-    #[prost(message, optional, tag="28")]
-    pub overlay_offset: ::core::option::Option<OverlayOffset>,
-    /// 启动帧用 operation_id 续接会话请求序号，后续控制帧不占用业务请求号。
-    #[prost(message, optional, tag="29")]
-    pub window: ::core::option::Option<WindowState>,
-    #[prost(bool, optional, tag="30")]
-    pub tray_available: ::core::option::Option<bool>,
-    #[prost(bool, tag="31")]
-    pub enter_lite: bool,
-    #[prost(bool, tag="32")]
-    pub request_quit: bool,
-    #[prost(bool, tag="33")]
-    pub english: bool,
+    #[prost(bool, tag="5")]
+    pub done: bool,
+    #[prost(string, tag="6")]
+    pub error: ::prost::alloc::string::String,
+    #[prost(message, optional, tag="7")]
+    pub outputs: ::core::option::Option<Outputs>,
+    #[prost(message, optional, tag="8")]
+    pub update: ::core::option::Option<Update>,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct WindowState {
@@ -263,21 +575,6 @@ pub struct Identity {
     pub active_uid: ::prost::alloc::string::String,
     #[prost(bool, tag="3")]
     pub verified: bool,
-}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct Login {
-    #[prost(bytes="vec", tag="1")]
-    pub qr_png: ::prost::alloc::vec::Vec<u8>,
-    #[prost(string, tag="2")]
-    pub pending_name: ::prost::alloc::string::String,
-    #[prost(bool, tag="3")]
-    pub polling: bool,
-    #[prost(bool, tag="4")]
-    pub scanned: bool,
-    #[prost(bool, tag="5")]
-    pub verification: bool,
-    #[prost(string, tag="6")]
-    pub url: ::prost::alloc::string::String,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Obs {
@@ -419,13 +716,6 @@ pub struct Display {
     pub label: ::prost::alloc::string::String,
     #[prost(bool, tag="3")]
     pub selected: bool,
-}
-#[derive(Clone, Copy, PartialEq, ::prost::Message)]
-pub struct OverlayOffset {
-    #[prost(double, tag="1")]
-    pub x: f64,
-    #[prost(double, tag="2")]
-    pub y: f64,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Outputs {
@@ -572,175 +862,37 @@ pub struct Parameter {
     #[prost(string, repeated, tag="6")]
     pub labels: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
 }
-/// 宿主验证窗口 Hello 后下发启动快照；初始化或恢复请求表示窗口已就绪。
-/// 0 为无效操作，代次由 Go 发布。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
-pub enum Action {
-    Invalid = 0,
-    Initialize = 1,
-    Login = 2,
-    PollLogin = 3,
-    CancelLogin = 4,
-    SwitchAccount = 5,
-    DeleteAccount = 6,
-    RefreshRoom = 7,
-    SaveRoom = 8,
-    Cover = 9,
-    Category = 10,
-    StreamInfo = 11,
-    StartLive = 12,
-    StopLive = 13,
-    ConnectObs = 14,
-    DisconnectObs = 15,
-    SaveBlocklist = 16,
-    SaveSettings = 17,
-    CheckUpdate = 18,
-    ResetSettings = 19,
-    ClearData = 20,
-    SaveOutputs = 21,
-    ChooseDisplays = 22,
-    PreviewVoice = 23,
-    StopVoice = 24,
-    InstallVoiceModel = 25,
-    VerifyVoiceModel = 26,
-    SetArea = 27,
-    UploadCover = 28,
-    ConfirmLogin = 29,
-    SaveObsPassword = 31,
-    SaveBroadcastToken = 32,
-    SaveVoiceKey = 33,
-    Cancel = 34,
-    CancelCover = 35,
-    QueryRoom = 36,
-    ReframeCover = 37,
-    ViewCover = 38,
-    SendChat = 39,
-    ListViewers = 40,
-    SearchViewers = 41,
-    Moderate = 42,
-    PreviewOverlay = 43,
-    SaveTheme = 44,
-    LoginLink = 45,
-    /// 页面订阅独立于业务命令；推送用 operation_id 回传本次进入的请求号。
-    SetChatVisible = 46,
-    UnlockOverlay = 47,
-    RestoreWindow = 48,
-    ReleaseWindow = 49,
-    CancelRelease = 50,
+pub enum JobKind {
+    JobUnspecified = 0,
+    InstallModel = 1,
+    VerifyModel = 2,
+    PreviewVoice = 3,
+    CheckUpdate = 4,
 }
-impl Action {
+impl JobKind {
     /// String value of the enum field names used in the ProtoBuf definition.
     ///
     /// The values are not transformed in any way and thus are considered stable
     /// (if the ProtoBuf definition does not change) and safe for programmatic use.
     pub fn as_str_name(&self) -> &'static str {
         match self {
-            Self::Invalid => "INVALID",
-            Self::Initialize => "INITIALIZE",
-            Self::Login => "LOGIN",
-            Self::PollLogin => "POLL_LOGIN",
-            Self::CancelLogin => "CANCEL_LOGIN",
-            Self::SwitchAccount => "SWITCH_ACCOUNT",
-            Self::DeleteAccount => "DELETE_ACCOUNT",
-            Self::RefreshRoom => "REFRESH_ROOM",
-            Self::SaveRoom => "SAVE_ROOM",
-            Self::Cover => "COVER",
-            Self::Category => "CATEGORY",
-            Self::StreamInfo => "STREAM_INFO",
-            Self::StartLive => "START_LIVE",
-            Self::StopLive => "STOP_LIVE",
-            Self::ConnectObs => "CONNECT_OBS",
-            Self::DisconnectObs => "DISCONNECT_OBS",
-            Self::SaveBlocklist => "SAVE_BLOCKLIST",
-            Self::SaveSettings => "SAVE_SETTINGS",
-            Self::CheckUpdate => "CHECK_UPDATE",
-            Self::ResetSettings => "RESET_SETTINGS",
-            Self::ClearData => "CLEAR_DATA",
-            Self::SaveOutputs => "SAVE_OUTPUTS",
-            Self::ChooseDisplays => "CHOOSE_DISPLAYS",
+            Self::JobUnspecified => "JOB_UNSPECIFIED",
+            Self::InstallModel => "INSTALL_MODEL",
+            Self::VerifyModel => "VERIFY_MODEL",
             Self::PreviewVoice => "PREVIEW_VOICE",
-            Self::StopVoice => "STOP_VOICE",
-            Self::InstallVoiceModel => "INSTALL_VOICE_MODEL",
-            Self::VerifyVoiceModel => "VERIFY_VOICE_MODEL",
-            Self::SetArea => "SET_AREA",
-            Self::UploadCover => "UPLOAD_COVER",
-            Self::ConfirmLogin => "CONFIRM_LOGIN",
-            Self::SaveObsPassword => "SAVE_OBS_PASSWORD",
-            Self::SaveBroadcastToken => "SAVE_BROADCAST_TOKEN",
-            Self::SaveVoiceKey => "SAVE_VOICE_KEY",
-            Self::Cancel => "CANCEL",
-            Self::CancelCover => "CANCEL_COVER",
-            Self::QueryRoom => "QUERY_ROOM",
-            Self::ReframeCover => "REFRAME_COVER",
-            Self::ViewCover => "VIEW_COVER",
-            Self::SendChat => "SEND_CHAT",
-            Self::ListViewers => "LIST_VIEWERS",
-            Self::SearchViewers => "SEARCH_VIEWERS",
-            Self::Moderate => "MODERATE",
-            Self::PreviewOverlay => "PREVIEW_OVERLAY",
-            Self::SaveTheme => "SAVE_THEME",
-            Self::LoginLink => "LOGIN_LINK",
-            Self::SetChatVisible => "SET_CHAT_VISIBLE",
-            Self::UnlockOverlay => "UNLOCK_OVERLAY",
-            Self::RestoreWindow => "RESTORE_WINDOW",
-            Self::ReleaseWindow => "RELEASE_WINDOW",
-            Self::CancelRelease => "CANCEL_RELEASE",
+            Self::CheckUpdate => "CHECK_UPDATE",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
     pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
         match value {
-            "INVALID" => Some(Self::Invalid),
-            "INITIALIZE" => Some(Self::Initialize),
-            "LOGIN" => Some(Self::Login),
-            "POLL_LOGIN" => Some(Self::PollLogin),
-            "CANCEL_LOGIN" => Some(Self::CancelLogin),
-            "SWITCH_ACCOUNT" => Some(Self::SwitchAccount),
-            "DELETE_ACCOUNT" => Some(Self::DeleteAccount),
-            "REFRESH_ROOM" => Some(Self::RefreshRoom),
-            "SAVE_ROOM" => Some(Self::SaveRoom),
-            "COVER" => Some(Self::Cover),
-            "CATEGORY" => Some(Self::Category),
-            "STREAM_INFO" => Some(Self::StreamInfo),
-            "START_LIVE" => Some(Self::StartLive),
-            "STOP_LIVE" => Some(Self::StopLive),
-            "CONNECT_OBS" => Some(Self::ConnectObs),
-            "DISCONNECT_OBS" => Some(Self::DisconnectObs),
-            "SAVE_BLOCKLIST" => Some(Self::SaveBlocklist),
-            "SAVE_SETTINGS" => Some(Self::SaveSettings),
-            "CHECK_UPDATE" => Some(Self::CheckUpdate),
-            "RESET_SETTINGS" => Some(Self::ResetSettings),
-            "CLEAR_DATA" => Some(Self::ClearData),
-            "SAVE_OUTPUTS" => Some(Self::SaveOutputs),
-            "CHOOSE_DISPLAYS" => Some(Self::ChooseDisplays),
+            "JOB_UNSPECIFIED" => Some(Self::JobUnspecified),
+            "INSTALL_MODEL" => Some(Self::InstallModel),
+            "VERIFY_MODEL" => Some(Self::VerifyModel),
             "PREVIEW_VOICE" => Some(Self::PreviewVoice),
-            "STOP_VOICE" => Some(Self::StopVoice),
-            "INSTALL_VOICE_MODEL" => Some(Self::InstallVoiceModel),
-            "VERIFY_VOICE_MODEL" => Some(Self::VerifyVoiceModel),
-            "SET_AREA" => Some(Self::SetArea),
-            "UPLOAD_COVER" => Some(Self::UploadCover),
-            "CONFIRM_LOGIN" => Some(Self::ConfirmLogin),
-            "SAVE_OBS_PASSWORD" => Some(Self::SaveObsPassword),
-            "SAVE_BROADCAST_TOKEN" => Some(Self::SaveBroadcastToken),
-            "SAVE_VOICE_KEY" => Some(Self::SaveVoiceKey),
-            "CANCEL" => Some(Self::Cancel),
-            "CANCEL_COVER" => Some(Self::CancelCover),
-            "QUERY_ROOM" => Some(Self::QueryRoom),
-            "REFRAME_COVER" => Some(Self::ReframeCover),
-            "VIEW_COVER" => Some(Self::ViewCover),
-            "SEND_CHAT" => Some(Self::SendChat),
-            "LIST_VIEWERS" => Some(Self::ListViewers),
-            "SEARCH_VIEWERS" => Some(Self::SearchViewers),
-            "MODERATE" => Some(Self::Moderate),
-            "PREVIEW_OVERLAY" => Some(Self::PreviewOverlay),
-            "SAVE_THEME" => Some(Self::SaveTheme),
-            "LOGIN_LINK" => Some(Self::LoginLink),
-            "SET_CHAT_VISIBLE" => Some(Self::SetChatVisible),
-            "UNLOCK_OVERLAY" => Some(Self::UnlockOverlay),
-            "RESTORE_WINDOW" => Some(Self::RestoreWindow),
-            "RELEASE_WINDOW" => Some(Self::ReleaseWindow),
-            "CANCEL_RELEASE" => Some(Self::CancelRelease),
+            "CHECK_UPDATE" => Some(Self::CheckUpdate),
             _ => None,
         }
     }

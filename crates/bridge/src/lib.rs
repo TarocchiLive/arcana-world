@@ -80,7 +80,7 @@ pub fn write_frame(output: &mut impl Write, message: &impl Message, max: usize) 
 
 pub struct Client {
     commands: Sender<Vec<u8>>,
-    events: Receiver<Box<Reply>>,
+    events: Receiver<HostFrame>,
     sequence: u64,
 }
 
@@ -103,21 +103,20 @@ pub fn output() -> io::Result<std::fs::File> {
     }
 }
 
-pub fn connect() -> io::Result<(Client, Reply, Writer)> {
+pub fn connect() -> io::Result<(Client, Launch, Writer)> {
     let mut output = output()?;
-    write_frame(
-        &mut output,
-        &hello("gui", &["window-v1", "handoff-v1", "overlay-expiry-v1"]),
-        MAX_FRAME,
-    )?;
+    write_frame(&mut output, &hello("gui", &["window-v2"]), MAX_FRAME)?;
     let mut buffer = Vec::new();
-    let launch: Reply = read_frame(&mut io::stdin().lock(), &mut buffer, MAX_FRAME)?;
-    if launch.window.is_none() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "missing window state",
-        ));
-    }
+    let frame: HostFrame = read_frame(&mut io::stdin().lock(), &mut buffer, MAX_FRAME)?;
+    let launch = match frame.body {
+        Some(host_frame::Body::Launch(launch)) if launch.window.is_some() => *launch,
+        _ => {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "missing launch frame",
+            ));
+        }
+    };
     let (commands, outgoing) = bounded::<Vec<u8>>(COMMAND_CAPACITY);
     let (incoming, events) = bounded(EVENT_CAPACITY);
     let reader = incoming.clone();
@@ -125,8 +124,8 @@ pub fn connect() -> io::Result<(Client, Reply, Writer)> {
         .name("window-events".into())
         .spawn(move || {
             let mut input = io::stdin().lock();
-            while let Ok(reply) = read_frame(&mut input, &mut buffer, MAX_FRAME) {
-                if reader.send_blocking(Box::new(reply)).is_err() {
+            while let Ok(frame) = read_frame(&mut input, &mut buffer, MAX_FRAME) {
+                if reader.send_blocking(frame).is_err() {
                     return;
                 }
             }
@@ -145,7 +144,7 @@ pub fn connect() -> io::Result<(Client, Reply, Writer)> {
                     write_frame(
                         &mut output,
                         &Request {
-                            quit: true,
+                            command: Some(request::Command::Quit(Unit {})),
                             ..Default::default()
                         },
                         MAX_FRAME,
@@ -159,7 +158,7 @@ pub fn connect() -> io::Result<(Client, Reply, Writer)> {
     let client = Client {
         commands,
         events,
-        sequence: launch.operation_id,
+        sequence: launch.sequence,
     };
     Ok((client, launch, Writer { finish, done }))
 }
@@ -205,7 +204,7 @@ impl Client {
         Ok(request.id)
     }
 
-    pub fn events(&self) -> Receiver<Box<Reply>> {
+    pub fn events(&self) -> Receiver<HostFrame> {
         self.events.clone()
     }
 }

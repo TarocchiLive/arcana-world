@@ -3,126 +3,165 @@ package native;
 option go_package = "arcana-world/internal/ipc/wire";
 import "events.proto";
 
-// 宿主验证窗口 Hello 后下发启动快照；初始化或恢复请求表示窗口已就绪。
-// 0 为无效操作，代次由 Go 发布。
-enum Action {
-  INVALID = 0;
-  INITIALIZE = 1;
-  LOGIN = 2;
-  POLL_LOGIN = 3;
-  CANCEL_LOGIN = 4;
-  SWITCH_ACCOUNT = 5;
-  DELETE_ACCOUNT = 6;
-  REFRESH_ROOM = 7;
-  SAVE_ROOM = 8;
-  COVER = 9;
-  CATEGORY = 10;
-  STREAM_INFO = 11;
-  START_LIVE = 12;
-  STOP_LIVE = 13;
-  CONNECT_OBS = 14;
-  DISCONNECT_OBS = 15;
-  SAVE_BLOCKLIST = 16;
-  SAVE_SETTINGS = 17;
-  CHECK_UPDATE = 18;
-  RESET_SETTINGS = 19;
-  CLEAR_DATA = 20;
-  SAVE_OUTPUTS = 21;
-  CHOOSE_DISPLAYS = 22;
-  PREVIEW_VOICE = 23;
-  STOP_VOICE = 24;
-  INSTALL_VOICE_MODEL = 25;
-  VERIFY_VOICE_MODEL = 26;
-  SET_AREA = 27;
-  UPLOAD_COVER = 28;
-  CONFIRM_LOGIN = 29;
-  reserved 30;
-  SAVE_OBS_PASSWORD = 31;
-  SAVE_BROADCAST_TOKEN = 32;
-  SAVE_VOICE_KEY = 33;
-  CANCEL = 34;
-  CANCEL_COVER = 35;
-  QUERY_ROOM = 36;
-  REFRAME_COVER = 37;
-  VIEW_COVER = 38;
-  SEND_CHAT = 39;
-  LIST_VIEWERS = 40;
-  SEARCH_VIEWERS = 41;
-  MODERATE = 42;
-  PREVIEW_OVERLAY = 43;
-  SAVE_THEME = 44;
-  LOGIN_LINK = 45;
-  // 页面订阅独立于业务命令；推送用 operation_id 回传本次进入的请求号。
-  SET_CHAT_VISIBLE = 46;
-  UNLOCK_OVERLAY = 47;
-  RESTORE_WINDOW = 48;
-  RELEASE_WINDOW = 49;
-  CANCEL_RELEASE = 50;
-}
+// 宿主验证窗口 Hello 后先发 Launch，窗口以 initialize 或 restore_window 表示就绪。
+// 窗口与主程序同包发布，不兼容其他版本。
+message Unit {}
+
 message Request {
-  uint64 id = 1;
-  Action action = 2;
-  uint64 generation = 3;
-  string uid = 4;
-  int64 room_id = 5;
-  int64 area_id = 6;
-  RoomChanges room = 7;
+  uint64 id = 1;          // 由窗口递增；0 仅用于 quit
+  uint64 generation = 2;  // 账号代次，由宿主发布
+  int64 room_id = 3;      // 窗口显示的直播间；房间命令必须与宿主一致
+  oneof command {
+    Unit initialize = 10;
+    Unit restore_window = 11;
+    Unit release_window = 12;
+    Unit cancel_release = 13;
+    WindowState handoff = 14;  // 关闭前的最后一帧，由宿主接管
+    Unit quit = 15;
+    uint64 cancel = 16;        // 要取消的请求号或任务号
+    bool chat_visible = 17;    // 页面订阅独立于业务命令，推送带回本次请求号
+
+    // 以下四项的值为 login 的请求号。
+    Unit login = 20;
+    uint64 poll_login = 21;
+    uint64 login_link = 22;
+    uint64 confirm_login = 23;
+    uint64 cancel_login = 24;
+    string switch_account = 25;
+    string delete_account = 26;
+
+    Unit query_room = 30;
+    Unit refresh_room = 31;
+    RoomChanges save_room = 32;
+    Unit list_areas = 33;
+    int64 set_area = 34;
+    Unit stream_info = 35;
+    Unit start_live = 36;
+    Unit stop_live = 37;
+
+    string open_cover = 40;    // 图片路径
+    ReframeCover reframe_cover = 41;
+    Unit view_cover = 42;
+    uint64 upload_cover = 43;  // 封面草稿号
+    uint64 cancel_cover = 44;  // 封面草稿号
+
+    Unit connect_obs = 50;
+    Unit disconnect_obs = 51;
+
+    Settings save_settings = 60;
+    Unit reset_settings = 61;
+    string clear_data = 62;    // 确认文字
+    string save_theme = 63;
+    Blocklist save_blocklist = 64;
+    string save_obs_password = 65;
+    string save_broadcast_token = 66;
+    Unit check_update = 67;
+
+    Outputs save_outputs = 70;
+    Overlay choose_displays = 71;
+    bool preview_overlay = 72;
+    Unit unlock_overlay = 73;
+    Unit preview_voice = 74;
+    Unit stop_voice = 75;
+    string install_voice_model = 76;  // 供应商
+    string verify_voice_model = 77;   // 供应商
+    VoiceKey save_voice_key = 78;
+
+    string send_chat = 80;
+    ViewerGroup list_viewers = 81;
+    FindViewer find_viewer = 82;
+    ViewSpeaker view_speaker = 83;
+    ListedViewer view_listed = 84;
+    Moderate moderate = 85;
+  }
+}
+message ReframeCover { uint64 cover_id = 1; Framing framing = 2; }
+message VoiceKey { string provider = 1; string secret = 2; }  // 空密钥表示删除
+message FindViewer { ViewerGroup group = 1; string query = 2; }
+message ViewSpeaker { uint64 sequence = 1; int64 uid = 2; }  // 弹幕发言人，成功后绑定身份
+message ListedViewer { ViewerGroup group = 1; int64 uid = 2; }  // 名单成员的头像
+message Moderate {
+  ViewerGroup group = 1; int64 uid = 2; int64 hours = 3; bool remove = 4;
+  uint64 sequence = 5;  // 非 0 表示来自弹幕
+}
+
+message HostFrame { oneof body { Launch launch = 1; Reply reply = 2; Push push = 3; } }
+message Launch {
+  WindowState window = 1; bool tray_available = 2; uint64 generation = 3;
+  uint64 sequence = 4;  // 续接会话的请求序号
+  bool exit_controls_live = 5; bool request_quit = 6; bool english = 7;
+}
+// 每次回执都带的会话快照；未设置的字段表示没有变化。
+message State {
+  bool exit_controls_live = 1;
+  Obs obs = 2;
+  optional bool overlay_preview = 3;
+  Identity identity = 4;
+  Room room = 5;
+  bool room_cleared = 6;
+  uint64 thumbnail_id = 7;  // 非 0：随后会推送这个编号的封面缩略图
   Settings settings = 8;
   Blocklist blocklist = 9;
   Outputs outputs = 10;
-  string path = 11;
-  string secret = 12;
-  string provider = 13;
-  uint64 operation_id = 14;
-  string confirmation = 15;
-  Framing framing = 16;
-  string text = 17;
-  ViewerGroup group = 18;
-  int64 target = 19;
-  int64 hours = 20;
-  bool remove = 21;
-  bool preview = 22;
-  string theme = 23;
-  bool chat_visible = 24;
-  // 窗口进程关闭前的最后一帧，由宿主接管，绝不交给业务命令处理。
-  WindowState window = 25;
-  bool quit = 26;
+  ChatFeed chat = 11;
+  string version = 12;
+  Job job = 13;
 }
 message Reply {
+  uint64 id = 1; uint64 generation = 2;
+  string error = 3; string notice = 4;
+  State state = 5;
+  oneof result {
+    Login login = 10;
+    Cover cover = 11;
+    bytes image = 12;  // 完整封面、头像或上传后的缩略图
+    Areas areas = 13;
+    Stream stream = 14;
+    Displays displays = 15;
+    ViewerList viewers = 16;
+    ViewerMatch match = 17;
+    bool quit = 18;
+  }
+}
+message Login {
   uint64 id = 1;
-  uint64 generation = 2;
-  string error = 3;
-  string notice = 4;
-  string version = 5;
-  Identity identity = 6;
-  Room room = 7;
-  Obs obs = 8;
-  Settings settings = 9;
-  Blocklist blocklist = 10;
-  Outputs outputs = 11;
-  Login login = 12;
-  repeated Area areas = 13;
-  bytes cover_jpeg = 14;
-  Stream stream = 15;
-  repeated Display displays = 16;
-  bool quit = 17;
-  uint64 operation_id = 18;
-  bool room_cleared = 19;
-  string update_url = 20;
-  bool exit_controls_live = 21;
-  Framing framing = 22;
-  ChatFeed chat = 23;
-  ViewerList viewers = 24;
-  optional bool overlay_preview = 25;
-  bytes thumbnail = 26;
-  string progress = 27;
-  OverlayOffset overlay_offset = 28;
-  // 启动帧用 operation_id 续接会话请求序号，后续控制帧不占用业务请求号。
-  WindowState window = 29;
-  optional bool tray_available = 30;
-  bool enter_lite = 31;
-  bool request_quit = 32;
-  bool english = 33;
+  oneof step {
+    bytes qr_png = 2;
+    bool scanned = 3;  // 仍在轮询，值为是否已扫码
+    string pending_name = 4;
+    string link = 5;
+    Verification verification = 6;
+  }
+}
+message Verification { bytes qr_png = 1; string url = 2; }
+message Cover { uint64 id = 1; Framing framing = 2; bytes jpeg = 3; }  // 上传失败时只带 id，表示草稿仍有效
+message Areas { repeated Area entries = 1; }
+message Displays { repeated Display entries = 1; }
+message ViewerMatch { Viewer viewer = 1; bytes avatar = 2; }
+message Push {
+  uint64 generation = 1;  // 0 表示与账号无关
+  string notice = 2;
+  oneof body {
+    Obs obs = 10;
+    ChatPush chat = 11;
+    Thumbnail thumbnail = 12;
+    OverlayMoved overlay_moved = 13;
+    bool overlay_preview = 14;
+    Job job = 15;
+    Update update = 16;
+    bool tray_available = 17;
+    Unit enter_lite = 18;
+    Unit request_quit = 19;
+  }
+}
+message ChatPush { uint64 visit = 1; ChatFeed feed = 2; }  // visit 为 chat_visible 的请求号；0 只更新连接状态
+message Thumbnail { uint64 id = 1; bytes jpeg = 2; }
+message OverlayMoved { uint64 unlock_id = 1; double x = 2; double y = 3; }
+message Update { string url = 1; string text = 2; }
+enum JobKind { JOB_UNSPECIFIED = 0; INSTALL_MODEL = 1; VERIFY_MODEL = 2; PREVIEW_VOICE = 3; CHECK_UPDATE = 4; }
+message Job {
+  uint64 id = 1; JobKind kind = 2; string provider = 3; string progress = 4;
+  bool done = 5; string error = 6; Outputs outputs = 7; Update update = 8;
 }
 message WindowState {
   repeated ActivityRecord records = 1;
@@ -149,7 +188,6 @@ message Identity {
   string active_uid = 2;
   bool verified = 3;
 }
-message Login { bytes qr_png = 1; string pending_name = 2; bool polling = 3; bool scanned = 4; bool verification = 5; string url = 6; }
 message Obs { bool connected = 1; bool active = 2; bool reconnecting = 3; }
 message Stream { string address = 1; string key = 2; string protocol = 3; }
 message Area { int64 id = 1; string name = 2; string parent = 3; bool recent = 4; }
@@ -177,7 +215,6 @@ message Settings {
   string theme = 20;
 }
 message Display { string id = 1; string label = 2; bool selected = 3; }
-message OverlayOffset { double x = 1; double y = 2; }
 message Outputs {
   Overlay overlay = 1; Voice voice = 2;
   repeated string overlay_disabled = 3; repeated string voice_disabled = 4;

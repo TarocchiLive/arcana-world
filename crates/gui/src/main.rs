@@ -37,7 +37,8 @@ mod preferences;
 mod studio;
 mod ui;
 
-use arcana_bridge::{Action, Client, Identity, Obs, Room};
+use arcana_bridge::{Client, Identity, Obs, Room};
+use commands::Action;
 use desktop::Desktop;
 use gpui_kit::{
     component::{self, WindowExt},

@@ -14,7 +14,11 @@ check:
 
 proto:
 	protoc -I protocol --go_out=paths=source_relative:internal/ipc/wire \
-		--prost_opt=boxed=.native.OverlayFrame.body.config --prost_out=crates/bridge/src protocol/*.proto
+		--prost_opt=boxed=.native.OverlayFrame.body.config \
+		--prost_opt=boxed=.native.HostFrame.body.launch \
+		--prost_opt=boxed=.native.HostFrame.body.reply \
+		--prost_opt=boxed=.native.Push.body.job \
+		--prost_out=crates/bridge/src protocol/*.proto
 
 tts-graphs:
 	python3 scripts/fetch-tts-graphs.py

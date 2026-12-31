@@ -96,17 +96,17 @@ func TestNativeExitFollowsConfirmedStart(t *testing.T) {
 			b.client.SetAccount(a)
 			b.verified = &a
 			b.room = &domain.Room{ID: 123, AreaID: 9, Live: !test.start}
-			req := &wire.Request{Id: 1, Generation: b.generation - 1, RoomId: 123, Action: wire.Action_STOP_LIVE}
+			req := &wire.Request{Id: 1, Generation: b.generation - 1, RoomId: 123, Command: &wire.Request_StopLive{StopLive: &wire.Unit{}}}
 			if out := b.handle(t.Context(), req); out.Error == "" || stops.Load() != 0 {
 				t.Fatal("stale command reached the active room")
 			}
 			if test.start {
-				req = &wire.Request{Id: 2, Generation: b.generation, RoomId: 123, Action: wire.Action_START_LIVE}
+				req = &wire.Request{Id: 2, Generation: b.generation, RoomId: 123, Command: &wire.Request_StartLive{StartLive: &wire.Unit{}}}
 				out := b.handle(ctx, req)
-				if out.Error == "" || !out.ExitControlsLive || starts.Load() != 1 {
+				if out.Error == "" || !out.State.ExitControlsLive || starts.Load() != 1 {
 					t.Fatal("platform start was lost after the command failed")
 				}
-				if !test.cancelled && (!out.GetRoom().GetLive() || out.Room.StreamAvailable) {
+				if room := out.State.Room; !test.cancelled && (!room.GetLive() || room.GetStreamAvailable()) {
 					t.Fatal("confirmed start was not reported without stream information")
 				}
 			}

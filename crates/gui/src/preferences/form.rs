@@ -187,7 +187,7 @@ impl Draft {
                 }
                 let mut next = draft.settings.clone();
                 id.clone_into(&mut next.protocol);
-                if !shell.submit(settings_request(next), cx) {
+                if !shell.submit(Command::SaveSettings(next), cx) {
                     shell
                         .preferences
                         .draft
@@ -235,10 +235,16 @@ impl Draft {
         }
     }
 
-    pub(super) fn finish(&mut self, reply: &mut Reply, window: &mut Window, cx: &mut App) {
+    pub(super) fn finish(
+        &mut self,
+        failed: bool,
+        settings: Option<Settings>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         let submitted = self.submitted.take();
-        if reply.error.is_empty() {
-            if let Some(settings) = reply.settings.take() {
+        if !failed {
+            if let Some(settings) = settings {
                 self.settings = settings;
             }
             if let Some(key) = submitted {
@@ -460,14 +466,6 @@ impl Draft {
     }
 }
 
-fn settings_request(settings: Settings) -> Request {
-    Request {
-        action: Action::SaveSettings as i32,
-        settings: Some(settings),
-        ..Default::default()
-    }
-}
-
 fn toggle(
     label: &'static str,
     checked: bool,
@@ -492,11 +490,11 @@ fn toggle(
                 |shell, cx| {
                     let mut next = shell.preferences.draft.as_ref().unwrap().settings.clone();
                     next.listen = false;
-                    shell.submit(settings_request(next), cx)
+                    shell.submit(Command::SaveSettings(next), cx)
                 },
             );
         } else {
-            shell.submit(settings_request(settings), cx);
+            shell.submit(Command::SaveSettings(settings), cx);
         }
     };
     div().min_w_0().child(
@@ -557,16 +555,10 @@ impl Shell {
         } else {
             editor.input.read(cx).text().to_string()
         };
-        let request = if key.secret() {
-            Request {
-                action: if key == Field::Password {
-                    Action::SaveObsPassword
-                } else {
-                    Action::SaveBroadcastToken
-                } as i32,
-                secret: value,
-                ..Default::default()
-            }
+        let command = if key == Field::Password {
+            Command::SaveObsPassword(value)
+        } else if key == Field::Token {
+            Command::SaveBroadcastToken(value)
         } else {
             let mut next = draft.settings.clone();
             match key {
@@ -602,9 +594,9 @@ impl Shell {
                 },
                 Field::Password | Field::Token => unreachable!(),
             }
-            settings_request(next)
+            Command::SaveSettings(next)
         };
-        if self.submit(request, cx) {
+        if self.submit(command, cx) {
             self.preferences.draft.as_mut().unwrap().submitted = Some(key);
         }
     }

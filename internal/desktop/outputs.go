@@ -123,13 +123,31 @@ func voiceDraft(current tts.Settings, v *wire.Voice) (tts.Settings, error) {
 	return app.VoiceSettings(current, v.Provider, int(v.Volume), changes)
 }
 
+func (b *backend) runModel(ctx context.Context, id uint64, provider string, install bool, out *wire.Reply) error {
+	appDir, err := helperpath.ApplicationDir()
+	if err != nil {
+		return err
+	}
+	err = app.VoiceModel(ctx, appDir, b.store.Config().Proxy, provider, install, func(p models.Progress) {
+		b.progress(id, p)
+	})
+	out.State.Outputs = b.outputsSnapshot()
+	if err == nil {
+		out.Notice = i18n.T(i18n.TTSModelVerifyDone)
+		if install {
+			out.Notice = i18n.T(i18n.TTSModelDone)
+		}
+	}
+	return err
+}
+
 func (b *backend) outputCommand(ctx context.Context, req *wire.Request, out *wire.Reply) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	switch req.Action {
-	case wire.Action_SAVE_OUTPUTS:
-		o := req.Outputs
+	switch c := req.Command.(type) {
+	case *wire.Request_SaveOutputs:
+		o := c.SaveOutputs
 		if o.GetOverlay() == nil || o.Voice == nil {
 			return errors.New(i18n.T(i18n.NativeMissingOutputs))
 		}
@@ -151,72 +169,52 @@ func (b *backend) outputCommand(ctx context.Context, req *wire.Request, out *wir
 		if b.options.TTS == nil {
 			b.voiceEnabled = o.Voice.Enabled
 		}
-		out.Outputs = b.outputsSnapshot()
+		out.State.Outputs = b.outputsSnapshot()
 		out.Notice = i18n.T(i18n.NativeOutputsSaved)
-	case wire.Action_CHOOSE_DISPLAYS:
+	case *wire.Request_ChooseDisplays:
 		settings := b.store.Config().Overlay
-		if draft := req.Outputs.GetOverlay(); draft != nil {
-			setDisplaySelection(&settings, draft)
-		}
+		setDisplaySelection(&settings, c.ChooseDisplays)
 		displays, err := app.OutputDisplays(ctx, b.options.OverlayExecutable, settings)
 		if err != nil {
 			return err
 		}
-		out.Displays = make([]*wire.Display, len(displays))
+		entries := make([]*wire.Display, len(displays))
 		for i, d := range displays {
-			out.Displays[i] = &wire.Display{Id: d.ID, Label: presentation.PlainText(d.Name, 256), Selected: d.Selected}
+			entries[i] = &wire.Display{Id: d.ID, Label: presentation.PlainText(d.Name, 256), Selected: d.Selected}
 		}
-	case wire.Action_PREVIEW_VOICE:
+		out.Result = &wire.Reply_Displays{Displays: &wire.Displays{Entries: entries}}
+	case *wire.Request_PreviewVoice:
 		if b.options.TTS != nil && !*b.options.TTS {
 			return errors.New(i18n.T(i18n.NativeVoiceDisabled))
 		}
 		cfg := b.store.Config()
-		if draft := req.Outputs.GetVoice(); draft != nil {
-			var err error
-			if cfg.TTS, err = voiceDraft(cfg.TTS, draft); err != nil {
-				return err
-			}
-		}
 		return app.PreviewVoice(ctx, b.store, cfg.TTS, cfg.Proxy)
-	case wire.Action_STOP_VOICE:
+	case *wire.Request_StopVoice:
 		// 正在试听时窗口发送取消；其他时间中断当前播报，继续接收新事件。
 		if err := b.feed.ClearVoiceQueue(); err != nil {
 			return err
 		}
 		out.Notice = fmt.Sprintf(i18n.T(i18n.TUILogOperationSucceeded), i18n.T(i18n.OutputTTSStop))
-	case wire.Action_INSTALL_VOICE_MODEL, wire.Action_VERIFY_VOICE_MODEL:
-		appDir, err := helperpath.ApplicationDir()
-		if err != nil {
-			return err
-		}
-		err = app.VoiceModel(ctx, appDir, b.store.Config().Proxy, req.Provider, req.Action == wire.Action_INSTALL_VOICE_MODEL, func(p models.Progress) {
-			if b.progress != nil {
-				b.progress(req.Id, p)
-			}
-		})
-		out.Outputs = b.outputsSnapshot()
-		if err == nil {
-			out.Notice = i18n.T(i18n.TTSModelVerifyDone)
-			if req.Action == wire.Action_INSTALL_VOICE_MODEL {
-				out.Notice = i18n.T(i18n.TTSModelDone)
-			}
-		}
-		return err
-	case wire.Action_SAVE_VOICE_KEY:
-		provider, ok := tts.ProviderByID(req.Provider)
+	case *wire.Request_InstallVoiceModel:
+		return b.runModel(ctx, req.Id, c.InstallVoiceModel, true, out)
+	case *wire.Request_VerifyVoiceModel:
+		return b.runModel(ctx, req.Id, c.VerifyVoiceModel, false, out)
+	case *wire.Request_SaveVoiceKey:
+		key := c.SaveVoiceKey
+		provider, ok := tts.ProviderByID(key.Provider)
 		if !ok {
 			return errors.New(i18n.T(i18n.NativeUnsupportedVoice))
 		}
 		for _, field := range provider.Fields {
 			if field.Secret {
-				if strings.TrimSpace(req.Secret) == "" && req.Secret != "" {
+				if strings.TrimSpace(key.Secret) == "" && key.Secret != "" {
 					return errors.New(i18n.T(i18n.NativeEmptyKey))
 				}
-				if err := b.store.SetTTSSecret(provider.ID, field.ID, req.Secret); err != nil {
+				if err := b.store.SetTTSSecret(provider.ID, field.ID, key.Secret); err != nil {
 					return err
 				}
 				out.Notice = i18n.T(i18n.NativeKeySaved)
-				if req.Secret == "" {
+				if key.Secret == "" {
 					out.Notice = i18n.T(i18n.NativeKeyDeleted)
 				}
 				return nil

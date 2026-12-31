@@ -1,5 +1,5 @@
 use crate::{Action, Shell, ui::*};
-use arcana_bridge::{Blocklist, Reply, Request, Room, RoomChanges};
+use arcana_bridge::{Blocklist, Room, RoomChanges, request::Command};
 use gpui_kit::{
     base::input::Rope,
     component::{
@@ -131,16 +131,17 @@ impl RoomEditor {
         &mut self,
         room: Option<&Room>,
         action: Action,
-        reply: &mut Reply,
+        failed: bool,
+        words: Option<Blocklist>,
         window: &mut Window,
         cx: &mut App,
     ) {
-        if let Some(words) = reply.blocklist.take() {
-            self.words = Some(words);
+        if words.is_some() {
+            self.words = words;
         }
         if matches!(action, Action::SaveRoom | Action::SaveBlocklist)
             && let Some((field, submitted)) = self.submitted.take()
-            && reply.error.is_empty()
+            && !failed
         {
             let draft = &mut self.fields[field as usize];
             if draft.input.read(cx).text() == &submitted {
@@ -233,8 +234,7 @@ impl Shell {
                 _ => return,
             }
         }
-        let mut request = Request::default();
-        match field {
+        let command = match field {
             Field::Global | Field::Voice => {
                 let Some(words) = &self.studio.editor.words else {
                     return;
@@ -263,8 +263,7 @@ impl Shell {
                 } else {
                     list.push(value);
                 }
-                request.action = Action::SaveBlocklist as i32;
-                request.blocklist = Some(words);
+                Command::SaveBlocklist(words)
             }
             _ => {
                 let mut changes = RoomChanges::default();
@@ -289,12 +288,11 @@ impl Shell {
                     }
                     _ => unreachable!(),
                 }
-                request.action = Action::SaveRoom as i32;
-                request.room = Some(changes);
+                Command::SaveRoom(changes)
             }
-        }
+        };
         let submitted = remove.is_none().then(|| (field, input.text().clone()));
-        if self.submit(request, cx) {
+        if self.submit(command, cx) {
             self.studio.editor.submitted = submitted;
         }
     }

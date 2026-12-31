@@ -51,64 +51,64 @@ func (b *backend) listen(addr string) (*broadcast.Server, error) {
 }
 
 func (b *backend) changeSettings(ctx context.Context, r *wire.Request, out *wire.Reply) error {
-	switch r.Action {
-	case wire.Action_SAVE_THEME:
-		if r.Theme != "" && r.Theme != "light" && r.Theme != "dark" {
+	sync := true
+	switch c := r.Command.(type) {
+	case *wire.Request_SaveTheme:
+		if c.SaveTheme != "" && c.SaveTheme != "light" && c.SaveTheme != "dark" {
 			return errors.New(i18n.T(i18n.NativeInvalidTheme))
 		}
-		c := b.store.Config()
-		c.GUITheme = r.Theme
-		return b.store.SaveConfig(c)
-	case wire.Action_SAVE_OBS_PASSWORD:
+		cfg := b.store.Config()
+		cfg.GUITheme = c.SaveTheme
+		return b.store.SaveConfig(cfg)
+	case *wire.Request_SaveObsPassword:
 		status := b.obs.Snapshot().Status
 		if status.Active || status.Reconnecting || b.claim != liveUnclaimed {
 			return errors.New(i18n.T(i18n.TUIErrorOBSDestinationActive))
 		}
-		if err := b.session.SaveOBSSetting(ctx, func() error { return b.store.SetOBSSecret(r.Secret) }); err != nil {
+		if err := b.session.SaveOBSSetting(ctx, func() error { return b.store.SetOBSSecret(c.SaveObsPassword) }); err != nil {
 			return err
 		}
-	case wire.Action_SAVE_BROADCAST_TOKEN:
-		if err := b.store.SetWebSocketToken(r.Secret); err != nil {
+		sync = false
+	case *wire.Request_SaveBroadcastToken:
+		if err := b.store.SetWebSocketToken(c.SaveBroadcastToken); err != nil {
 			return err
 		}
 		if b.broadcast != nil {
-			b.broadcast.SetToken(r.Secret)
+			b.broadcast.SetToken(c.SaveBroadcastToken)
 		}
-	case wire.Action_SAVE_BLOCKLIST:
-		if r.Blocklist == nil {
-			return errors.New(i18n.T(i18n.NativeMissingWords))
-		}
-		words, err := (presentation.Blocklist{Global: r.Blocklist.Global, TTS: r.Blocklist.Tts}).Normalize()
+		sync = false
+	case *wire.Request_SaveBlocklist:
+		words, err := (presentation.Blocklist{Global: c.SaveBlocklist.Global, TTS: c.SaveBlocklist.Tts}).Normalize()
 		if err != nil {
 			return err
 		}
 		if err = b.session.SaveBlocklist(ctx, words); err != nil {
 			return err
 		}
-		out.Blocklist = b.words()
-	case wire.Action_RESET_SETTINGS:
+		out.State.Blocklist = b.words()
+	case *wire.Request_ResetSettings:
 		client, err := b.session.ResetSettings(ctx, b.verified)
 		if err != nil {
 			return err
 		}
-		b.replaceClient(client, out)
+		b.replaceClient(client, out.State)
 		b.voiceEnabled = b.options.TTS != nil && *b.options.TTS
 		if b.options.WebSocketAddr == "" && b.broadcast != nil {
 			b.replaceBroadcast(nil)
 		}
-		out.Settings = b.settingsSnapshot()
-		out.Outputs = b.outputsSnapshot()
+		out.State.Settings = b.settingsSnapshot()
+		out.State.Outputs = b.outputsSnapshot()
 		out.Notice = i18n.T(i18n.TUISettingsResetDone)
-	case wire.Action_SAVE_SETTINGS:
-		if err := b.saveSettings(ctx, r.Settings, out); err != nil {
+	case *wire.Request_SaveSettings:
+		if err := b.saveSettings(ctx, c.SaveSettings, out.State); err != nil {
 			return err
 		}
-		out.Settings = b.settingsSnapshot()
+		out.State.Settings = b.settingsSnapshot()
 	}
 	if out.Notice == "" {
 		out.Notice = i18n.T(i18n.TUILogSettingsSaved)
 	}
-	if r.Action == wire.Action_SAVE_OBS_PASSWORD || r.Action == wire.Action_SAVE_BROADCAST_TOKEN {
+	if !sync {
 		return nil
 	}
 	if err := b.syncFeed(); err != nil {
@@ -117,7 +117,7 @@ func (b *backend) changeSettings(ctx context.Context, r *wire.Request, out *wire
 	return nil
 }
 
-func (b *backend) replaceClient(client *bili.Client, out *wire.Reply) {
+func (b *backend) replaceClient(client *bili.Client, out *wire.State) {
 	b.session.Release(b.client)
 	b.client = client
 	b.invalidateRoom()
@@ -139,9 +139,6 @@ func (b *backend) replaceBroadcast(server *broadcast.Server) {
 }
 
 func (b *backend) applySettings(c *config.Config, in *wire.Settings) error {
-	if in == nil {
-		return errors.New(i18n.T(i18n.NativeMissingSettings))
-	}
 	if !app.ValidOBSURL(in.ObsUrl) {
 		return errors.New(i18n.T(i18n.TUIValidationOBSURL))
 	}
@@ -174,7 +171,7 @@ func (b *backend) applySettings(c *config.Config, in *wire.Settings) error {
 	return nil
 }
 
-func (b *backend) saveSettings(ctx context.Context, in *wire.Settings, out *wire.Reply) error {
+func (b *backend) saveSettings(ctx context.Context, in *wire.Settings, out *wire.State) error {
 	c := b.store.Config()
 	oldURL, oldAddr := c.OBSURL, c.WebSocketAddr
 	if err := b.applySettings(&c, in); err != nil {

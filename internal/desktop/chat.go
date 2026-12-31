@@ -109,7 +109,7 @@ func (c *chatStream) status() *wire.ChatFeed {
 	return &wire.ChatFeed{RoomId: c.room, Connected: c.connected(), Audience: c.audience, Limit: uint32(c.filter.Limit)}
 }
 
-func (c *chatStream) start(ctx context.Context, tasks *sync.WaitGroup, emit func(*wire.Reply) bool) {
+func (c *chatStream) start(ctx context.Context, tasks *sync.WaitGroup, push func(*wire.Push) bool) {
 	ctx, c.stop = context.WithCancel(ctx)
 	c.done = make(chan struct{})
 	// 在串行命令协程内复制凭据；仅弹幕页可见时才请求人数。
@@ -117,11 +117,11 @@ func (c *chatStream) start(ctx context.Context, tasks *sync.WaitGroup, emit func
 	tasks.Go(func() {
 		defer close(c.done)
 		defer c.stop()
-		c.watch(ctx, request, tasks, emit)
+		c.watch(ctx, request, tasks, push)
 	})
 }
 
-func (c *chatStream) watch(ctx context.Context, request func(context.Context) (int64, error), tasks *sync.WaitGroup, emit func(*wire.Reply) bool) {
+func (c *chatStream) watch(ctx context.Context, request func(context.Context) (int64, error), tasks *sync.WaitGroup, push func(*wire.Push) bool) {
 	ticker := time.NewTicker(app.ChatRefreshInterval)
 	defer ticker.Stop()
 	var revision, visit uint64
@@ -170,7 +170,7 @@ func (c *chatStream) watch(ctx context.Context, request func(context.Context) (i
 		}
 		if len(events) > 0 || reset || connected != online || (id != 0 && audience != c.audience) || notice != "" {
 			connected, audience = online, c.audience
-			if !c.publish(ctx, id, events, online, reset, notice, emit) {
+			if !c.publish(ctx, id, events, online, reset, notice, push) {
 				return
 			}
 		}
@@ -187,7 +187,10 @@ func (c *chatStream) watch(ctx context.Context, request func(context.Context) (i
 }
 
 // 仅第一帧重置；离开页面后不再编码剩余分片，已排队的旧帧由窗口按访问编号丢弃。
-func (c *chatStream) publish(ctx context.Context, id uint64, events []danmaku.Event, online, reset bool, notice string, emit func(*wire.Reply) bool) bool {
+func (c *chatStream) publish(ctx context.Context, id uint64, events []danmaku.Event, online, reset bool, notice string, push func(*wire.Push) bool) bool {
+	send := func(visit uint64, feed *wire.ChatFeed) bool {
+		return push(&wire.Push{Generation: c.generation, Notice: notice, Body: &wire.Push_Chat{Chat: &wire.ChatPush{Visit: visit, Feed: feed}}})
+	}
 	for {
 		if ctx.Err() != nil {
 			return false
@@ -196,7 +199,7 @@ func (c *chatStream) publish(ctx context.Context, id uint64, events []danmaku.Ev
 		feed := &wire.ChatFeed{RoomId: c.room, Limit: uint32(c.filter.Limit), Audience: c.audience, Connected: online, Reset_: reset}
 		if len(batch) != 0 && c.view.id.Load() != id {
 			// 离开弹幕页只丢弃正文；其他页面仍需要最新连接状态。
-			return emit(&wire.Reply{Generation: c.generation, Chat: &wire.ChatFeed{RoomId: c.room, Connected: online}, Notice: notice})
+			return send(0, &wire.ChatFeed{RoomId: c.room, Connected: online})
 		}
 		if len(batch) != 0 {
 			// 每帧独立持有连续的消息存储，避免按弹幕分配对象或回收仍在发往窗口的帧。
@@ -208,7 +211,7 @@ func (c *chatStream) publish(ctx context.Context, id uint64, events []danmaku.Ev
 			}
 		}
 		c.remember(id, batch, feed.Messages, reset)
-		if !emit(&wire.Reply{Generation: c.generation, OperationId: id, Chat: feed, Notice: notice}) {
+		if !send(id, feed) {
 			return false
 		}
 		events = events[len(batch):]
@@ -263,11 +266,11 @@ func (b *backend) chatCommand(ctx context.Context, r *wire.Request, out *wire.Re
 		return errors.New(i18n.T(i18n.TUIStatusRoomRequired))
 	}
 	cfg := b.store.Config()
-	if cfg.ActiveUID == "" || b.verified.UID != cfg.ActiveUID || r.Uid != "" && r.Uid != cfg.ActiveUID {
+	if cfg.ActiveUID == "" || b.verified.UID != cfg.ActiveUID {
 		return errors.New(i18n.T(i18n.TUIErrorAccountMismatch))
 	}
-	if r.Action == wire.Action_SEND_CHAT {
-		if err := app.SendChat(ctx, b.client, b.listener, cfg.ActiveUID, r.RoomId, r.Text); err != nil {
+	if c, ok := r.Command.(*wire.Request_SendChat); ok {
+		if err := app.SendChat(ctx, b.client, b.listener, cfg.ActiveUID, r.RoomId, c.SendChat); err != nil {
 			return err
 		}
 		out.Notice = fmt.Sprintf(i18n.T(i18n.TUILogOperationSucceeded), i18n.T(i18n.DanmakuSend))
@@ -275,6 +278,7 @@ func (b *backend) chatCommand(ctx context.Context, r *wire.Request, out *wire.Re
 	}
 	return b.viewerCommand(ctx, r, out)
 }
+
 func chatText(s string, limit int) string {
 	return presentation.PlainText(journal.Redact(s), limit)
 }

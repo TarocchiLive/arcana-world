@@ -4,7 +4,7 @@ mod overlay;
 mod voice;
 
 use crate::{Action, Page, Shell, tr, ui::*};
-use arcana_bridge::{self as api, Request};
+use arcana_bridge::{self as api, reply, request::Command};
 use form::Form;
 use gpui_kit::{
     assets::IconName as I,
@@ -39,7 +39,7 @@ pub(super) struct Outputs {
     preview: bool,
     close_preview: bool,
     unlock_id: Option<u64>,
-    dropped: Option<api::OverlayOffset>,
+    dropped: Option<api::OverlayMoved>,
     refresh_controls: bool,
     queued: VecDeque<Edit>,
 }
@@ -72,7 +72,7 @@ impl Outputs {
         }
     }
 
-    pub(super) fn restore_unlock(&mut self, id: u64, offset: Option<api::OverlayOffset>) {
+    pub(super) fn restore_unlock(&mut self, id: u64, offset: Option<api::OverlayMoved>) {
         self.unlock_id = Some(id);
         self.dropped = offset;
     }
@@ -204,14 +204,7 @@ impl Shell {
         }
         let mut data = self.outputs.draft();
         edit(&mut data);
-        if !self.submit(
-            Request {
-                action: Action::SaveOutputs as i32,
-                outputs: Some(data),
-                ..Default::default()
-            },
-            cx,
-        ) {
+        if !self.submit(Command::SaveOutputs(data), cx) {
             self.outputs.form.revert_controls();
             crate::Desktop::cancel_release(self, cx);
         }
@@ -240,7 +233,7 @@ impl Shell {
         if self.outputs.close_preview {
             self.outputs.close_preview = false;
             if self.outputs.preview {
-                self.request(Action::PreviewOverlay, cx);
+                self.submit(Command::PreviewOverlay(false), cx);
                 return;
             }
         }
@@ -255,10 +248,25 @@ impl Shell {
         }
     }
 
+    pub(super) fn overlay_moved(&mut self, moved: api::OverlayMoved, cx: &mut Context<Self>) {
+        if self.outputs.unlock_id == Some(moved.unlock_id) {
+            self.outputs.dropped = Some(moved);
+            self.flush_outputs(cx);
+            cx.notify();
+        }
+    }
+
+    pub(super) fn overlay_preview(&mut self, preview: bool, cx: &mut Context<Self>) {
+        self.outputs.preview = preview;
+        self.flush_outputs(cx);
+        cx.notify();
+    }
+
     pub(super) fn apply_outputs(
         &mut self,
         action: Action,
         reply: &mut api::Reply,
+        state: &mut api::State,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -275,51 +283,47 @@ impl Shell {
                 cx,
             );
         }
-        if let Some(offset) = reply.overlay_offset.take()
-            && self.outputs.unlock_id == Some(reply.operation_id)
-        {
-            self.outputs.dropped = Some(offset);
-        }
-        if let Some(preview) = reply.overlay_preview {
+        if let Some(preview) = state.overlay_preview {
             self.outputs.preview = preview;
         }
-        if action == Action::ChooseDisplays && self.page == Page::Overlay && reply.error.is_empty()
+        if let Some(reply::Result::Displays(displays)) = &mut reply.result
+            && self.page == Page::Overlay
         {
-            self.pick_displays(std::mem::take(&mut reply.displays), window, cx);
+            self.pick_displays(std::mem::take(&mut displays.entries), window, cx);
         }
-        let state = &mut self.outputs;
-        if let Some(data) = reply.outputs.take() {
+        let outputs = &mut self.outputs;
+        if let Some(data) = state.outputs.take() {
             if matches!(
                 action,
                 Action::Initialize | Action::RestoreWindow | Action::ResetSettings
             ) {
-                state.form = Form::default();
-                state.queued.clear();
-            } else if state.data.voice.as_ref().map(|s| &s.provider)
+                outputs.form = Form::default();
+                outputs.queued.clear();
+            } else if outputs.data.voice.as_ref().map(|s| &s.provider)
                 != data.voice.as_ref().map(|s| &s.provider)
             {
                 // 供应商回执可能晚于切页，旧供应商的字段下标和密钥不能复用。
-                state.form.forget_provider();
+                outputs.form.forget_provider();
             }
             if action == Action::SaveOutputs {
-                state.form.accept_text(&state.data, &data, window, cx);
+                outputs.form.accept_text(&outputs.data, &data, window, cx);
             }
-            if state.data.overlay.is_some()
+            if outputs.data.overlay.is_some()
                 && let Some(new) = &data.overlay
-                && !same_unlock_geometry(&state.data, &data)
+                && !same_unlock_geometry(&outputs.data, &data)
             {
-                state.clear_unlock();
-                state.form.refresh_offsets(new);
+                outputs.clear_unlock();
+                outputs.form.refresh_offsets(new);
             }
-            state.data = data;
+            outputs.data = data;
         }
         if action == Action::SaveOutputs {
-            let refresh = state.refresh_controls && state.queued.is_empty();
+            let refresh = outputs.refresh_controls && outputs.queued.is_empty();
             if refresh || !reply.error.is_empty() {
-                state.form.revert_controls();
+                outputs.form.revert_controls();
             }
             if refresh {
-                state.refresh_controls = false;
+                outputs.refresh_controls = false;
             }
         }
         // 离开时即使正在试听、安装模型，或尚未收到开启预览的回执，也要恢复真实内容。
@@ -422,14 +426,7 @@ impl Shell {
                     true,
                     cx,
                     |shell, preview, cx| {
-                        shell.submit(
-                            Request {
-                                action: Action::PreviewOverlay as i32,
-                                preview,
-                                ..Default::default()
-                            },
-                            cx,
-                        );
+                        shell.submit(Command::PreviewOverlay(preview), cx);
                     },
                 ))
         };

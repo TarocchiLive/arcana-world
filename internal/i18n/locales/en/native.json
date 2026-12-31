@@ -18,8 +18,6 @@
   "native.unknown_output": "Unknown output action.",
   "native.invalid_overlay": "Invalid overlay anchor, padding or colors.",
   "native.invalid_theme": "Choose System, Light or Dark.",
-  "native.missing_words": "Missing block words.",
-  "native.missing_settings": "Missing settings.",
   "native.choose_voice": "Select a voice provider.",
   "native.public_fields": "Enter only public provider settings. Save keys separately.",
   "native.invalid_event": "Invalid or duplicate output event.",

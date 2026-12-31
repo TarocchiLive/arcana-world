@@ -18,8 +18,6 @@
   "native.unknown_output": "未知输出操作",
   "native.invalid_overlay": "浮层锚点、边距或配色无效",
   "native.invalid_theme": "请选择系统、浅色或深色外观",
-  "native.missing_words": "缺少屏蔽词列表",
-  "native.missing_settings": "缺少设置",
   "native.choose_voice": "请选择有效的语音供应商",
   "native.public_fields": "请只提交供应商的公开参数，密钥需单独保存",
   "native.invalid_event": "输出事件无效或重复",

@@ -1,5 +1,5 @@
 use crate::{Action, Shell, dialogs::confirm, ui::*};
-use arcana_bridge::Request;
+use arcana_bridge::request::Command;
 use gpui_kit::{
     component::{
         ActiveTheme, Disableable,
@@ -224,14 +224,12 @@ impl Shell {
                 );
                 return true;
             }
-            shell.submit(
-                Request {
-                    action: action as i32,
-                    uid: uid.clone(),
-                    ..Default::default()
-                },
-                cx,
-            )
+            let command = if action == Action::SwitchAccount {
+                Command::SwitchAccount
+            } else {
+                Command::DeleteAccount
+            };
+            shell.submit(command(uid.clone()), cx)
         });
     }
 }

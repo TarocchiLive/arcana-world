@@ -2,7 +2,7 @@ mod areas;
 mod cover;
 
 use crate::{Action, Shell, ui::*};
-use arcana_bridge::{Reply, Request, RoomChanges, Stream};
+use arcana_bridge::{Login, Reply, RoomChanges, Stream, login::Step, reply, request::Command};
 use areas::{AreaPicker, Selected};
 use cover::Crop;
 use gpui_kit::{
@@ -50,10 +50,12 @@ struct Panel {
 }
 
 impl Content {
-    fn cancel_action(&self) -> Option<Action> {
+    // 编号为 0 表示宿主没有需要释放的登录或封面草稿。
+    fn cancel_command(&self, id: u64) -> Option<Command> {
         match self {
-            Self::Login { .. } | Self::Account(_) => Some(Action::CancelLogin),
-            Self::Cover(_) => Some(Action::CancelCover),
+            _ if id == 0 => None,
+            Self::Login { .. } | Self::Account(_) => Some(Command::CancelLogin(id)),
+            Self::Cover(_) => Some(Command::CancelCover(id)),
             _ => None,
         }
     }
@@ -160,14 +162,13 @@ impl Panel {
             )
     }
 
-    fn send(&mut self, mut request: Request, cx: &mut Context<Self>) {
+    fn send(&mut self, command: Command, cx: &mut Context<Self>) {
         if self.busy || matches!(self.content, Content::Closed) {
             return;
         }
-        request.operation_id = self.operation_id;
         self.busy = self
             .shell
-            .update(cx, |shell, cx| shell.submit(request, cx))
+            .update(cx, |shell, cx| shell.submit(command, cx))
             .unwrap_or(false);
         if self.busy {
             self.error = SharedString::default();
@@ -177,10 +178,9 @@ impl Panel {
     }
 
     fn confirm(&mut self, cx: &mut Context<Self>) {
-        let mut request = Request::default();
-        let action = match &self.content {
-            Content::Account(_) => Action::ConfirmLogin,
-            Content::Cover(crop) if crop.review => Action::UploadCover,
+        let command = match &self.content {
+            Content::Account(_) => Command::ConfirmLogin(self.operation_id),
+            Content::Cover(crop) if crop.review => Command::UploadCover(self.operation_id),
             Content::Cover(_) if self.operation_id == 0 => return self.pick_cover(cx),
             Content::Delay(input, _) => {
                 let value = input.read(cx).value();
@@ -198,16 +198,14 @@ impl Panel {
                     cx.notify();
                     return;
                 };
-                request.room = Some(RoomChanges {
+                Command::SaveRoom(RoomChanges {
                     delay: Some(delay),
                     ..Default::default()
-                });
-                Action::SaveRoom
+                })
             }
             _ => return,
         };
-        request.action = action as i32;
-        self.send(request, cx);
+        self.send(command, cx);
     }
 
     fn copy_link(&mut self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>) {
@@ -224,13 +222,7 @@ impl Panel {
                         *copy_pending = true;
                     }
                 } else {
-                    self.send(
-                        Request {
-                            action: Action::LoginLink as i32,
-                            ..Default::default()
-                        },
-                        cx,
-                    );
+                    self.send(Command::LoginLink(self.operation_id), cx);
                 }
             }
             Content::Verification(link) => {
@@ -430,15 +422,8 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         if window.has_active_dialog(cx) {
-            if let Some(action) = content.cancel_action().filter(|_| operation_id != 0) {
-                self.submit(
-                    Request {
-                        action: action as i32,
-                        operation_id,
-                        ..Default::default()
-                    },
-                    cx,
-                );
+            if let Some(command) = content.cancel_command(operation_id) {
+                self.submit(command, cx);
             }
             return;
         }
@@ -465,14 +450,7 @@ impl Shell {
             }
             if let Content::Areas(picker) = &panel.content {
                 cx.subscribe(picker, |panel, _, selected: &Selected, cx| {
-                    panel.send(
-                        Request {
-                            action: Action::SetArea as i32,
-                            area_id: selected.0,
-                            ..Default::default()
-                        },
-                        cx,
-                    );
+                    panel.send(Command::SetArea(selected.0), cx);
                 })
                 .detach();
             }
@@ -528,22 +506,15 @@ impl Shell {
 
     fn release_panel(&mut self, cancel: bool, cx: &mut Context<Self>) -> Option<DialogId> {
         let panel = self.studio.panel.take()?;
-        let request = panel.view.update(cx, |panel, cx| {
-            let cancel_action = panel
-                .content
-                .cancel_action()
-                .filter(|_| panel.operation_id != 0);
+        let command = panel.view.update(cx, |panel, cx| {
+            let command = panel.content.cancel_command(panel.operation_id);
             panel.clear_image(cx);
             panel.content = Content::Closed;
             cx.notify();
-            cancel_action.map(|action| Request {
-                action: action as i32,
-                operation_id: panel.operation_id,
-                ..Default::default()
-            })
+            command
         });
-        if cancel && let Some(request) = request {
-            self.submit(request, cx);
+        if cancel && let Some(command) = command {
+            self.submit(command, cx);
         }
         Some(panel.id)
     }
@@ -562,11 +533,11 @@ impl Shell {
                 // 取景回执可能已经更换操作编号，等回执再释放最新原图。
                 open.view.update(cx, |panel, _| panel.dismiss = true);
                 if changing_cover {
-                    self.request(Action::Cancel, cx);
+                    self.cancel(cx);
                 }
                 return false;
             }
-            self.request(Action::Cancel, cx);
+            self.cancel(cx);
             return false;
         }
         if matches!(&open.view.read(cx).content, Content::Cover(crop) if crop.review) {
@@ -626,14 +597,7 @@ impl Shell {
         panel.poll = Some(cx.spawn(async move |shell, cx| {
             timer.await;
             let _ = shell.update(cx, |shell, cx| {
-                shell.submit(
-                    Request {
-                        action: Action::PollLogin as i32,
-                        operation_id,
-                        ..Default::default()
-                    },
-                    cx,
-                );
+                shell.submit(Command::PollLogin(operation_id), cx);
             });
         }));
     }
@@ -646,27 +610,28 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let ok = reply.error.is_empty();
-        let operation_id = reply.operation_id;
         match action {
             Action::Login if ok => {
-                let Some(login) = reply.login.take() else {
+                let Some(reply::Result::Login(Login {
+                    id,
+                    step: Some(Step::QrPng(png)),
+                })) = reply.result.take()
+                else {
                     return;
                 };
                 self.show_panel(
                     crate::tr("扫码验证", "Scan to verify"),
                     Content::Login {
-                        scanned: login.scanned,
+                        scanned: false,
                         copy_pending: false,
                     },
-                    operation_id,
-                    Some(login.qr_png),
+                    id,
+                    Some(png),
                     window,
                     cx,
                 );
                 self.expire_panel(window, cx);
-                if login.polling {
-                    self.schedule_poll(cx);
-                }
+                self.schedule_poll(cx);
             }
             Action::LoginLink => {
                 let Some(open) = &self.studio.panel else {
@@ -675,10 +640,11 @@ impl Shell {
                 let dismiss = open.view.update(cx, |panel, cx| {
                     panel.busy = false;
                     panel.error = reply.error.clone().into();
-                    if ok && !panel.dismiss && panel.operation_id == operation_id
-                        && let Some(login) = reply.login.take().filter(|login| !login.url.is_empty())
+                    if ok && !panel.dismiss
+                        && let Some(reply::Result::Login(Login { id, step: Some(Step::Link(link)) })) = reply.result.take()
+                        && panel.operation_id == id
                     {
-                        cx.write_to_clipboard(ClipboardItem::new_string(login.url));
+                        cx.write_to_clipboard(ClipboardItem::new_string(link));
                         panel.feedback = crate::tr("已复制验证链接，请勿分享，使用后请清理剪贴板。", "Verification link copied. Keep it private and clear the clipboard after use.");
                     }
                     cx.notify();
@@ -694,71 +660,66 @@ impl Shell {
                 let Some(open) = &mut self.studio.panel else {
                     return;
                 };
-                let Some(login) = reply
-                    .login
-                    .take()
-                    .filter(|_| operation_id == open.view.read(cx).operation_id)
-                else {
-                    return self.close_studio_panel(window, cx);
+                let operation_id = open.view.read(cx).operation_id;
+                let step = match reply.result.take() {
+                    Some(reply::Result::Login(login)) if login.id == operation_id => login.step,
+                    _ => None,
                 };
-                if !login.pending_name.is_empty() {
-                    open.poll = None;
-                    open.view.update(cx, |panel, cx| {
-                        panel.clear_image(cx);
-                        panel.content = Content::Account(login.pending_name);
-                        panel.feedback = "";
-                        panel.error = reply.error.clone().into();
-                        panel.busy = false;
-                        cx.notify();
-                    });
-                    if action == Action::PollLogin {
-                        self.expire_panel(window, cx);
-                    }
-                } else if ok && login.polling {
-                    let copy = open.view.update(cx, |panel, cx| {
-                        let Content::Login {
-                            scanned,
-                            copy_pending,
-                        } = &mut panel.content
-                        else {
-                            return false;
-                        };
-                        if *scanned != login.scanned {
-                            *scanned = login.scanned;
+                match step {
+                    Some(Step::PendingName(name)) => {
+                        open.poll = None;
+                        open.view.update(cx, |panel, cx| {
+                            panel.clear_image(cx);
+                            panel.content = Content::Account(name);
+                            panel.feedback = "";
+                            panel.error = reply.error.clone().into();
+                            panel.busy = false;
                             cx.notify();
+                        });
+                        if action == Action::PollLogin {
+                            self.expire_panel(window, cx);
                         }
-                        std::mem::take(copy_pending)
-                    });
-                    if copy
-                        && self.submit(
-                            Request {
-                                action: Action::LoginLink as i32,
-                                operation_id,
-                                ..Default::default()
-                            },
-                            cx,
-                        )
-                    {
-                        if let Some(open) = &self.studio.panel {
-                            open.view.update(cx, |panel, cx| {
-                                panel.busy = true;
-                                cx.notify();
-                            });
-                        }
-                    } else {
-                        self.schedule_poll(cx);
                     }
-                } else {
-                    self.close_studio_panel(window, cx);
+                    Some(Step::Scanned(now)) => {
+                        let copy = open.view.update(cx, |panel, cx| {
+                            let Content::Login {
+                                scanned,
+                                copy_pending,
+                            } = &mut panel.content
+                            else {
+                                return false;
+                            };
+                            if *scanned != now {
+                                *scanned = now;
+                                cx.notify();
+                            }
+                            std::mem::take(copy_pending)
+                        });
+                        if copy && self.submit(Command::LoginLink(operation_id), cx) {
+                            if let Some(open) = &self.studio.panel {
+                                open.view.update(cx, |panel, cx| {
+                                    panel.busy = true;
+                                    cx.notify();
+                                });
+                            }
+                        } else {
+                            self.schedule_poll(cx);
+                        }
+                    }
+                    _ => self.close_studio_panel(window, cx),
                 }
             }
             Action::StartLive => {
-                if let Some(login) = reply.login.take().filter(|login| login.verification) {
+                if let Some(reply::Result::Login(Login {
+                    step: Some(Step::Verification(check)),
+                    ..
+                })) = reply.result.take()
+                {
                     self.show_panel(
                         crate::tr("扫码验证", "Scan to verify"),
-                        Content::Verification(login.url),
-                        operation_id,
-                        Some(login.qr_png),
+                        Content::Verification(check.url),
+                        0,
+                        Some(check.qr_png),
                         window,
                         cx,
                     );
@@ -766,14 +727,16 @@ impl Shell {
                 }
             }
             Action::ViewCover if ok => {
-                self.show_panel(
-                    crate::tr("当前直播封面", "Current live cover"),
-                    Content::CurrentCover,
-                    0,
-                    Some(std::mem::take(&mut reply.cover_jpeg)),
-                    window,
-                    cx,
-                );
+                if let Some(reply::Result::Image(jpeg)) = reply.result.take() {
+                    self.show_panel(
+                        crate::tr("当前直播封面", "Current live cover"),
+                        Content::CurrentCover,
+                        0,
+                        Some(jpeg),
+                        window,
+                        cx,
+                    );
+                }
             }
             Action::Cover | Action::ReframeCover => {
                 if let Some(open) = &self.studio.panel {
@@ -787,7 +750,7 @@ impl Shell {
                 }
             }
             Action::StreamInfo if ok => {
-                if let Some(stream) = reply.stream.take() {
+                if let Some(reply::Result::Stream(stream)) = reply.result.take() {
                     self.show_panel(
                         crate::tr("推流信息", "Stream key"),
                         Content::Stream {
@@ -802,12 +765,15 @@ impl Shell {
                 }
             }
             Action::Category if ok => {
+                let Some(reply::Result::Areas(areas)) = reply.result.take() else {
+                    return;
+                };
                 let current = self
                     .room
                     .as_ref()
                     .and_then(|room| room.area.as_ref())
                     .map(|area| area.id);
-                let picker = AreaPicker::new(std::mem::take(&mut reply.areas), current, window, cx);
+                let picker = AreaPicker::new(areas.entries, current, window, cx);
                 self.show_panel(
                     crate::tr("选择直播分区", "Choose category"),
                     Content::Areas(picker),
@@ -821,10 +787,14 @@ impl Shell {
                 let Some(open) = &self.studio.panel else {
                     return;
                 };
+                // 上传失败后宿主只回报仍可重试的草稿编号。
+                let retained = matches!(
+                    &reply.result,
+                    Some(reply::Result::Cover(cover)) if cover.id == open.view.read(cx).operation_id
+                );
                 if ok
                     || (action == Action::SetArea && !reply.notice.is_empty())
-                    || (action == Action::UploadCover
-                        && operation_id != open.view.read(cx).operation_id)
+                    || (action == Action::UploadCover && !retained)
                 {
                     self.close_studio_panel(window, cx);
                 } else {

@@ -50,6 +50,8 @@ func loginImage(link string) ([]byte, error) {
 	return data, nil
 }
 
+func loginResult(login *wire.Login) *wire.Reply_Login { return &wire.Reply_Login{Login: login} }
+
 func (b *backend) beginLogin(ctx context.Context, id uint64, out *wire.Reply) error {
 	b.login = loginOperation{}
 	qr, err := b.client.GenerateQR(ctx)
@@ -65,8 +67,7 @@ func (b *backend) beginLogin(ctx context.Context, id uint64, out *wire.Reply) er
 	}
 	// 登录链接仅在用户主动复制时返回，随二维码过期或扫码完成而清除。
 	b.login = loginOperation{id: id, key: qr.Key, link: qr.URL, expires: time.Now().Add(3 * time.Minute)}
-	out.OperationId = id
-	out.Login = &wire.Login{QrPng: image, Polling: true}
+	out.Result = loginResult(&wire.Login{Id: id, Step: &wire.Login_QrPng{QrPng: image}})
 	out.Notice = i18n.T(i18n.TUIStatusScanQR)
 	return nil
 }
@@ -77,37 +78,43 @@ func (b *backend) pendingLogin(out *wire.Reply) {
 	if account.Name != "" {
 		name = presentation.PlainText(journal.Redact(account.Name), 128) + " / " + account.UID
 	}
-	out.OperationId = b.login.id
-	out.Login = &wire.Login{PendingName: name, Scanned: true}
+	out.Result = loginResult(&wire.Login{Id: b.login.id, Step: &wire.Login_PendingName{PendingName: name}})
 }
 
 func (b *backend) continueLogin(ctx context.Context, req *wire.Request, out *wire.Reply) error {
-	if req.Action == wire.Action_CANCEL_LOGIN && b.login.id == 0 {
-		out.Notice = i18n.T(i18n.TUIStatusOperationCanceled)
-		return nil
-	}
-	if req.OperationId == 0 || req.OperationId != b.login.id {
-		return errors.New(i18n.T(i18n.TUILogQRExpired))
-	}
-	if req.Action == wire.Action_CANCEL_LOGIN {
+	var id uint64
+	switch c := req.Command.(type) {
+	case *wire.Request_PollLogin:
+		id = c.PollLogin
+	case *wire.Request_LoginLink:
+		id = c.LoginLink
+	case *wire.Request_ConfirmLogin:
+		id = c.ConfirmLogin
+	case *wire.Request_CancelLogin:
+		if b.login.id != 0 && c.CancelLogin != b.login.id {
+			return errors.New(i18n.T(i18n.TUILogQRExpired))
+		}
 		b.login = loginOperation{}
 		out.Notice = i18n.T(i18n.TUIStatusOperationCanceled)
 		return nil
+	}
+	if id == 0 || id != b.login.id {
+		return errors.New(i18n.T(i18n.TUILogQRExpired))
 	}
 	if time.Now().After(b.login.expires) {
 		b.login = loginOperation{}
 		return errors.New(i18n.T(i18n.TUILogQRExpired))
 	}
-	if req.Action == wire.Action_LOGIN_LINK {
+	if commandIs[*wire.Request_LoginLink](req) {
 		if b.login.link == "" {
 			return errors.New(i18n.T(i18n.TUILogQRExpired))
 		}
-		out.OperationId = b.login.id
-		out.Login = &wire.Login{Url: b.login.link, Polling: true}
+		out.Result = loginResult(&wire.Login{Id: id, Step: &wire.Login_Link{Link: b.login.link}})
 		return nil
 	}
+	polling := commandIs[*wire.Request_PollLogin](req)
 	if b.login.pending != nil {
-		if req.Action == wire.Action_POLL_LOGIN {
+		if polling {
 			b.pendingLogin(out)
 			return nil
 		}
@@ -121,7 +128,7 @@ func (b *backend) continueLogin(ctx context.Context, req *wire.Request, out *wir
 		}
 		return err
 	}
-	if req.Action != wire.Action_POLL_LOGIN {
+	if !polling {
 		return errors.New(i18n.T(i18n.TUILogLoginCredentialsMissing))
 	}
 	poll, err := app.PollLogin(ctx, b.client, b.login.key)
@@ -130,15 +137,14 @@ func (b *backend) continueLogin(ctx context.Context, req *wire.Request, out *wir
 		return err
 	}
 	if poll.Account == nil {
-		out.OperationId = b.login.id
-		out.Login = &wire.Login{Polling: true, Scanned: poll.Scanned}
+		out.Result = loginResult(&wire.Login{Id: id, Step: &wire.Login_Scanned{Scanned: poll.Scanned}})
 		return nil
 	}
 	b.login = loginOperation{}
 	if err := b.session.IdentifyLogin(ctx, b.client, poll.Account); err != nil {
 		return err
 	}
-	b.login = loginOperation{id: req.OperationId, pending: poll.Account, expires: time.Now().Add(3 * time.Minute)}
+	b.login = loginOperation{id: id, pending: poll.Account, expires: time.Now().Add(3 * time.Minute)}
 	b.pendingLogin(out)
 	return nil
 }
@@ -147,24 +153,25 @@ func (b *backend) changeAccount(ctx context.Context, req *wire.Request, out *wir
 	previous := b.store.Config().ActiveUID
 	var result app.AccountOutcome
 	var err error
-	switch req.Action {
-	case wire.Action_DELETE_ACCOUNT:
-		result, err = b.session.Delete(ctx, b.client, req.Uid)
-	case wire.Action_CONFIRM_LOGIN:
+	switch c := req.Command.(type) {
+	case *wire.Request_DeleteAccount:
+		result, err = b.session.Delete(ctx, b.client, c.DeleteAccount)
+	case *wire.Request_ConfirmLogin:
 		result, err = b.session.Switch(ctx, b.client, "", b.login.pending)
-	case wire.Action_SWITCH_ACCOUNT:
-		result, err = b.session.Switch(ctx, b.client, req.Uid, nil)
+	case *wire.Request_SwitchAccount:
+		result, err = b.session.Switch(ctx, b.client, c.SwitchAccount, nil)
 	}
 	// 返回时再投影身份，包含验证结果和失败时仍然有效的旧账号。
-	defer func() { out.Identity = b.identity() }()
+	defer func() { out.State.Identity = b.identity() }()
 	if err != nil {
 		if room := result.PreviousRoom(b.room); room != nil {
 			b.adoptRoom(room)
-			out.Room = b.roomSnapshot()
+			out.State.Room = b.roomSnapshot()
 		}
 		return err
 	}
-	if req.Action == wire.Action_DELETE_ACCOUNT {
+	removed := commandIs[*wire.Request_DeleteAccount](req)
+	if removed {
 		out.Notice = i18n.T(i18n.TUILogAccountRemoved)
 		if result.Client == nil {
 			return nil
@@ -190,8 +197,8 @@ func (b *backend) changeAccount(ctx context.Context, req *wire.Request, out *wir
 		}
 	}
 	b.login = loginOperation{}
-	if req.Action == wire.Action_DELETE_ACCOUNT {
-		out.RoomCleared = true
+	if removed {
+		out.State.RoomCleared = true
 		return nil
 	}
 	b.verified = &result.Account

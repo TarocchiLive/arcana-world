@@ -79,7 +79,7 @@ impl Form {
                         button("outputs-voice-play", tr("试听语音", "Preview voice"))
                             .disabled(locked_off)
                             .on_click(cx.listener(|shell, _, _, cx| {
-                                shell.request(Action::PreviewVoice, cx)
+                                shell.request(Command::PreviewVoice, cx)
                             })),
                     )
                     .child(
@@ -89,7 +89,7 @@ impl Form {
                         )
                         .ghost()
                         .on_click(
-                            cx.listener(|shell, _, _, cx| shell.request(Action::StopVoice, cx)),
+                            cx.listener(|shell, _, _, cx| shell.request(Command::StopVoice, cx)),
                         ),
                     ),
             )
@@ -160,8 +160,10 @@ impl Form {
 pub(super) fn clear_key(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) {
     let provider = current(shell.outputs.data.voice.as_ref().unwrap());
     confirm(
-        Action::SaveVoiceKey,
-        provider.id.clone(),
+        Command::SaveVoiceKey(api::VoiceKey {
+            provider: provider.id.clone(),
+            ..Default::default()
+        }),
         tr("删除语音密钥？", "Delete API key?"),
         tr_format!(
             "删除 {} 的密钥后，该服务将无法合成语音。",
@@ -195,7 +197,7 @@ fn model_controls(
             row().flex_wrap().child(muted(progress.clone())).child(
                 button("outputs-model-cancel", cancel)
                     .ghost()
-                    .on_click(cx.listener(|shell, _, _, cx| shell.request(Action::Cancel, cx))),
+                    .on_click(cx.listener(|shell, _, _, cx| shell.cancel(cx))),
             ),
         );
     }
@@ -206,20 +208,19 @@ fn model_controls(
     body.child(row().flex_wrap()
         .child(button("outputs-model-install", tr("安装模型", "Install model")).ghost()
             .on_click(cx.listener(move |_, _, window, cx| {
-                confirm(Action::InstallVoiceModel, id.clone(), tr("安装语音模型？", "Install voice model?"),
+                confirm(Command::InstallVoiceModel(id.clone()), tr("安装语音模型？", "Install voice model?"),
                     tr_format!("{name} 将优先使用本地权重和资源包，下载缺失的文件（最多约 {size} MB）。校验通过后替换现有模型。",
                         "Use local weights and assets for {name} and download missing files (up to {size} MB). Replace the current model after verification."),
                     window, cx);
             })))
         .child(button("outputs-model-verify", tr("校验模型", "Verify model")).ghost()
             .on_click(cx.listener(move |shell, _, _, cx| {
-                shell.submit(Request { action: Action::VerifyVoiceModel as i32, provider: verify.clone(), ..Default::default() }, cx);
+                shell.submit(Command::VerifyVoiceModel(verify.clone()), cx);
             }))))
 }
 
 fn confirm(
-    action: Action,
-    provider: String,
+    command: Command,
     title: &'static str,
     message: String,
     window: &mut Window,
@@ -228,7 +229,7 @@ fn confirm(
     let shell = cx.entity();
     window.open_alert_dialog(cx, move |dialog, _, _| {
         let shell = shell.clone();
-        let provider = provider.clone();
+        let command = command.clone();
         dialog
             .entrance(gpui_kit::component::dialog::DialogEntrance::Fade)
             .centered()
@@ -237,17 +238,6 @@ fn confirm(
             .description(message.clone())
             .ok_text(tr("确认", "Confirm"))
             .cancel_text(tr("取消", "Cancel"))
-            .on_ok(move |_, _, cx| {
-                shell.update(cx, |shell, cx| {
-                    shell.submit(
-                        Request {
-                            action: action as i32,
-                            provider: provider.clone(),
-                            ..Default::default()
-                        },
-                        cx,
-                    )
-                })
-            })
+            .on_ok(move |_, _, cx| shell.update(cx, |shell, cx| shell.submit(command.clone(), cx)))
     });
 }

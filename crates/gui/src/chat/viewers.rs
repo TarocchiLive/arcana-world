@@ -1,8 +1,12 @@
 mod panel;
 
 use super::*;
+use crate::commands::action;
 use ViewerGroup::{Admins, Audience, Blocks, Fleet, Mutes};
-use arcana_bridge::{ChatMessage, Viewer, ViewerList};
+use arcana_bridge::{
+    ChatMessage, FindViewer, ListedViewer, Moderate, ViewSpeaker, Viewer, ViewerList, ViewerMatch,
+    reply,
+};
 use gpui_kit::component::{
     dialog::DialogId,
     input::{Input, InputState},
@@ -102,24 +106,19 @@ impl Shell {
             medal: message.medal.clone(),
             ..Default::default()
         });
-        let busy = if members {
-            Some(Action::ListViewers)
-        } else if message.is_some() {
-            Some(Action::SearchViewers)
+        let command = if members {
+            Some(Command::ListViewers(group as i32))
         } else {
-            None
+            message.map(|message| {
+                Command::ViewSpeaker(ViewSpeaker {
+                    sequence,
+                    uid: message.uid,
+                })
+            })
         };
-        if let Some(action) = busy
-            && !self.submit(
-                Request {
-                    action: action as i32,
-                    group: group as i32,
-                    target: target.uid,
-                    operation_id: sequence,
-                    ..Default::default()
-                },
-                cx,
-            )
+        let busy = command.as_ref().map(action);
+        if let Some(command) = command
+            && !self.submit(command, cx)
         {
             return;
         }
@@ -198,29 +197,41 @@ impl ViewerDialog {
         self.view.update(cx, |view, cx| {
             view.busy = None;
             view.error = reply.error.clone().into();
+            let result = reply.result.take();
             match action {
                 Action::ListViewers => {
-                    if let Some(list) = reply.viewers.take() {
+                    if let Some(reply::Result::Viewers(list)) = result {
                         view.list = Some(list);
                     }
                 }
-                Action::SearchViewers => {
-                    view.load_avatar(std::mem::take(&mut reply.thumbnail), cx);
+                Action::FindViewer => {
+                    let (target, avatar) = match result {
+                        Some(reply::Result::Match(ViewerMatch { viewer, avatar })) => {
+                            (viewer, avatar)
+                        }
+                        _ => (None, Vec::new()),
+                    };
+                    view.load_avatar(avatar, cx);
                     if view.step == Step::Search
-                        && view.error.is_empty()
-                        && let Some(target) =
-                            reply.viewers.take().and_then(|mut list| list.entries.pop())
+                        && let Some(target) = target
                     {
                         view.target = target;
                         view.remove = false;
                         view.begin_add(view.group, window, cx);
                     }
                 }
+                Action::ViewSpeaker | Action::ViewListed => {
+                    let avatar = match result {
+                        Some(reply::Result::Image(bytes)) => bytes,
+                        _ => Vec::new(),
+                    };
+                    view.load_avatar(avatar, cx);
+                }
                 Action::Moderate => {
                     view.result = reply.notice.clone().into();
                     if view.sequence != 0 {
                         view.step = Step::Profile;
-                    } else if let Some(list) = reply.viewers.take() {
+                    } else if let Some(reply::Result::Viewers(list)) = result {
                         view.list = Some(list);
                         view.search
                             .update(cx, |input, cx| input.set_value("", window, cx));
@@ -281,7 +292,7 @@ impl Viewers {
             if let Some(dialog) = shell.chat.dialog.take() {
                 window.close_dialog_by_id(dialog.id, cx);
                 if busy {
-                    shell.request(Action::Cancel, cx);
+                    shell.cancel(cx);
                 }
             }
         });
@@ -329,17 +340,14 @@ impl Viewers {
         cx.notify();
     }
 
-    fn request(&mut self, mut request: Request, cx: &mut Context<Self>) {
+    fn request(&mut self, command: Command, cx: &mut Context<Self>) {
         if self.busy.is_some() {
             return;
         }
-        let action = request.action();
-        request.group = self.group as i32;
-        request.room_id = self.room_id;
-        request.operation_id = self.sequence;
+        let action = action(&command);
         if self
             .shell
-            .update(cx, |shell, cx| shell.submit(request, cx))
+            .update(cx, |shell, cx| shell.submit_to(self.room_id, command, cx))
             .unwrap_or(false)
         {
             self.busy = Some(action);
@@ -350,13 +358,7 @@ impl Viewers {
     }
 
     fn load(&mut self, cx: &mut Context<Self>) {
-        self.request(
-            Request {
-                action: Action::ListViewers as i32,
-                ..Default::default()
-            },
-            cx,
-        );
+        self.request(Command::ListViewers(self.group as i32), cx);
     }
 
     fn begin_add(&mut self, group: ViewerGroup, window: &mut Window, cx: &mut Context<Self>) {
@@ -381,14 +383,11 @@ impl Viewers {
         self.hours = 0;
         self.clear_avatar(cx);
         self.goto(Step::Confirm, window, cx);
-        self.request(
-            Request {
-                action: Action::SearchViewers as i32,
-                target: self.target.uid,
-                ..Default::default()
-            },
-            cx,
-        );
+        let command = Command::ViewListed(ListedViewer {
+            group: self.group as i32,
+            uid: self.target.uid,
+        });
+        self.request(command, cx);
     }
 
     fn submit_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -403,14 +402,11 @@ impl Viewers {
                     cx.notify();
                     return;
                 }
-                self.request(
-                    Request {
-                        action: Action::SearchViewers as i32,
-                        text: query.trim().to_owned(),
-                        ..Default::default()
-                    },
-                    cx,
-                );
+                let command = Command::FindViewer(FindViewer {
+                    group: self.group as i32,
+                    query: query.trim().to_owned(),
+                });
+                self.request(command, cx);
             }
             Step::Hours => {
                 let text = self.duration.read(cx).value();
@@ -437,15 +433,13 @@ impl Viewers {
         if self.step != Step::Confirm || self.decoding.is_some() {
             return;
         }
-        self.request(
-            Request {
-                action: Action::Moderate as i32,
-                target: self.target.uid,
-                remove: self.remove,
-                hours: self.hours,
-                ..Default::default()
-            },
-            cx,
-        );
+        let command = Command::Moderate(Moderate {
+            group: self.group as i32,
+            uid: self.target.uid,
+            hours: self.hours,
+            remove: self.remove,
+            sequence: self.sequence,
+        });
+        self.request(command, cx);
     }
 }

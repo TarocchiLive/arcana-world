@@ -1,5 +1,5 @@
 use crate::{Action, Shell};
-use arcana_bridge::Request;
+use arcana_bridge::{Unit, request::Command};
 use gpui_kit::{
     component::{WindowExt, button::ButtonVariant},
     *,
@@ -57,7 +57,13 @@ impl Shell {
                 self.confirm_session_action(action, window, cx)
             }
             Action::Cover => self.open_cover(window, cx),
-            _ => self.request(action, cx),
+            Action::Login => self.request(Command::Login, cx),
+            Action::RefreshRoom => self.request(Command::RefreshRoom, cx),
+            Action::Category => self.request(Command::ListAreas, cx),
+            Action::StreamInfo => self.request(Command::StreamInfo, cx),
+            Action::ViewCover => self.request(Command::ViewCover, cx),
+            Action::ConnectObs => self.request(Command::ConnectObs, cx),
+            _ => {}
         }
     }
 
@@ -172,13 +178,12 @@ impl Shell {
                             );
                             return true;
                         }
-                        shell.submit(
-                            Request {
-                                action: action as i32,
-                                ..Default::default()
-                            },
-                            cx,
-                        )
+                        let command = match action {
+                            Action::StartLive => Command::StartLive,
+                            Action::StopLive => Command::StopLive,
+                            _ => Command::DisconnectObs,
+                        };
+                        shell.submit(command(Unit {}), cx)
                     })
                 })
         });

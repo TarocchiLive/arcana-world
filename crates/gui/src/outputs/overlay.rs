@@ -223,7 +223,7 @@ impl Form {
                                             || (s.explicit_displays && s.displays.is_empty()),
                                     )
                                     .on_click(cx.listener(|shell, _, _, cx| {
-                                        shell.request(Action::UnlockOverlay, cx)
+                                        shell.request(Command::UnlockOverlay, cx)
                                     })),
                             )
                         })

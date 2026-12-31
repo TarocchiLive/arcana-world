@@ -196,7 +196,7 @@ impl Viewers {
             .when(!self.remove && self.group == Mutes, |el| {
                 el.child(if self.hours == -1 { crate::tr("永久禁言", "Mute permanently").to_owned() } else { tr_format!("禁言时长：{} 小时", "Mute for {} hours", self.hours) })
             })
-            .when(self.busy != Some(Action::SearchViewers) && self.decoding.is_none(), |el| {
+            .when(!matches!(self.busy, Some(Action::ViewSpeaker | Action::ViewListed)) && self.decoding.is_none(), |el| {
                 el.child(muted(if self.avatar.is_some() {
                     crate::tr("请核对头像与用户信息后确认。", "Check the avatar and user details before confirming.")
                 } else {
@@ -455,7 +455,7 @@ impl Render for Viewers {
             .child(heading(self.title()))
             .child(body)
             .when(
-                self.busy == Some(Action::SearchViewers) && self.step == Step::Search,
+                self.busy == Some(Action::FindViewer) && self.step == Step::Search,
                 |el| el.child(muted(crate::tr("正在查找用户…", "Searching for user…"))),
             )
             .when(self.busy == Some(Action::Moderate), |el| {

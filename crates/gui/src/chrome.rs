@@ -1,5 +1,5 @@
 use crate::{Action, Desktop, Page, Shell, commands::action_label, ui::*};
-use arcana_bridge::{Reply, Request};
+use arcana_bridge::{State, request::Command};
 use gpui_kit::{
     component::{
         ActiveTheme, Disableable, Selectable, Theme, ThemeMode,
@@ -67,20 +67,21 @@ impl Chrome {
     pub(super) fn accept_theme(
         &mut self,
         action: Action,
-        reply: &Reply,
+        failed: bool,
+        state: &State,
         window: &mut Window,
         cx: &mut App,
     ) {
         let index = match action {
             Action::Initialize | Action::RestoreWindow | Action::ResetSettings => {
-                reply.settings.as_ref().map(|s| {
+                state.settings.as_ref().map(|s| {
                     THEMES
                         .iter()
                         .position(|(id, _)| *id == s.theme)
                         .unwrap_or(0)
                 })
             }
-            Action::SaveTheme => self.saving_theme.take().filter(|_| reply.error.is_empty()),
+            Action::SaveTheme => self.saving_theme.take().filter(|_| !failed),
             _ => None,
         };
         if let Some(index) = index {
@@ -454,16 +455,7 @@ impl Shell {
                             .shadow_sm()
                     })
                     .on_click(cx.listener(move |s, _, _, cx| {
-                        if !current
-                            && s.submit(
-                                Request {
-                                    action: Action::SaveTheme as i32,
-                                    theme: theme.into(),
-                                    ..Default::default()
-                                },
-                                cx,
-                            )
-                        {
+                        if !current && s.submit(Command::SaveTheme(theme.into()), cx) {
                             s.chrome.saving_theme = Some(index);
                         }
                     }))
@@ -688,7 +680,7 @@ impl Shell {
             .ghost()
             .h(px(24.))
             .px_1()
-            .on_click(cx.listener(|s, _, _, cx| s.request(Action::Cancel, cx)))
+            .on_click(cx.listener(|s, _, _, cx| s.cancel(cx)))
     }
 }
 

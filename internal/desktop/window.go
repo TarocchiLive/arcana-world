@@ -37,13 +37,13 @@ type windowProcess struct {
 	phase    windowPhase
 	probe    *wire.Request
 	requests chan *wire.Request
-	replies  chan *wire.Reply
+	replies  chan *wire.HostFrame
 	stop     context.CancelFunc
 	done     chan struct{}
 	err      error
 }
 
-func openWindow(parent context.Context, bootstrap *wire.Reply) (*windowProcess, error) {
+func openWindow(parent context.Context, launch *wire.Launch) (*windowProcess, error) {
 	path, err := process.Resolve(process.GUI, "")
 	if err != nil {
 		return nil, fmt.Errorf(i18n.T(i18n.NativeMissingGUI), path)
@@ -55,7 +55,7 @@ func openWindow(parent context.Context, bootstrap *wire.Reply) (*windowProcess, 
 		return nil, err
 	}
 	p := &windowProcess{
-		requests: make(chan *wire.Request), replies: make(chan *wire.Reply, 16),
+		requests: make(chan *wire.Request), replies: make(chan *wire.HostFrame, 16),
 		stop: cancel, done: make(chan struct{}),
 	}
 	go func() {
@@ -68,11 +68,11 @@ func openWindow(parent context.Context, bootstrap *wire.Reply) (*windowProcess, 
 			if err := ipc.Read(child.Out, 4096, &hello); err != nil {
 				return err
 			}
-			if err := ipc.Check(&hello, "gui", "window-v1", "handoff-v1", "overlay-expiry-v1"); err != nil {
+			if err := ipc.Check(&hello, "gui", "window-v2"); err != nil {
 				logger.Warn("window handshake failed", "err", err)
 				return errors.New(i18n.T(i18n.NativeIncompatible))
 			}
-			return ipc.Write(child.In, maxFrame, bootstrap)
+			return ipc.Write(child.In, maxFrame, &wire.HostFrame{Body: &wire.HostFrame_Launch{Launch: launch}})
 		})
 		if p.err != nil {
 			cancel()
@@ -85,7 +85,7 @@ func openWindow(parent context.Context, bootstrap *wire.Reply) (*windowProcess, 
 			defer cancel()
 			p.write(ctx, child)
 		}()
-		p.err = p.read(ctx, child, bootstrap.Generation == 0)
+		p.err = p.read(ctx, child, launch.Generation == 0)
 		if p.err != nil {
 			cancel()
 		}
@@ -111,11 +111,13 @@ func (p *windowProcess) read(ctx context.Context, child *process.Child, initial 
 			}
 			return fmt.Errorf("window pipe: %w", err)
 		}
-		if err := proto.Unmarshal(buf, r); err != nil || (r.Id == 0 && !r.Quit) || (r.Quit && (r.Id != 0 || r.Window != nil)) {
+		err = proto.Unmarshal(buf, r)
+		quit := commandIs[*wire.Request_Quit](r)
+		if err != nil || r.Command == nil || quit != (r.Id == 0) {
 			return errors.New("invalid window request")
 		}
 		if first {
-			if initial && r.Action != wire.Action_INITIALIZE || !initial && r.Action != wire.Action_RESTORE_WINDOW {
+			if initial && !commandIs[*wire.Request_Initialize](r) || !initial && !commandIs[*wire.Request_RestoreWindow](r) {
 				return errors.New("invalid window initialization")
 			}
 			first = false
@@ -126,7 +128,7 @@ func (p *windowProcess) read(ctx context.Context, child *process.Child, initial 
 		case <-ctx.Done():
 			return nil
 		}
-		if r.Quit || r.Window != nil {
+		if quit || commandIs[*wire.Request_Handoff](r) {
 			return nil
 		}
 	}
@@ -138,11 +140,14 @@ func (p *windowProcess) write(ctx context.Context, child *process.Child) {
 		select {
 		case <-ctx.Done():
 			return
-		case reply := <-p.replies:
+		case frame := <-p.replies:
 			err := child.WithTimeout(windowTimeout, func() error {
-				err := enc.Write(child.In, maxFrame, reply)
-				if errors.Is(err, ipc.ErrTooLarge) {
-					return enc.Write(child.In, maxFrame, &wire.Reply{Id: reply.Id, Generation: reply.Generation, ExitControlsLive: reply.ExitControlsLive, Error: i18n.T(i18n.NativeLargeReply)})
+				err := enc.Write(child.In, maxFrame, frame)
+				if reply := frame.GetReply(); reply != nil && errors.Is(err, ipc.ErrTooLarge) {
+					return enc.Write(child.In, maxFrame, replyFrame(&wire.Reply{
+						Id: reply.Id, Generation: reply.Generation, Error: i18n.T(i18n.NativeLargeReply),
+						State: &wire.State{ExitControlsLive: reply.State.ExitControlsLive},
+					}))
 				}
 				return err
 			})
@@ -156,15 +161,15 @@ func (p *windowProcess) write(ctx context.Context, child *process.Child) {
 	}
 }
 
-func (p *windowProcess) send(ctx context.Context, reply *wire.Reply) {
+func (p *windowProcess) send(ctx context.Context, frame *wire.HostFrame) {
 	select {
-	case p.replies <- reply:
+	case p.replies <- frame:
 		return
 	default:
 	}
 	// 可靠消息保持顺序；慢窗口耗尽预算时只回收窗口，不阻塞后台业务。
 	select {
-	case p.replies <- reply:
+	case p.replies <- frame:
 	case <-ctx.Done():
 	case <-p.done:
 	case <-time.After(time.Second):

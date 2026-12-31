@@ -88,11 +88,7 @@ impl TextKey {
         if value.as_ref() == self.value(&shell.outputs.data) {
             return;
         }
-        let mut req = Request {
-            action: Action::SaveOutputs as i32,
-            ..Default::default()
-        };
-        if self == Self::Secret {
+        let command = if self == Self::Secret {
             let key = value.trim();
             if key.is_empty() {
                 shell.notice(
@@ -104,9 +100,10 @@ impl TextKey {
                 );
                 return;
             }
-            req.action = Action::SaveVoiceKey as i32;
-            req.provider = shell.outputs.data.voice.as_ref().unwrap().provider.clone();
-            req.secret = key.to_owned();
+            Command::SaveVoiceKey(api::VoiceKey {
+                provider: shell.outputs.data.voice.as_ref().unwrap().provider.clone(),
+                secret: key.to_owned(),
+            })
         } else {
             let mut data = shell.outputs.draft();
             match self {
@@ -122,9 +119,9 @@ impl TextKey {
                 }
                 Self::Secret => unreachable!(),
             }
-            req.outputs = Some(data);
-        }
-        if shell.submit(req, cx) {
+            Command::SaveOutputs(data)
+        };
+        if shell.submit(command, cx) {
             if self == Self::Secret {
                 // 密钥仅存在于输入框和单次请求中，不把它存入待确认的普通文本。
                 self.restore(shell, window, cx);

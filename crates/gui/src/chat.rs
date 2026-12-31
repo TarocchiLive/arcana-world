@@ -2,7 +2,7 @@ mod feed;
 mod viewers;
 
 use crate::{Action, Page, Shell, ui::*};
-use arcana_bridge::{Reply, Request, ViewerGroup};
+use arcana_bridge::{ChatFeed, ChatPush, Reply, Request, State, ViewerGroup, request::Command};
 use feed::Feed;
 use gpui_kit::{
     component::{
@@ -104,8 +104,7 @@ impl Shell {
     // 订阅只影响窗口展示；监听、历史入库和输出不依赖当前页面。
     pub(super) fn set_chat_visible(&mut self, visible: bool, cx: &mut Context<Self>) -> bool {
         let request = Request {
-            action: Action::SetChatVisible as i32,
-            chat_visible: visible,
+            command: Some(Command::ChatVisible(visible)),
             ..Default::default()
         };
         match crate::Desktop::submit(request, cx) {
@@ -127,13 +126,13 @@ impl Shell {
         &mut self,
         action: Action,
         reply: &mut Reply,
+        state: &mut State,
         changed_identity: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let room_id = self.room.as_ref().map_or(0, |room| room.id);
         let changed = changed_identity || self.chat.room_id != room_id;
-        // receive 已校验请求号；主动通知不能消费发送回执。
         let sent = action == Action::SendChat
             && std::mem::take(&mut self.chat.clear_on_success)
             && reply.error.is_empty();
@@ -156,31 +155,58 @@ impl Shell {
                 window.close_dialog_by_id(dialog.id, cx);
             }
         }
-        let mut redraw = changed;
-        if let Some(feed) = reply.chat.take().filter(|feed| feed.room_id == room_id) {
-            redraw |= self.chat.connected != feed.connected;
-            self.chat.connected = feed.connected;
-            if self.page == Page::Chat && (reply.id != 0 || reply.operation_id == self.chat.visit) {
-                // 主动推送的连接状态在各页共用，正文只接受本次访问的分片。
-                if self.chat.audience.as_str() != feed.audience {
-                    self.chat.audience = feed.audience.into();
-                    redraw = true;
-                }
-                redraw |= self.chat.feed.receive(
-                    feed.messages,
-                    feed.reset,
-                    feed.limit as usize,
-                    window,
-                    cx,
-                );
-            }
+        if changed {
+            cx.notify();
+        }
+        if let Some(feed) = state.chat.take() {
+            self.show_feed(feed, true, window, cx);
         }
         if matches!(
             action,
-            Action::ListViewers | Action::SearchViewers | Action::Moderate
+            Action::ListViewers
+                | Action::FindViewer
+                | Action::ViewSpeaker
+                | Action::ViewListed
+                | Action::Moderate
         ) && let Some(dialog) = &self.chat.dialog
         {
             dialog.apply(action, reply, window, cx);
+        }
+    }
+
+    // 推送的连接状态在各页共用，正文只接受本次访问的分片。
+    pub(super) fn push_chat(
+        &mut self,
+        push: ChatPush,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(feed) = push.feed {
+            self.show_feed(feed, push.visit == self.chat.visit, window, cx);
+        }
+    }
+
+    fn show_feed(
+        &mut self,
+        feed: ChatFeed,
+        current: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if feed.room_id != self.chat.room_id {
+            return;
+        }
+        let mut redraw = self.chat.connected != feed.connected;
+        self.chat.connected = feed.connected;
+        if self.page == Page::Chat && current {
+            if self.chat.audience.as_str() != feed.audience {
+                self.chat.audience = feed.audience.into();
+                redraw = true;
+            }
+            redraw |=
+                self.chat
+                    .feed
+                    .receive(feed.messages, feed.reset, feed.limit as usize, window, cx);
         }
         if redraw {
             cx.notify();
@@ -204,12 +230,8 @@ impl Shell {
         if !self.can_send_chat(input) {
             return;
         }
-        let req = Request {
-            action: Action::SendChat as i32,
-            text: input.text().to_string(),
-            ..Default::default()
-        };
-        if self.submit(req, cx) {
+        let text = input.text().to_string();
+        if self.submit(Command::SendChat(text), cx) {
             self.chat.clear_on_success = true;
             self.chat
                 .draft

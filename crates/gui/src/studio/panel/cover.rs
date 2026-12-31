@@ -1,6 +1,6 @@
 use super::{Content, Panel};
-use crate::{Action, Shell, ui::*};
-use arcana_bridge::{Framing, Reply, Request};
+use crate::{Shell, ui::*};
+use arcana_bridge::{Framing, ReframeCover, Reply, reply, request::Command};
 use gpui_kit::{
     component::{
         ActiveTheme, Disableable,
@@ -146,14 +146,7 @@ impl Panel {
             cx.notify();
             return;
         };
-        self.send(
-            Request {
-                action: Action::Cover as i32,
-                path: path.to_owned(),
-                ..Default::default()
-            },
-            cx,
-        );
+        self.send(Command::OpenCover(path.to_owned()), cx);
     }
 
     fn adjust_crop(
@@ -187,14 +180,11 @@ impl Panel {
     }
 
     fn reframe(&mut self, next: Framing, window: &mut Window, cx: &mut Context<Self>) {
-        self.send(
-            Request {
-                action: Action::ReframeCover as i32,
-                framing: Some(next),
-                ..Default::default()
-            },
-            cx,
-        );
+        let command = Command::ReframeCover(ReframeCover {
+            cover_id: self.operation_id,
+            framing: Some(next),
+        });
+        self.send(command, cx);
         if let Content::Cover(crop) = &mut self.content {
             crop.requested = self.busy.then_some(next);
             if !self.busy
@@ -218,8 +208,10 @@ impl Panel {
         self.busy = false;
         self.error = reply.error.clone().into();
         let requested = crop.requested.take();
-        if let Some(frame) = reply.framing {
-            self.operation_id = reply.operation_id;
+        if let Some(reply::Result::Cover(cover)) = reply.result.take()
+            && let Some(frame) = cover.framing
+        {
+            self.operation_id = cover.id;
             if self.dismiss {
                 return;
             }
@@ -236,8 +228,8 @@ impl Panel {
                 crop.wheel = 0.;
                 crop.focus.focus(window, cx);
             }
-            crop.bytes = reply.cover_jpeg.len();
-            self.decode(std::mem::take(&mut reply.cover_jpeg), cx);
+            crop.bytes = cover.jpeg.len();
+            self.decode(cover.jpeg, cx);
             if let Some(next) = next {
                 // 回执来自 Shell 更新栈，退出当前更新后才能提交下一次取景。
                 cx.defer_in(window, move |panel, window, cx| {

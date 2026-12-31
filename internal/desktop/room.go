@@ -73,8 +73,9 @@ func (b *backend) cancelThumbnail() {
 }
 
 // 先交付房间，再由桥接层的任务组下载图片。后台任务不读取可变的账号或房间状态。
-func (b *backend) publishThumbnail(ctx context.Context, tasks *sync.WaitGroup, emit func(*wire.Reply) bool, reply *wire.Reply) {
-	if reply.Room == nil || !reply.Room.HasCover || reply.OperationId != reply.Id {
+func (b *backend) publishThumbnail(ctx context.Context, tasks *sync.WaitGroup, push func(*wire.Push) bool, reply *wire.Reply) {
+	id := reply.State.ThumbnailId
+	if id == 0 {
 		return
 	}
 	b.cancelThumbnail()
@@ -82,13 +83,16 @@ func (b *backend) publishThumbnail(ctx context.Context, tasks *sync.WaitGroup, e
 	client, url := b.client, b.room.CoverURL
 	failed := make(chan struct{})
 	b.thumbnail = thumbnailLoad{url: url, cancel: cancel, failed: failed}
-	out := &wire.Reply{Generation: reply.Generation, OperationId: reply.Id}
 	tasks.Go(func() {
 		defer cancel()
 		img, err := client.FetchCover(ctx, url)
 		if err == nil && ctx.Err() == nil {
-			out.Thumbnail, err = coverPreview(img, thumbnailWidth, thumbnailHeight)
-			if err == nil && ctx.Err() == nil && emit(out) {
+			var data []byte
+			data, err = coverPreview(img, thumbnailWidth, thumbnailHeight)
+			if err == nil && ctx.Err() == nil && push(&wire.Push{
+				Generation: reply.Generation,
+				Body:       &wire.Push_Thumbnail{Thumbnail: &wire.Thumbnail{Id: id, Jpeg: data}},
+			}) {
 				return
 			}
 		}
@@ -154,10 +158,11 @@ func (b *backend) roomSnapshot() *wire.Room {
 }
 
 func (b *backend) queryRoom(ctx context.Context, initial bool, out *wire.Reply) error {
+	state := out.State
 	if b.verified == nil {
 		uid := b.store.Config().ActiveUID
-		defer func() { out.Identity = b.identity() }()
-		out.RoomCleared = b.room == nil
+		defer func() { state.Identity = b.identity() }()
+		state.RoomCleared = b.room == nil
 		if uid == "" {
 			if initial {
 				return nil
@@ -171,16 +176,17 @@ func (b *backend) queryRoom(ctx context.Context, initial bool, out *wire.Reply) 
 		b.verified = account
 	}
 	err := b.fetchRoom(ctx, out)
-	if !initial && out.Room != nil {
+	if !initial && state.Room != nil {
 		out.Notice = i18n.T(i18n.TUILogRoomRefreshed)
 	}
 	return err
 }
 
 func (b *backend) fetchRoom(ctx context.Context, out *wire.Reply) error {
+	state := out.State
 	room, err := app.FetchRoom(ctx, b.client)
 	if room.ID == 0 {
-		out.RoomCleared = b.room == nil
+		state.RoomCleared = b.room == nil
 		return err
 	}
 	b.adoptRoom(&room)
@@ -194,27 +200,29 @@ func (b *backend) fetchRoom(ctx context.Context, out *wire.Reply) error {
 			b.delayHint = fmt.Sprintf(i18n.T(i18n.TUIFormDelay), delay.Min, delay.Max)
 		}
 	}
-	out.RoomCleared = false
-	out.Room = b.roomSnapshot()
-	if out.Room.HasCover && !b.thumbnail.matches(room.CoverURL) {
+	state.RoomCleared = false
+	state.Room = b.roomSnapshot()
+	if state.Room.HasCover && !b.thumbnail.matches(room.CoverURL) {
 		// 使用本次刷新编号区分同一账号、同一房间连续更换的封面。
-		out.OperationId = out.Id
+		state.ThumbnailId = out.Id
 	}
 	return errors.Join(err, delayErr)
 }
 
 func (b *backend) roomCommand(ctx context.Context, req *wire.Request, out *wire.Reply) error {
-	switch req.Action {
-	case wire.Action_LOGIN:
+	switch c := req.Command.(type) {
+	case *wire.Request_Login:
 		return b.beginLogin(ctx, req.Id, out)
-	case wire.Action_POLL_LOGIN, wire.Action_CANCEL_LOGIN, wire.Action_CONFIRM_LOGIN, wire.Action_LOGIN_LINK:
+	case *wire.Request_PollLogin, *wire.Request_CancelLogin, *wire.Request_ConfirmLogin, *wire.Request_LoginLink:
 		return b.continueLogin(ctx, req, out)
-	case wire.Action_SWITCH_ACCOUNT, wire.Action_DELETE_ACCOUNT:
+	case *wire.Request_SwitchAccount, *wire.Request_DeleteAccount:
 		return b.changeAccount(ctx, req, out)
-	case wire.Action_QUERY_ROOM, wire.Action_REFRESH_ROOM:
-		return b.queryRoom(ctx, req.Action == wire.Action_QUERY_ROOM, out)
-	case wire.Action_CANCEL_COVER:
-		if b.cover.id != 0 && req.OperationId != b.cover.id {
+	case *wire.Request_QueryRoom:
+		return b.queryRoom(ctx, true, out)
+	case *wire.Request_RefreshRoom:
+		return b.queryRoom(ctx, false, out)
+	case *wire.Request_CancelCover:
+		if b.cover.id != 0 && c.CancelCover != b.cover.id {
 			return errors.New(i18n.T(i18n.TUICoverEmpty))
 		}
 		b.cover = coverOperation{}
@@ -224,10 +232,10 @@ func (b *backend) roomCommand(ctx context.Context, req *wire.Request, out *wire.
 	if b.room == nil || b.verified == nil {
 		return errors.New(i18n.T(i18n.TUIStatusRoomRequired))
 	}
-	switch req.Action {
-	case wire.Action_SAVE_ROOM:
-		changes := req.Room
-		if changes == nil || (changes.Title == nil && changes.Announcement == nil && changes.Tags == nil && changes.Delay == nil) {
+	switch c := req.Command.(type) {
+	case *wire.Request_SaveRoom:
+		changes := c.SaveRoom
+		if changes.Title == nil && changes.Announcement == nil && changes.Tags == nil && changes.Delay == nil {
 			return errors.New(i18n.T(i18n.TUIStatusNoEntries))
 		}
 		result, err := b.session.SaveRoom(ctx, b.client, b.room, app.RoomChanges{
@@ -236,15 +244,26 @@ func (b *backend) roomCommand(ctx context.Context, req *wire.Request, out *wire.
 		if result.Delay != nil {
 			b.delay = result.Delay
 		}
-		out.Notice, out.Room = result.Notice, b.roomSnapshot()
+		out.Notice, out.State.Room = result.Notice, b.roomSnapshot()
 		return err
-	case wire.Action_CATEGORY:
+	case *wire.Request_ListAreas:
 		return b.loadCategories(ctx, out)
-	case wire.Action_SET_AREA:
-		return b.setArea(ctx, req.AreaId, out)
-	case wire.Action_COVER, wire.Action_REFRAME_COVER:
-		return b.prepareCover(ctx, req, out)
-	case wire.Action_VIEW_COVER:
+	case *wire.Request_SetArea:
+		return b.setArea(ctx, c.SetArea, out)
+	case *wire.Request_OpenCover:
+		if strings.TrimSpace(c.OpenCover) == "" {
+			return errors.New(i18n.T(i18n.TUIValidationImagePath))
+		}
+		prepared, err := coverimage.PrepareJPEG(ctx, c.OpenCover)
+		return b.keepCover(ctx, req.Id, prepared, err, out)
+	case *wire.Request_ReframeCover:
+		frame := c.ReframeCover.Framing
+		if b.cover.draft == nil || c.ReframeCover.CoverId != b.cover.id || frame == nil {
+			return errors.New(i18n.T(i18n.TUICoverEmpty))
+		}
+		prepared, err := b.cover.draft.Reframe(ctx, int(frame.Zoom), frame.X, frame.Y)
+		return b.keepCover(ctx, req.Id, prepared, err, out)
+	case *wire.Request_ViewCover:
 		if b.room.CoverURL == "" {
 			return errors.New(i18n.T(i18n.TUIStatusCoverMissing))
 		}
@@ -259,22 +278,22 @@ func (b *backend) roomCommand(ctx context.Context, req *wire.Request, out *wire.
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		out.CoverJpeg = preview
+		out.Result = &wire.Reply_Image{Image: preview}
 		return nil
-	case wire.Action_UPLOAD_COVER:
-		return b.uploadCover(ctx, req, out)
-	case wire.Action_STREAM_INFO:
+	case *wire.Request_UploadCover:
+		return b.uploadCover(ctx, c.UploadCover, out)
+	case *wire.Request_StreamInfo:
 		if b.stream == nil || !b.room.Live {
 			return errors.New(i18n.T(i18n.TUIStatusStreamUnavailable))
 		}
-		out.Stream = &wire.Stream{Address: b.stream.Address, Key: b.stream.Key, Protocol: b.stream.Protocol}
+		out.Result = &wire.Reply_Stream{Stream: &wire.Stream{Address: b.stream.Address, Key: b.stream.Key, Protocol: b.stream.Protocol}}
 		return nil
-	case wire.Action_START_LIVE:
+	case *wire.Request_StartLive:
 		if b.room.Live {
 			return errors.New(i18n.T(i18n.TUILiveOnline))
 		}
 		return b.startLive(ctx, req.Id, out)
-	case wire.Action_STOP_LIVE:
+	case *wire.Request_StopLive:
 		if !b.room.Live {
 			return errors.New(i18n.T(i18n.TUILiveOffline))
 		}
@@ -283,7 +302,7 @@ func (b *backend) roomCommand(ctx context.Context, req *wire.Request, out *wire.
 			return err
 		}
 		b.room.Live, b.stream, b.claim = false, nil, liveUnclaimed
-		out.Room = b.roomSnapshot()
+		out.State.Room = b.roomSnapshot()
 		out.Notice = i18n.T(i18n.TUILogLiveStopped)
 		if result.OBSStopped {
 			out.Notice = i18n.T(i18n.TUILogLiveOBSStopped)
@@ -300,18 +319,19 @@ func (b *backend) loadCategories(ctx context.Context, out *wire.Reply) error {
 		return err
 	}
 	b.areas = catalog.All
-	out.Areas = make([]*wire.Area, 0, len(catalog.All))
+	areas := make([]*wire.Area, 0, len(catalog.All))
 	recent := make(map[int64]bool, len(catalog.Recent))
 	for _, area := range catalog.Recent {
 		recent[area.ID] = true
-		out.Areas = append(out.Areas, &wire.Area{Id: area.ID, Name: area.Name, Parent: area.Parent, Recent: true})
+		areas = append(areas, &wire.Area{Id: area.ID, Name: area.Name, Parent: area.Parent, Recent: true})
 	}
 	for _, area := range catalog.All {
 		if !recent[area.ID] {
-			out.Areas = append(out.Areas, &wire.Area{Id: area.ID, Name: area.Name, Parent: area.Parent})
+			areas = append(areas, &wire.Area{Id: area.ID, Name: area.Name, Parent: area.Parent})
 		}
 	}
-	if len(out.Areas) == 0 {
+	out.Result = &wire.Reply_Areas{Areas: &wire.Areas{Entries: areas}}
+	if len(areas) == 0 {
 		out.Notice = i18n.T(i18n.TUIStatusNoEntries)
 	} else if catalog.HistoryErr != nil {
 		out.Notice = i18n.T(i18n.TUILogRecentCategoriesFailed) + catalog.HistoryErr.Error()
@@ -327,7 +347,7 @@ func (b *backend) setArea(ctx context.Context, id int64, out *wire.Reply) error 
 		applied, err := b.session.SetArea(ctx, b.client, b.room.ID, area)
 		if applied != nil {
 			b.room.AreaID, b.room.AreaName, b.room.ParentName = area.ID, area.Name, area.Parent
-			out.Room = b.roomSnapshot()
+			out.State.Room = b.roomSnapshot()
 			out.Notice = fmt.Sprintf(i18n.T(i18n.TUILogOperationSucceeded), i18n.T(i18n.TUIOperationUpdateCategory))
 		}
 		return err
@@ -335,55 +355,43 @@ func (b *backend) setArea(ctx context.Context, id int64, out *wire.Reply) error 
 	return errors.New(i18n.T(i18n.BiliCategoryInvalid))
 }
 
-func (b *backend) prepareCover(ctx context.Context, req *wire.Request, out *wire.Reply) error {
-	var prepared *coverimage.Prepared
-	var err error
-	if req.Action == wire.Action_REFRAME_COVER {
-		if b.cover.draft == nil || req.OperationId != b.cover.id || req.Framing == nil {
-			return errors.New(i18n.T(i18n.TUICoverEmpty))
-		}
-		frame := req.Framing
-		prepared, err = b.cover.draft.Reframe(ctx, int(frame.Zoom), frame.X, frame.Y)
-	} else {
-		if strings.TrimSpace(req.Path) == "" {
-			return errors.New(i18n.T(i18n.TUIValidationImagePath))
-		}
-		prepared, err = coverimage.PrepareJPEG(ctx, req.Path)
-	}
+// 新图和取景都在成功后才替换草稿，失败时仍能操作窗口里显示的上一帧。
+func (b *backend) keepCover(ctx context.Context, id uint64, prepared *coverimage.Prepared, err error, out *wire.Reply) error {
 	if err != nil {
 		return err
 	}
 	if err = ctx.Err(); err != nil {
 		return err
 	}
-	// 新图和取景都在成功后才替换草稿，失败时仍能操作窗口里显示的上一帧。
-	b.cover = coverOperation{id: req.Id, draft: prepared}
+	b.cover = coverOperation{id: id, draft: prepared}
 	zoom, x, y := prepared.Framing()
-	out.Framing = &wire.Framing{
-		Zoom: int32(zoom), X: x, Y: y,
-		SourceWidth: int32(prepared.SourceWidth), SourceHeight: int32(prepared.SourceHeight),
-	}
-	out.OperationId, out.CoverJpeg = req.Id, prepared.JPEG
+	out.Result = &wire.Reply_Cover{Cover: &wire.Cover{
+		Id: id, Jpeg: prepared.JPEG,
+		Framing: &wire.Framing{
+			Zoom: int32(zoom), X: x, Y: y,
+			SourceWidth: int32(prepared.SourceWidth), SourceHeight: int32(prepared.SourceHeight),
+		},
+	}}
 	return nil
 }
 
-func (b *backend) uploadCover(ctx context.Context, req *wire.Request, out *wire.Reply) error {
-	if b.cover.draft == nil || req.OperationId != b.cover.id {
+func (b *backend) uploadCover(ctx context.Context, id uint64, out *wire.Reply) error {
+	if b.cover.draft == nil || id != b.cover.id {
 		return errors.New(i18n.T(i18n.TUICoverEmpty))
 	}
 	update, err := b.client.UploadCover(ctx, b.cover.draft)
 	if !app.ApplyCover(b.room, update, err) {
-		out.OperationId = b.cover.id
+		out.Result = &wire.Reply_Cover{Cover: &wire.Cover{Id: b.cover.id}}
 		return err
 	}
 	b.cover = coverOperation{}
 	b.cancelThumbnail()
 	// 已发布后无需等 CDN 回源，缩略图也不应占用完整预览的像素内存。
-	out.Thumbnail, _ = coverPreview(update.Preview, thumbnailWidth, thumbnailHeight)
-	if len(out.Thumbnail) != 0 {
+	if thumbnail, _ := coverPreview(update.Preview, thumbnailWidth, thumbnailHeight); len(thumbnail) != 0 {
+		out.Result = &wire.Reply_Image{Image: thumbnail}
 		b.thumbnail.url = update.URL
 	}
-	out.Room = b.roomSnapshot()
+	out.State.Room = b.roomSnapshot()
 	out.Notice = i18n.T(i18n.TUILogCoverSubmitted) + b.room.CoverStatus
 	return err
 }
@@ -403,15 +411,14 @@ func (b *backend) startLive(ctx context.Context, id uint64, out *wire.Reply) err
 		if err != nil {
 			return err
 		}
-		out.OperationId = id
 		// ResolveFace 仅返回经过域名和 HTTPS 校验的哔哩哔哩验证页。
-		out.Login = &wire.Login{QrPng: image, Verification: true, Url: link}
+		out.Result = loginResult(&wire.Login{Id: id, Step: &wire.Login_Verification{Verification: &wire.Verification{QrPng: image, Url: link}}})
 		out.Notice = i18n.T(i18n.TUIStatusIdentityRequired)
 		return nil
 	}
 	if stream, started := result.ApplyStart(b.room, err); started {
 		b.stream, b.claim = stream, liveClaimed
-		out.Room = b.roomSnapshot()
+		out.State.Room = b.roomSnapshot()
 		out.Notice = i18n.T(i18n.TUILogLiveStarted)
 	} else if bili.Uncertain(err) {
 		b.claim = liveUncertain

@@ -1,5 +1,8 @@
 use crate::{Action, Client, Quit, Shell, tr};
-use arcana_bridge::{Outputs, OverlayOffset, Reply, Request, SubmitError, WindowState};
+use arcana_bridge::{
+    HostFrame, Launch, Outputs, OverlayMoved, Request, State, SubmitError, Unit, WindowState,
+    host_frame, push, request::Command,
+};
 use gpui_kit::{component::WindowExt, *};
 use std::{cell::RefCell, mem, rc::Rc};
 
@@ -28,13 +31,13 @@ pub(crate) struct Desktop {
     exit: Rc<RefCell<Exit>>,
     pub(super) available: bool,
     unlock: Option<(u64, Outputs)>,
-    offset: Option<OverlayOffset>,
+    offset: Option<OverlayMoved>,
 }
 
 impl Global for Desktop {}
 
 impl Desktop {
-    pub(super) fn start(client: Client, bootstrap: Reply, exit: Rc<RefCell<Exit>>, cx: &mut App) {
+    pub(super) fn start(client: Client, bootstrap: Launch, exit: Rc<RefCell<Exit>>, cx: &mut App) {
         let events = client.events();
         let state = bootstrap
             .window
@@ -52,7 +55,7 @@ impl Desktop {
             },
             quit_after_restore: bootstrap.request_quit,
             exit,
-            available: bootstrap.tray_available.unwrap_or(false),
+            available: bootstrap.tray_available,
             unlock: state.outputs.map(|draft| (state.unlock_id, draft)),
             offset: None,
         });
@@ -113,7 +116,7 @@ impl Desktop {
                         .update
                         .restore(state.update_url, state.update_result);
                     if initial {
-                        shell.request(Action::Initialize, cx);
+                        shell.request(Command::Initialize, cx);
                     } else {
                         shell.restore_snapshot(cx);
                     }
@@ -125,9 +128,9 @@ impl Desktop {
             });
             drop(view);
             // 先登记窗口并提交首个命令，再按原顺序消费开窗期间积压的控制消息。
-            while let Ok(reply) = events.recv().await {
+            while let Ok(frame) = events.recv().await {
                 let releasing = cx.update(|cx| {
-                    Self::receive(*reply, cx);
+                    Self::receive(frame, cx);
                     cx.global::<Self>().releasing()
                 });
                 if !releasing {
@@ -138,7 +141,7 @@ impl Desktop {
                 let queued = events.len();
                 for _ in 0..queued {
                     let Ok(next) = events.try_recv() else { break };
-                    cx.update(|cx| Self::receive(*next, cx));
+                    cx.update(|cx| Self::receive(next, cx));
                 }
                 if !events.is_closed() {
                     cx.update(Self::finish_release);
@@ -204,7 +207,7 @@ impl Desktop {
                 return;
             }
             // 宿主接收交接快照后才取消弹幕页订阅。切换被拒绝时保留页面和输入草稿。
-            shell.request(Action::ReleaseWindow, cx);
+            shell.request(Command::ReleaseWindow, cx);
             if shell.pending.is_some() {
                 cx.global_mut::<Self>().mode = Mode::Releasing;
                 cx.notify();
@@ -218,7 +221,7 @@ impl Desktop {
         }
         // 不占用单飞锁，原请求仍有回执。必须先撤回交接，再允许用户发下一条命令。
         let request = Request {
-            action: Action::CancelRelease as i32,
+            command: Some(Command::CancelRelease(Unit {})),
             generation: shell.generation,
             ..Default::default()
         };
@@ -254,7 +257,7 @@ impl Desktop {
             shell.preferences.update.snapshot(&mut state);
             shell.outputs.snapshot_unlock(&mut state);
             let request = Request {
-                window: Some(state),
+                command: Some(Command::Handoff(state)),
                 generation: shell.generation,
                 ..Default::default()
             };
@@ -320,17 +323,23 @@ impl Desktop {
         cx.global_mut::<Self>().client.submit(req)
     }
 
-    fn receive(mut reply: Reply, cx: &mut App) {
-        let d = cx.global::<Self>();
-        if d.mode == Mode::Closing {
+    fn receive(frame: HostFrame, cx: &mut App) {
+        if cx.global::<Self>().mode == Mode::Closing {
             return;
         }
-        if reply.id == 0 {
-            if reply.generation != 0 && reply.generation != d.generation {
-                return;
+        let push = match frame.body {
+            Some(host_frame::Body::Reply(reply)) => {
+                return Self::with_main(cx, |shell, window, cx| shell.receive(*reply, window, cx));
             }
-            if let Some(available) = reply.tray_available {
-                let d = cx.global_mut::<Self>();
+            Some(host_frame::Body::Push(push)) => push,
+            _ => return,
+        };
+        let d = cx.global_mut::<Self>();
+        if push.generation != 0 && push.generation != d.generation {
+            return;
+        }
+        match push.body {
+            Some(push::Body::TrayAvailable(available)) => {
                 d.available = available;
                 if !available && d.releasing() {
                     Self::with_main(cx, |shell, _, cx| {
@@ -340,53 +349,58 @@ impl Desktop {
                 }
                 cx.refresh_windows();
             }
-            if reply.request_quit {
-                Self::request_quit(cx);
-                return;
+            Some(push::Body::RequestQuit(_)) => Self::request_quit(cx),
+            Some(push::Body::EnterLite(_)) => Self::enter_lite(cx),
+            // 恢复期间主窗口尚无解锁状态，拖动结果留到恢复回执后应用。
+            Some(push::Body::OverlayMoved(moved)) if d.restoring() => {
+                if d.offset.is_none()
+                    && d.unlock
+                        .as_ref()
+                        .is_some_and(|(id, _)| *id == moved.unlock_id)
+                {
+                    d.offset = Some(moved);
+                }
             }
-            if reply.enter_lite {
-                Self::enter_lite(cx);
-                return;
-            }
-            let d = cx.global_mut::<Self>();
-            if d.restoring()
-                && let Some(offset) = reply.overlay_offset.take()
-                && d.unlock
-                    .as_ref()
-                    .is_some_and(|(id, _)| *id == reply.operation_id)
-                && d.offset.is_none()
-            {
-                d.offset = Some(offset);
-            }
+            _ => Self::with_main(cx, |shell, window, cx| shell.receive_push(push, window, cx)),
         }
-        Self::with_main(cx, |shell, window, cx| shell.receive(reply, window, cx));
     }
 
     // 恢复报错也可能带回新代次。重试使用它，但不从残缺快照推断退出归属。
-    pub(crate) fn restore_failed(shell: &mut Shell, reply: &Reply, cx: &mut App) {
+    pub(crate) fn restore_failed(
+        shell: &mut Shell,
+        generation: u64,
+        room_cleared: bool,
+        cx: &mut App,
+    ) {
         let d = cx.global_mut::<Self>();
-        if reply.generation > d.generation || reply.room_cleared {
-            d.generation = d.generation.max(reply.generation);
+        if generation > d.generation || room_cleared {
+            d.generation = d.generation.max(generation);
             shell.generation = d.generation;
             d.unlock = None;
             d.offset = None;
         }
     }
 
-    pub(crate) fn confirm(shell: &mut Shell, action: Action, reply: &Reply, cx: &mut App) {
+    pub(crate) fn confirm(
+        shell: &mut Shell,
+        action: Action,
+        generation: u64,
+        state: &State,
+        cx: &mut App,
+    ) {
         let d = cx.global_mut::<Self>();
-        if d.generation != reply.generation || reply.room_cleared {
+        if d.generation != generation || state.room_cleared {
             d.unlock = None;
             d.offset = None;
             shell.outputs.clear_unlock();
         }
-        d.generation = reply.generation;
-        d.controlled_live = reply.exit_controls_live;
+        d.generation = generation;
+        d.controlled_live = state.exit_controls_live;
         if action == Action::RestoreWindow
             && let Some((id, draft)) = d.unlock.take()
         {
             let offset = d.offset.take();
-            if crate::outputs::same_unlock_geometry(&draft, reply.outputs.as_ref().unwrap()) {
+            if crate::outputs::same_unlock_geometry(&draft, state.outputs.as_ref().unwrap()) {
                 shell.outputs.restore_unlock(id, offset);
             }
         }

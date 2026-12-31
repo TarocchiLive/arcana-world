@@ -10,17 +10,7 @@ impl Shell {
             displays: original.displays.clone(),
             ..Default::default()
         };
-        self.submit(
-            Request {
-                action: Action::ChooseDisplays as i32,
-                outputs: Some(api::Outputs {
-                    overlay: Some(selection),
-                    ..Default::default()
-                }),
-                ..Default::default()
-            },
-            cx,
-        );
+        self.submit(Command::ChooseDisplays(selection), cx);
     }
 
     pub(super) fn pick_displays(

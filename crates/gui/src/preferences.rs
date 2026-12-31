@@ -4,7 +4,7 @@ mod guide;
 use std::rc::Rc;
 
 use crate::{Action, Page, Shell, dialogs::confirm, ui::*};
-use arcana_bridge::{Reply, Request};
+use arcana_bridge::{Reply, State, Unit, request::Command};
 use form::Draft;
 use gpui_kit::{
     component::{
@@ -54,15 +54,6 @@ impl UpdateInfo {
         state.update_url = self.url.clone();
         state.update_result = self.result.to_string();
     }
-
-    fn accept(&mut self, reply: &mut Reply) {
-        let result = if reply.error.is_empty() {
-            reply.notice.clone()
-        } else {
-            reply.error.clone()
-        };
-        self.restore(std::mem::take(&mut reply.update_url), result);
-    }
 }
 
 impl Shell {
@@ -70,26 +61,35 @@ impl Shell {
         &mut self,
         action: Action,
         reply: &mut Reply,
+        state: &mut State,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let state = &mut self.preferences;
+        let preferences = &mut self.preferences;
         match action {
             // 启动监听失败时，已读取的设置仍有效。
             Action::Initialize | Action::RestoreWindow | Action::ResetSettings => {
-                if let Some(settings) = reply.settings.take() {
-                    state.draft = Some(Draft::new(settings, window, cx));
+                if let Some(settings) = state.settings.take() {
+                    preferences.draft = Some(Draft::new(settings, window, cx));
                 }
             }
             Action::SaveSettings | Action::SaveObsPassword | Action::SaveBroadcastToken => {
-                if let Some(draft) = &mut state.draft {
-                    draft.finish(reply, window, cx);
+                if let Some(draft) = &mut preferences.draft {
+                    let failed = !reply.error.is_empty();
+                    draft.finish(failed, state.settings.take(), window, cx);
                 }
             }
+            Action::CheckUpdate => {
+                let job = state.job.take().unwrap_or_default();
+                let update = job.update.unwrap_or_default();
+                let text = [&reply.error, &job.error, &update.text]
+                    .into_iter()
+                    .find(|text| !text.is_empty())
+                    .cloned()
+                    .unwrap_or_default();
+                preferences.update.restore(update.url, text);
+            }
             _ => {}
-        }
-        if action == Action::CheckUpdate || !reply.update_url.is_empty() {
-            state.update.accept(reply);
         }
     }
 
@@ -209,7 +209,7 @@ impl Shell {
                         button("settings-check-update", crate::tr("立即检查", "Check now"))
                             .disabled(busy)
                             .on_click(cx.listener(|shell, _, _, cx| {
-                                shell.request(Action::CheckUpdate, cx);
+                                shell.request(Command::CheckUpdate, cx);
                             })),
                     )
                     .when(!state.update.url.is_empty(), |line| {
@@ -247,10 +247,7 @@ impl Shell {
                         crate::tr("重置偏好设置？", "Reset preferences?"),
                         crate::tr("将重置代理、广播、推流协议、退出行为、浮层和语音播报等偏好，丢弃相关设置中未保存的修改。保留账号、OBS 配置、屏蔽词和本地模型。", "Reset proxy, broadcast, streaming protocol, exit, overlay and speech preferences. Unsaved changes will be discarded. Accounts, OBS settings, block words and local models are kept."),
                         crate::tr("重置设置", "Reset settings"), window, cx,
-                        |shell, cx| shell.submit(Request {
-                            action: Action::ResetSettings as i32,
-                            ..Default::default()
-                        }, cx),
+                        |shell, cx| shell.submit(Command::ResetSettings(Unit {}), cx),
                     );
                 })),
             ))
@@ -294,11 +291,7 @@ impl Shell {
                         window.refresh();
                         return false;
                     }
-                    shell.update(cx, |shell, cx| shell.submit(Request {
-                        action: Action::ClearData as i32,
-                        confirmation: CLEAR_CONFIRMATION.into(),
-                        ..Default::default()
-                    }, cx))
+                    shell.update(cx, |shell, cx| shell.submit(Command::ClearData(CLEAR_CONFIRMATION.into()), cx))
                 })
         });
     }

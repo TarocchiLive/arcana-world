@@ -1,13 +1,129 @@
-use crate::{Action, Desktop, Shell, tr};
-use arcana_bridge::{Request, SubmitError};
+use crate::{Desktop, Shell, tr};
+use arcana_bridge::{Request, SubmitError, Unit, request::Command};
 use gpui_kit::Context;
+
+// 在途命令的种类，只用于单飞锁和回执分派。
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Action {
+    Initialize,
+    RestoreWindow,
+    ReleaseWindow,
+    CancelRelease,
+    Handoff,
+    Quit,
+    Cancel,
+    SetChatVisible,
+    Login,
+    PollLogin,
+    LoginLink,
+    ConfirmLogin,
+    CancelLogin,
+    SwitchAccount,
+    DeleteAccount,
+    QueryRoom,
+    RefreshRoom,
+    SaveRoom,
+    Category,
+    SetArea,
+    StreamInfo,
+    StartLive,
+    StopLive,
+    Cover,
+    ReframeCover,
+    ViewCover,
+    UploadCover,
+    CancelCover,
+    ConnectObs,
+    DisconnectObs,
+    SaveSettings,
+    ResetSettings,
+    ClearData,
+    SaveTheme,
+    SaveBlocklist,
+    SaveObsPassword,
+    SaveBroadcastToken,
+    CheckUpdate,
+    SaveOutputs,
+    ChooseDisplays,
+    PreviewOverlay,
+    UnlockOverlay,
+    PreviewVoice,
+    StopVoice,
+    InstallVoiceModel,
+    VerifyVoiceModel,
+    SaveVoiceKey,
+    SendChat,
+    ListViewers,
+    FindViewer,
+    ViewSpeaker,
+    ViewListed,
+    Moderate,
+}
+
+pub(crate) fn action(command: &Command) -> Action {
+    match command {
+        Command::Initialize(_) => Action::Initialize,
+        Command::RestoreWindow(_) => Action::RestoreWindow,
+        Command::ReleaseWindow(_) => Action::ReleaseWindow,
+        Command::CancelRelease(_) => Action::CancelRelease,
+        Command::Handoff(_) => Action::Handoff,
+        Command::Quit(_) => Action::Quit,
+        Command::Cancel(_) => Action::Cancel,
+        Command::ChatVisible(_) => Action::SetChatVisible,
+        Command::Login(_) => Action::Login,
+        Command::PollLogin(_) => Action::PollLogin,
+        Command::LoginLink(_) => Action::LoginLink,
+        Command::ConfirmLogin(_) => Action::ConfirmLogin,
+        Command::CancelLogin(_) => Action::CancelLogin,
+        Command::SwitchAccount(_) => Action::SwitchAccount,
+        Command::DeleteAccount(_) => Action::DeleteAccount,
+        Command::QueryRoom(_) => Action::QueryRoom,
+        Command::RefreshRoom(_) => Action::RefreshRoom,
+        Command::SaveRoom(_) => Action::SaveRoom,
+        Command::ListAreas(_) => Action::Category,
+        Command::SetArea(_) => Action::SetArea,
+        Command::StreamInfo(_) => Action::StreamInfo,
+        Command::StartLive(_) => Action::StartLive,
+        Command::StopLive(_) => Action::StopLive,
+        Command::OpenCover(_) => Action::Cover,
+        Command::ReframeCover(_) => Action::ReframeCover,
+        Command::ViewCover(_) => Action::ViewCover,
+        Command::UploadCover(_) => Action::UploadCover,
+        Command::CancelCover(_) => Action::CancelCover,
+        Command::ConnectObs(_) => Action::ConnectObs,
+        Command::DisconnectObs(_) => Action::DisconnectObs,
+        Command::SaveSettings(_) => Action::SaveSettings,
+        Command::ResetSettings(_) => Action::ResetSettings,
+        Command::ClearData(_) => Action::ClearData,
+        Command::SaveTheme(_) => Action::SaveTheme,
+        Command::SaveBlocklist(_) => Action::SaveBlocklist,
+        Command::SaveObsPassword(_) => Action::SaveObsPassword,
+        Command::SaveBroadcastToken(_) => Action::SaveBroadcastToken,
+        Command::CheckUpdate(_) => Action::CheckUpdate,
+        Command::SaveOutputs(_) => Action::SaveOutputs,
+        Command::ChooseDisplays(_) => Action::ChooseDisplays,
+        Command::PreviewOverlay(_) => Action::PreviewOverlay,
+        Command::UnlockOverlay(_) => Action::UnlockOverlay,
+        Command::PreviewVoice(_) => Action::PreviewVoice,
+        Command::StopVoice(_) => Action::StopVoice,
+        Command::InstallVoiceModel(_) => Action::InstallVoiceModel,
+        Command::VerifyVoiceModel(_) => Action::VerifyVoiceModel,
+        Command::SaveVoiceKey(_) => Action::SaveVoiceKey,
+        Command::SendChat(_) => Action::SendChat,
+        Command::ListViewers(_) => Action::ListViewers,
+        Command::FindViewer(_) => Action::FindViewer,
+        Command::ViewSpeaker(_) => Action::ViewSpeaker,
+        Command::ViewListed(_) => Action::ViewListed,
+        Command::Moderate(_) => Action::Moderate,
+    }
+}
 
 pub(super) fn action_label(action: Action) -> &'static str {
     match action {
-        Action::Invalid => tr("未知操作", "Unknown action"),
         Action::Initialize => tr("读取配置", "Load settings"),
         Action::RestoreWindow => tr("恢复主窗口", "Restore Main Window"),
-        Action::ReleaseWindow => tr("进入轻量模式", "Enter Lite Mode"),
+        Action::ReleaseWindow | Action::Handoff => tr("进入轻量模式", "Enter Lite Mode"),
+        Action::Quit => tr("退出", "Quit"),
         Action::Login => tr("扫码登录", "Sign in with QR"),
         Action::PollLogin => tr("等待扫码", "Wait for QR scan"),
         Action::CancelLogin | Action::CancelCover | Action::Cancel => tr("取消", "Cancel"),
@@ -44,7 +160,9 @@ pub(super) fn action_label(action: Action) -> &'static str {
         Action::ClearData => tr("清除应用数据", "Clear application data"),
         Action::SendChat => tr("发送弹幕", "Send chat message"),
         Action::ListViewers => tr("加载名单", "Load list"),
-        Action::SearchViewers => tr("查找用户", "Find user"),
+        Action::FindViewer | Action::ViewSpeaker | Action::ViewListed => {
+            tr("查找用户", "Find user")
+        }
         Action::Moderate => tr("更新名单", "Update list"),
         Action::PreviewOverlay => tr("更新示例预览", "Update preview"),
         Action::UnlockOverlay => tr("解锁浮层", "Unlock overlay"),
@@ -55,14 +173,39 @@ pub(super) fn action_label(action: Action) -> &'static str {
 }
 
 impl Shell {
-    pub(super) fn request(&mut self, action: Action, cx: &mut Context<Self>) {
-        self.submit(
-            Request {
-                action: action as i32,
+    // 无参数命令直接传变体构造器，如 `Command::QueryRoom`。
+    pub(super) fn request(&mut self, command: fn(Unit) -> Command, cx: &mut Context<Self>) {
+        self.submit(command(Unit {}), cx);
+    }
+
+    // 取消在途命令；扫码登录改为撤销整次登录。
+    pub(super) fn cancel(&mut self, cx: &mut Context<Self>) {
+        match self.pending {
+            Some((id, Action::Login)) => {
+                self.submit(Command::CancelLogin(id), cx);
+            }
+            Some((id, _)) => {
+                self.cancel_pending(id, cx);
+            }
+            None => {}
+        }
+    }
+
+    fn cancel_pending(&mut self, id: u64, cx: &mut Context<Self>) -> bool {
+        if !self.canceling {
+            let cancel = Request {
+                command: Some(Command::Cancel(id)),
                 ..Default::default()
-            },
-            cx,
-        );
+            };
+            if Desktop::submit(cancel, cx).is_err() {
+                return false;
+            }
+            self.canceling = true;
+            self.busy_delay = None;
+            self.status = tr("正在取消…", "Canceling…").into();
+            cx.notify();
+        }
+        true
     }
 
     // 提交锁立即生效。短操作不绘制整页禁用态，收到回执即丢弃计时任务。
@@ -73,14 +216,20 @@ impl Shell {
                 .is_some_and(|(_, action)| action != Action::PollLogin)
     }
 
-    pub(super) fn submit(&mut self, mut req: Request, cx: &mut Context<Self>) -> bool {
-        let mut action = req.action();
+    pub(super) fn submit(&mut self, command: Command, cx: &mut Context<Self>) -> bool {
+        let room_id = self.room.as_ref().map_or(0, |room| room.id);
+        self.submit_to(room_id, command, cx)
+    }
+
+    // room_id 为命令针对的直播间，宿主据此拒绝过期页面发出的房间命令。
+    pub(super) fn submit_to(
+        &mut self,
+        room_id: i64,
+        command: Command,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let action = action(&command);
         if let Some((id, active)) = self.pending {
-            if action == Action::Cancel && active == Action::Login {
-                action = Action::CancelLogin;
-                req.action = action as i32;
-                req.operation_id = id;
-            }
             let dismiss = matches!(
                 (action, active),
                 (
@@ -88,23 +237,9 @@ impl Shell {
                     Action::Login | Action::PollLogin | Action::LoginLink
                 )
             );
-            if dismiss
-                || action == Action::Cancel
-                || (action == Action::StopVoice && active == Action::PreviewVoice)
-            {
-                if !self.canceling {
-                    let cancel = Request {
-                        action: Action::Cancel as i32,
-                        operation_id: id,
-                        ..Default::default()
-                    };
-                    if Desktop::submit(cancel, cx).is_err() {
-                        return false;
-                    }
-                    self.canceling = true;
-                    self.busy_delay = None;
-                    self.status = tr("正在取消…", "Canceling…").into();
-                    cx.notify();
+            if dismiss || (action == Action::StopVoice && active == Action::PreviewVoice) {
+                if !self.cancel_pending(id, cx) {
+                    return false;
                 }
                 if !dismiss {
                     return true;
@@ -121,14 +256,14 @@ impl Shell {
                 }
                 return false;
             }
-        } else if action == Action::Cancel {
-            return false;
         }
-        req.generation = self.generation;
-        if req.room_id == 0 {
-            req.room_id = self.room.as_ref().map_or(0, |room| room.id);
-        }
-        match Desktop::submit(req, cx) {
+        let request = Request {
+            generation: self.generation,
+            room_id,
+            command: Some(command),
+            ..Default::default()
+        };
+        match Desktop::submit(request, cx) {
             Ok(id) => {
                 self.pending = Some((id, action));
                 self.canceling = false;

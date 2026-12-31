@@ -20,8 +20,6 @@ const (
 	NativeUnknownOutput    Key = "native.unknown_output"
 	NativeInvalidOverlay   Key = "native.invalid_overlay"
 	NativeInvalidTheme     Key = "native.invalid_theme"
-	NativeMissingWords     Key = "native.missing_words"
-	NativeMissingSettings  Key = "native.missing_settings"
 	NativeChooseVoice      Key = "native.choose_voice"
 	NativePublicFields     Key = "native.public_fields"
 	NativeInvalidEvent     Key = "native.invalid_event"
