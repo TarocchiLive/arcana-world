@@ -37,10 +37,11 @@ pub(super) struct Demo {
 
 impl Demo {
     pub(super) fn load(cfg: &mut Config) -> Result<Self> {
+        // 由 `make overlay-demo` 生成，`make check` 校验与 Go 模板一致。
         let mut data: &[u8] = if english() {
-            include_bytes!(concat!(env!("OUT_DIR"), "/en.bin"))
+            include_bytes!("../../demo/en.bin")
         } else {
-            include_bytes!(concat!(env!("OUT_DIR"), "/zh-CN.bin"))
+            include_bytes!("../../demo/zh-CN.bin")
         };
         let frame: OverlayFrame = read_frame(&mut data, &mut Vec::new(), OVERLAY_LIMIT)?;
         let Some(Body::Config(snapshot)) = frame.body else {

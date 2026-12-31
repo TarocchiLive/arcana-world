@@ -1,18 +1,13 @@
 use crate::{Mode, managed::Assets};
 use gpui_kit::gpui;
 use image::{DynamicImage, Frame, ImageFormat, ImageReader, Limits};
-use reqwest::{Client, redirect};
 use std::{
     cell::RefCell,
     collections::HashMap,
     io::Cursor,
     rc::Rc,
-    sync::{Arc, OnceLock},
+    sync::Arc,
     time::{Duration, Instant},
-};
-use tokio::{
-    runtime::{Builder, Runtime},
-    task::JoinHandle,
 };
 
 // 多屏共享解码结果；限制闲置图片的字节数，同时限制小图及失败记录的数量。
@@ -29,18 +24,7 @@ pub type Image = Arc<gpui::RenderImage>;
 pub(crate) struct Images {
     cache: Rc<RefCell<Cache>>,
     clock: u64,
-    source: Source,
-}
-
-enum Source {
-    Host(Assets),
-    Demo(Arc<DemoDownloader>),
-}
-
-#[derive(Default)]
-struct DemoDownloader {
-    runtime: OnceLock<Option<Runtime>>,
-    client: Arc<OnceLock<Option<Client>>>,
+    host: Option<Assets>,
 }
 
 #[derive(Default)]
@@ -67,10 +51,10 @@ impl Images {
         Self {
             cache: Default::default(),
             clock: 0,
-            source: match mode {
-                Mode::Managed(events) => Source::Host(events.assets.clone()),
-                // 独立模式只有内置演示会生成图片，命令行和标准输入仅能提供文字。
-                Mode::Standalone | Mode::List => Source::Demo(Default::default()),
+            host: match mode {
+                Mode::Managed(events) => Some(events.assets.clone()),
+                // 独立模式不联网，所有图片按不可用处理。
+                Mode::Standalone | Mode::List => None,
             },
         }
     }
@@ -85,6 +69,7 @@ impl Images {
         if key.is_empty() || key.len() > 2048 {
             return None;
         }
+        let host = self.host.as_ref()?;
         let mut cache = self.cache.borrow_mut();
         self.clock += 1;
         if let Some(entry) = cache.entries.get_mut(key) {
@@ -102,7 +87,14 @@ impl Images {
             return None;
         }
         let key = cache.reserve(key);
-        let task = self.source.start(key.clone(), cx.background_executor());
+        // 管道读写与像素处理都在 GPUI 后台执行，互不阻塞。
+        let task = {
+            let host = host.clone();
+            let key = key.clone();
+            let timer = cx.background_executor().clone();
+            cx.background_executor()
+                .spawn(async move { decode(host.load(key, &timer).await?) })
+        };
         cache.entries.insert(
             key.clone(),
             Entry {
@@ -184,91 +176,6 @@ impl Cache {
         }
         true
     }
-}
-
-impl Source {
-    // 两种来源共用 GPUI 后台解码，管道读写、网络和像素处理互不阻塞。
-    fn start(
-        &self,
-        key: Arc<str>,
-        executor: &gpui::BackgroundExecutor,
-    ) -> gpui::Task<Option<Image>> {
-        match self {
-            Self::Host(host) => {
-                let host = host.clone();
-                let timer = executor.clone();
-                executor.spawn(async move { decode(host.load(key, &timer).await?) })
-            }
-            Self::Demo(downloader) => {
-                let downloader = downloader.clone();
-                executor.spawn(async move {
-                    let task = downloader.start(key)?;
-                    drop(downloader);
-                    decode(task.await.ok()??)
-                })
-            }
-        }
-    }
-}
-
-impl DemoDownloader {
-    fn start(&self, url: Arc<str>) -> Option<JoinHandle<Option<Vec<u8>>>> {
-        let runtime = self
-            .runtime
-            .get_or_init(|| {
-                Builder::new_multi_thread()
-                    .worker_threads(1)
-                    .max_blocking_threads(2)
-                    .thread_keep_alive(Duration::from_secs(2))
-                    .enable_all()
-                    .build()
-                    .ok()
-            })
-            .as_ref()?;
-        let client = self.client.clone();
-        Some(runtime.spawn(async move {
-            // 首次读取系统根证书也放到后台，所有图片复用同一连接池。
-            let client = client.get_or_init(http_client).as_ref()?;
-            download(client, &url).await
-        }))
-    }
-}
-
-impl Drop for DemoDownloader {
-    fn drop(&mut self) {
-        // 窗口关闭时取消网络请求，不在主线程等待系统解析。
-        if let Some(runtime) = self.runtime.take().flatten() {
-            runtime.shutdown_background();
-        }
-    }
-}
-
-fn http_client() -> Option<Client> {
-    Client::builder()
-        .https_only(true)
-        .redirect(redirect::Policy::none())
-        .pool_max_idle_per_host(1)
-        .pool_idle_timeout(Duration::from_secs(15))
-        .connect_timeout(Duration::from_secs(3))
-        .timeout(Duration::from_secs(8))
-        .build()
-        .ok()
-}
-
-async fn download(client: &Client, url: &str) -> Option<Vec<u8>> {
-    let mut response = client.get(url).send().await.ok()?;
-    let size = response.content_length().unwrap_or_default();
-    if !response.status().is_success() || size > MAX_BYTES as u64 {
-        return None;
-    }
-    let mut bytes = Vec::with_capacity(size as usize);
-    while let Some(chunk) = response.chunk().await.ok()? {
-        if chunk.len() > MAX_BYTES - bytes.len() {
-            return None;
-        }
-        bytes.extend_from_slice(&chunk);
-    }
-    Some(bytes)
 }
 
 fn decode(bytes: Vec<u8>) -> Option<Image> {

@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := all
-.PHONY: all gui overlay tts tts-graphs check check-rust proto clean
+.PHONY: all gui overlay tts tts-graphs check check-rust proto overlay-demo clean
 
 OUT_DIR ?= bin
 
@@ -11,6 +11,10 @@ check:
 	go vet ./...
 	go vet -tags ttssmoke ./internal/tts
 	CGO_ENABLED=1 go vet -tags nativegui ./cmd/arcana-world ./internal/desktop ./internal/tray
+	@demo=$$(mktemp -d) && trap 'rm -rf "$$demo"' EXIT && \
+		CGO_ENABLED=0 go run crates/overlay/preview.go "$$demo" && \
+		{ diff -r "$$demo" crates/overlay/demo || \
+		{ echo 'crates/overlay/demo is stale; run make overlay-demo' >&2; exit 1; }; }
 
 proto:
 	protoc -I protocol --go_out=paths=source_relative:internal/ipc/wire \
@@ -19,6 +23,9 @@ proto:
 		--prost_opt=boxed=.native.HostFrame.body.reply \
 		--prost_opt=boxed=.native.Push.body.job \
 		--prost_out=crates/bridge/src protocol/*.proto
+
+overlay-demo:
+	CGO_ENABLED=0 go run crates/overlay/preview.go crates/overlay/demo
 
 tts-graphs:
 	python3 scripts/fetch-tts-graphs.py

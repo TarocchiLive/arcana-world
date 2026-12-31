@@ -16,12 +16,23 @@ const (
 
 func component(backend Backend) string { return "overlay-" + string(backend) }
 
-// WriteDemo 仅供构建时打包内置示例。独立窗口没有宿主，保留示例的公开素材地址。
+// WriteDemo 生成随源码提交的内置示例。独立窗口没有宿主可提供图片，因此不写素材标识。
 func WriteDemo(w io.Writer, text, roles string, rows []*wire.OverlayMessage, palette *[8]string) error {
 	cfg := DefaultConfig()
 	cfg.Text, cfg.TextRoles = text, roles
 	for i, row := range rows {
-		row.Line = int32(i)
+		row.Line, row.Emotes = int32(i), nil
+		if row.Sender != nil {
+			row.Sender.Avatar = ""
+		}
+		switch event := row.Event.(type) {
+		case *wire.OverlayMessage_Gift:
+			event.Gift.Item.Icon = ""
+		case *wire.OverlayMessage_MysteryBox:
+			event.MysteryBox.Box.Icon, event.MysteryBox.Reward.Icon = "", ""
+		case *wire.OverlayMessage_Membership:
+			event.Membership.Icon = ""
+		}
 	}
 	cfg.ChatMessages = &chatMessages{rows: rows, cardPalette: palette}
 	return writeConfig(new(ipc.Encoder), w, cfg)
