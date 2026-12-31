@@ -1,23 +1,20 @@
 # GNOME 精美浮层
 
-GNOME Wayland 不提供 layer-shell 协议，精美浮层需要配套的 GNOME Shell 扩展才能固定位置并保持在其他窗口之上。扩展只管理窗口的位置和层级，画面和动效与其他桌面一致。
-
-原生浮层不支持 GNOME Wayland，两种浮层都不支持 X11 会话。
-
-返回 [Arcana World Overlay](../cmd/arcana-world-overlay/README.md)。
+GNOME Wayland 下请选择[精美浮层](../cmd/arcana-world-overlay/README.md#开启浮层)，安装配套扩展来固定窗口位置并置顶。X11 会话无需扩展。
 
 ## 适用版本
 
-扩展支持 GNOME 45 至 51，其中 48.7 已实测。其余版本对照 [GNOME 扩展迁移文档](https://gjs.guide/extensions/upgrading/gnome-shell-45.html)和 Mutter 接口核对，未发现影响本扩展的变化。GNOME 44 及更早版本的扩展格式不同，不受支持。
+GNOME Shell 45–51。请用登录桌面的账号安装和启用扩展。
 
 ## 安装
 
-扩展位于 Linux 发行包和源码仓库的 `extensions/gnome/arcana-overlay@arcana-world`。在解压目录或项目根目录执行：
+在 Linux 发行包解压目录或项目根目录执行：
 
 ```sh
 dest="${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/arcana-overlay@arcana-world"
 mkdir -p "$dest"
-cp extensions/gnome/arcana-overlay@arcana-world/{metadata.json,extension.js} "$dest/"
+src=extensions/gnome/arcana-overlay@arcana-world
+cp "$src/metadata.json" "$src/extension.js" "$dest/"
 ```
 
 注销并重新登录 GNOME，然后启用扩展：
@@ -26,13 +23,9 @@ cp extensions/gnome/arcana-overlay@arcana-world/{metadata.json,extension.js} "$d
 gnome-extensions enable arcana-overlay@arcana-world
 ```
 
-之后在「弹幕浮层」页选择「精美浮层」并打开「浮层」开关即可。
-
 ## 使用说明
 
-- 浮层最终位置由 GNOME 决定，与顶栏重叠时可能被移到顶栏下方。
-- 同一时间只能运行一个精美浮层。
-- 锁屏或禁用扩展会关闭浮层。解锁或重新启用扩展后，关闭再打开「浮层」开关。
+在终端「弹幕浮层」或原生窗口「浮层 → 常规」选择「精美浮层」，开启后用「示例预览」检查位置。GNOME 可能将重叠的窗口移到顶栏下方。
 
 ## 更新与卸载
 
@@ -46,10 +39,11 @@ gnome-extensions uninstall arcana-overlay@arcana-world
 
 ## 常见问题
 
-错误信息显示在「弹幕浮层」页和「日志」页。
+查看终端「日志」或原生窗口「操作记录」，详情见数据目录的 `logs/arcana-world.log`。
 
 | 错误信息包含 | 处理 |
 | --- | --- |
+| `GNOME requires a connected session D-Bus` | 从已登录的图形桌面启动应用，检查当前用户的会话总线 |
 | `enable the Arcana Elegant GNOME Shell extension` | 扩展没有运行。确认已安装并重新登录，再执行启用命令 |
 | `An overlay owner is already active` | 已有一个精美浮层在运行，先关闭它 |
 | `extension disabled or service owner changed`、`extension disconnected` | 锁屏或扩展被禁用。恢复后关闭再打开「浮层」开关 |
@@ -57,4 +51,4 @@ gnome-extensions uninstall arcana-overlay@arcana-world
 
 ## 从源码构建
 
-用 `make overlay-qt` 构建精美浮层，Linux 需要 Qt DBus 开发组件，其余依赖见[从源码构建](building.md#浮层)。扩展是 JavaScript 源码，无需编译。
+用 `bash scripts/build.sh overlay-gpui` 构建精美浮层，依赖见[从源码构建](building.md#精美浮层)。扩展是 JavaScript 源码，无需编译。

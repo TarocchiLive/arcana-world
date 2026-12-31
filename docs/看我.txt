@@ -1,2 +1,13 @@
-Windows 用户可能因为系统版本问题，默认程序启动乱码，可以使用 arcana-world-webui 启动网页版。
-如果确实想用 TUI，可以自行搜索如何安装 Windows Terminal，并使用 Windows Terminal 启动 arcana-world。
+解压后保留 libexec 文件夹。在解压目录打开 PowerShell，选择一种界面：
+
+.\arcana-world.exe --gui    # 图形界面
+.\arcana-world.exe --tui    # 终端界面
+
+完全退出应用后，运行 .\arcana-world.exe --default-gui 将图形界面设为默认。
+
+Keep the libexec folder. Open PowerShell in the extracted folder and run:
+
+.\arcana-world.exe --gui    # Graphical interface
+.\arcana-world.exe --tui    # Terminal interface
+
+Quit the app, then run .\arcana-world.exe --default-gui to make the GUI the default.

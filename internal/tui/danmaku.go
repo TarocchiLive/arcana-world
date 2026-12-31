@@ -4,13 +4,11 @@ import (
 	"errors"
 	"time"
 
+	"arcana-world/internal/app"
 	"arcana-world/internal/danmaku"
 	"arcana-world/internal/i18n"
-	"arcana-world/internal/presentation"
 	tea "charm.land/bubbletea/v2"
 )
-
-const chatRefreshInterval = 500 * time.Millisecond
 
 type danmakuUI struct {
 	history               *danmaku.History
@@ -24,9 +22,7 @@ type danmakuUI struct {
 	sinceRoom             int64
 	sinceSequence         uint64
 	since                 time.Time
-	limit                 int
-	showOther             bool
-	blocklist             presentation.Blocklist
+	filter                app.ChatFilter
 	scrollToLatest, shown bool
 	historyBrowser        *chatHistoryBrowser
 }
@@ -35,9 +31,7 @@ type chatPageMsg struct {
 	request, revision uint64
 	entries           []danmaku.Event
 	err               error
-	limit             int
-	showOther         bool
-	blocklist         presentation.Blocklist
+	filter            app.ChatFilter
 	at                time.Time
 }
 
@@ -70,7 +64,7 @@ func (m *Model) closeChat() error {
 	return errors.Join(err, m.chat.history.Close())
 }
 func chatTickCmd() tea.Cmd {
-	return tea.Tick(chatRefreshInterval, func(time.Time) tea.Msg { return chatTick{} })
+	return tea.Tick(app.ChatRefreshInterval, func(time.Time) tea.Msg { return chatTick{} })
 }
 func (m *Model) updateChat() tea.Cmd {
 	if m.chat == nil {
@@ -81,8 +75,8 @@ func (m *Model) updateChat() tea.Cmd {
 		c.state = c.listener.Snapshot()
 	}
 	var read tea.Cmd
-	expired := len(c.entries) > 0 && c.entries[len(c.entries)-1].Time.Before(time.Now().Add(-24*time.Hour))
-	if !c.loaded || c.revision != c.state.Revision || c.limit != m.config.DanmakuLimit || c.showOther != m.config.DanmakuShowOther || !c.blocklist.Equal(m.config.Blocklist) || expired {
+	expired := len(c.entries) > 0 && c.entries[len(c.entries)-1].Time.Before(time.Now().Add(-app.ChatLifetime))
+	if !c.loaded || c.revision != c.state.Revision || !c.filter.Matches(&m.config) || expired {
 		read = m.readChat()
 	}
 	return tea.Batch(chatTickCmd(), read)
@@ -95,17 +89,16 @@ func (m *Model) readChat() tea.Cmd {
 	c.loading = true
 	c.request++
 	request, revision, h := c.request, c.state.Revision, c.history
-	limit, showOther, blocklist := m.config.DanmakuLimit, m.config.DanmakuShowOther, m.config.Blocklist
-	blocked := blocklist.DisplayMatcher()
-	if limit <= 0 {
-		limit = 30
+	filter := c.filter
+	if !filter.Matches(&m.config) {
+		filter = app.NewChatFilter(&m.config)
 	}
-	count := limit
+	count := filter.Limit
 	if !c.loaded {
-		count = min(10, count)
+		count = min(app.ChatInitialLimit, count)
 	}
 	at := time.Now()
-	start := at.Add(-24 * time.Hour)
+	start := at.Add(-app.ChatLifetime)
 	if c.since.After(start) {
 		start = c.since
 	}
@@ -115,9 +108,9 @@ func (m *Model) readChat() tea.Cmd {
 			if e.Time.Equal(since) && (e.RoomID < sinceRoom || e.RoomID == sinceRoom && e.Sequence < sinceSequence) {
 				return false
 			}
-			return chatEventVisible(e, showOther) && !blocked.Blocks(e)
+			return filter.Visible(e)
 		})
-		return chatPageMsg{request: request, revision: revision, entries: entries, err: err, limit: limit, showOther: showOther, blocklist: blocklist, at: at}
+		return chatPageMsg{request: request, revision: revision, entries: entries, err: err, filter: filter, at: at}
 	}
 }
 func (m *Model) applyChatPage(msg chatPageMsg) tea.Cmd {
@@ -126,7 +119,7 @@ func (m *Model) applyChatPage(msg chatPageMsg) tea.Cmd {
 		return nil
 	}
 	c.loading = false
-	if msg.limit != m.config.DanmakuLimit || msg.showOther != m.config.DanmakuShowOther || !msg.blocklist.Equal(m.config.Blocklist) {
+	if !msg.filter.Matches(&m.config) {
 		return m.readChat()
 	}
 	c.err = msg.err
@@ -168,7 +161,7 @@ func (m *Model) applyChatPage(msg chatPageMsg) tea.Cmd {
 		}
 	}
 	c.entries, c.revision, c.loaded = msg.entries, msg.revision, true
-	c.limit, c.showOther, c.blocklist = msg.limit, msg.showOther, msg.blocklist
+	c.filter = msg.filter
 	if mainReader {
 		reader.SetContent(m.chatEventsView(c.entries, reader.Width(), &c.speakerSpans))
 		reader.SetYOffset(max(0, offset))
@@ -187,13 +180,13 @@ func (m *Model) chatKey(key string) (bool, tea.Cmd) {
 		return true, m.openRoomMembers(true)
 	}
 	if key == "m" {
-		return true, m.openModeration(moderationAdmins)
+		return true, m.openModeration(app.Admins)
 	}
 	if key == "b" {
-		return true, m.openModeration(moderationBlocks)
+		return true, m.openModeration(app.Blocks)
 	}
 	if key == "s" {
-		return true, m.openModeration(moderationMutes)
+		return true, m.openModeration(app.Mutes)
 	}
 	if m.chat == nil {
 		return false, nil

@@ -1,0 +1,206 @@
+//go:build nativegui && cgo
+
+package desktop
+
+import (
+	"context"
+	"errors"
+	"strings"
+
+	"arcana-world/internal/app"
+	"arcana-world/internal/bili"
+	"arcana-world/internal/broadcast"
+	"arcana-world/internal/config"
+	"arcana-world/internal/domain"
+	"arcana-world/internal/i18n"
+	"arcana-world/internal/ipc/wire"
+)
+
+func (b *backend) settingsSnapshot() *wire.Settings {
+	c, o := b.store.Config(), b.store.Overrides()
+	if b.options.WebSocketAddr != "" {
+		c.WebSocketAddr, c.WebSocketEnabled = b.options.WebSocketAddr, true
+	}
+	hidden := strings.ContainsAny(c.Proxy, "@?#")
+	if hidden {
+		c.Proxy = ""
+	}
+	return &wire.Settings{
+		Theme:  c.GUITheme,
+		ObsUrl: c.OBSURL, AutoConnect: c.OBSAutoConnect, AutoStream: c.OBSAutoStream, Protocol: c.Protocol, Proxy: c.Proxy,
+		Broadcast: c.WebSocketEnabled, BroadcastAddr: c.WebSocketAddr, Listen: !c.DanmakuDisabled, OtherEvents: c.DanmakuShowOther, ChatLimit: int32(c.DanmakuLimit),
+		StopObs: !c.ExitOBSStopDisabled, StopLive: !c.ExitLiveStopDisabled, CheckUpdates: !c.UpdateCheckDisabled,
+		ProxyLocked: o.Proxy != nil, AutoConnectLocked: o.OBSAutoConnect != nil, AutoStreamLocked: o.OBSAutoStream != nil, BroadcastLocked: b.options.WebSocketAddr != "", ProxyHidden: hidden,
+	}
+}
+
+func (b *backend) words() *wire.Blocklist {
+	w := b.store.Config().Blocklist
+	return &wire.Blocklist{Global: w.Global, Tts: w.TTS}
+}
+
+func (b *backend) listen(addr string) (*broadcast.Server, error) {
+	if b.listener == nil {
+		return nil, errors.New(i18n.T(i18n.DanmakuError))
+	}
+	token, err := b.store.WebSocketToken()
+	if err != nil {
+		return nil, err
+	}
+	return app.ListenBroadcast(addr, token)
+}
+
+func (b *backend) changeSettings(ctx context.Context, r *wire.Request, out *wire.Reply) error {
+	sync := true
+	switch c := r.Command.(type) {
+	case *wire.Request_SaveTheme:
+		if c.SaveTheme != "" && c.SaveTheme != "light" && c.SaveTheme != "dark" {
+			return errors.New(i18n.T(i18n.NativeInvalidTheme))
+		}
+		cfg := b.store.Config()
+		cfg.GUITheme = c.SaveTheme
+		return b.store.SaveConfig(cfg)
+	case *wire.Request_SaveObsPassword:
+		status := b.obs.Snapshot().Status
+		if status.Active || status.Reconnecting || b.claim != liveUnclaimed {
+			return errors.New(i18n.T(i18n.TUIErrorOBSDestinationActive))
+		}
+		if err := b.session.SaveOBSSetting(ctx, func() error { return b.store.SetOBSSecret(c.SaveObsPassword) }); err != nil {
+			return err
+		}
+		sync = false
+	case *wire.Request_SaveBroadcastToken:
+		if err := b.store.SetWebSocketToken(c.SaveBroadcastToken); err != nil {
+			return err
+		}
+		if b.broadcast != nil {
+			b.broadcast.SetToken(c.SaveBroadcastToken)
+		}
+		sync = false
+	case *wire.Request_SaveBlocklist:
+		words, err := (domain.Blocklist{Global: c.SaveBlocklist.Global, TTS: c.SaveBlocklist.Tts}).Normalize()
+		if err != nil {
+			return err
+		}
+		if err = b.session.SaveBlocklist(ctx, words); err != nil {
+			return err
+		}
+		out.State.Blocklist = b.words()
+	case *wire.Request_ResetSettings:
+		client, err := b.session.ResetSettings(ctx, b.verified)
+		if err != nil {
+			return err
+		}
+		b.replaceClient(client, out.State)
+		b.voiceEnabled = b.options.TTS != nil && *b.options.TTS
+		if b.options.WebSocketAddr == "" && b.broadcast != nil {
+			b.replaceBroadcast(nil)
+		}
+		out.State.Settings = b.settingsSnapshot()
+		out.State.Outputs = b.outputsSnapshot()
+		out.Notice = i18n.T(i18n.TUISettingsResetDone)
+	case *wire.Request_SaveSettings:
+		if err := b.saveSettings(ctx, c.SaveSettings, out.State); err != nil {
+			return err
+		}
+		out.State.Settings = b.settingsSnapshot()
+	}
+	if out.Notice == "" {
+		out.Notice = i18n.T(i18n.TUILogSettingsSaved)
+	}
+	if !sync {
+		return nil
+	}
+	if err := b.syncFeed(); err != nil {
+		out.Notice += " · " + err.Error()
+	}
+	return nil
+}
+
+func (b *backend) replaceClient(client *bili.Client, out *wire.State) {
+	b.session.Release(b.client)
+	b.client = client
+	b.invalidateRoom()
+	b.room = nil
+	b.generation++
+	out.RoomCleared = true
+	out.Identity = b.identity()
+}
+
+func (b *backend) replaceBroadcast(server *broadcast.Server) {
+	old := b.broadcast
+	b.broadcast = server
+	b.syncBroadcast(b.store.Config().Blocklist)
+	if old != nil {
+		if err := old.Close(); err != nil {
+			logger.Warn("broadcast close failed", "err", err)
+		}
+	}
+}
+
+func (b *backend) applySettings(c *config.Config, in *wire.Settings) error {
+	if !app.ValidOBSURL(in.ObsUrl) {
+		return errors.New(i18n.T(i18n.TUIValidationOBSURL))
+	}
+	if c.OBSURL != in.ObsUrl {
+		status := b.obs.Snapshot().Status
+		if b.claim != liveUnclaimed || status.Active || status.Reconnecting {
+			return errors.New(i18n.T(i18n.TUIErrorOBSDestinationActive))
+		}
+	}
+	switch in.Protocol {
+	case "rtmp", "srt", "srt-fallback", "rtmpsrt":
+	default:
+		return errors.New(i18n.T(i18n.BiliStreamProtocolInvalid))
+	}
+	if !app.ValidChatLimit(int(in.ChatLimit)) {
+		return errors.New(i18n.T(i18n.DanmakuLimitInvalid))
+	}
+	if b.options.WebSocketAddr == "" {
+		if !app.ValidBroadcastAddress(in.BroadcastAddr) {
+			return errors.New(i18n.T(i18n.TUISettingsWebSocketAddrInvalid))
+		}
+		c.WebSocketEnabled, c.WebSocketAddr = in.Broadcast, in.BroadcastAddr
+	}
+	if in.ReplaceProxy && b.store.Overrides().Proxy == nil {
+		c.Proxy = strings.TrimSpace(in.Proxy)
+	}
+	c.OBSURL, c.OBSAutoConnect, c.OBSAutoStream, c.Protocol = in.ObsUrl, in.AutoConnect, in.AutoStream, in.Protocol
+	c.DanmakuDisabled, c.DanmakuShowOther, c.DanmakuLimit = !in.Listen, in.OtherEvents, int(in.ChatLimit)
+	c.ExitOBSStopDisabled, c.ExitLiveStopDisabled, c.UpdateCheckDisabled = !in.StopObs, !in.StopLive, !in.CheckUpdates
+	return nil
+}
+
+func (b *backend) saveSettings(ctx context.Context, in *wire.Settings, out *wire.State) error {
+	c := b.store.Config()
+	oldURL, oldAddr := c.OBSURL, c.WebSocketAddr
+	if err := b.applySettings(&c, in); err != nil {
+		return err
+	}
+	// 新地址监听和配置写入均成功后再更换广播服务。
+	var next *broadcast.Server
+	var err error
+	if b.options.WebSocketAddr == "" && c.WebSocketEnabled && (b.broadcast == nil || oldAddr != c.WebSocketAddr) {
+		next, err = b.listen(c.WebSocketAddr)
+		if err != nil {
+			return err
+		}
+	}
+	client, err := b.session.SaveSettings(ctx, b.verified, c)
+	if err != nil {
+		if next != nil {
+			err = errors.Join(err, next.Close())
+		}
+		return err
+	}
+	if client != nil {
+		b.replaceClient(client, out)
+	}
+	if next != nil || (b.options.WebSocketAddr == "" && !c.WebSocketEnabled && b.broadcast != nil) {
+		b.replaceBroadcast(next)
+	}
+	if oldURL != c.OBSURL {
+		return b.obs.Disconnect()
+	}
+	return nil
+}

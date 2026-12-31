@@ -7,6 +7,7 @@ import (
 
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -17,6 +18,28 @@ import (
 )
 
 const preLiveInfo = "/xlive/app-blink/v1/preLive/UpdatePreLiveInfo"
+
+// committedError 保留远端已提交、后续处理失败的区别，且不丢失原始错误链。
+type committedError struct{ error }
+
+func (e *committedError) Unwrap() error { return e.error }
+
+// Committed 仅在平台已确认提交、调用却报告后续错误时返回 true。
+func Committed(err error) bool {
+	var applied *committedError
+	return errors.As(err, &applied)
+}
+
+// uncertainError 标记写入请求已发出、但没有收到平台结果的错误。
+type uncertainError struct{ error }
+
+func (e *uncertainError) Unwrap() error { return e.error }
+
+// Uncertain 表示请求可能已在平台生效，只有重新查询才能确认。
+func Uncertain(err error) bool {
+	var pending *uncertainError
+	return errors.As(err, &pending)
+}
 
 func (c *Client) Room(ctx context.Context) (domain.Room, error) {
 	var room domain.Room
@@ -125,7 +148,7 @@ func (c *Client) Start(ctx context.Context, roomID, areaID int64, protocol strin
 	e, _, err := c.request(ctx, http.MethodPost, c.LiveBase, "/room/v1/Room/startLive", nil, strings.NewReader(encode(p)), "application/x-www-form-urlencoded", false, false)
 	if err != nil {
 		logger.Error("start live failed", "room", roomID, "area", areaID, "err", err)
-		return domain.Stream{}, err
+		return domain.Stream{}, &uncertainError{err}
 	}
 	c.roomID = roomID
 	if *e.Code == 60024 || *e.Code == 60043 {
@@ -162,7 +185,7 @@ func (c *Client) Start(ctx context.Context, roomID, areaID int64, protocol strin
 		ProtocolsBackup []streamProtocol `json:"protocols_backup"`
 	}
 	if err = decode("/room/v1/Room/startLive", e.Data, &d); err != nil {
-		return domain.Stream{}, err
+		return domain.Stream{}, &committedError{err}
 	}
 	// 推流码是机密：登记后任何日志都会将其替换为 [REDACTED]。
 	journal.AddSecrets(d.RTMP.Code)
@@ -178,7 +201,7 @@ func (c *Client) Start(ctx context.Context, roomID, areaID int64, protocol strin
 				}
 				address, key := c.resolveStreamLink(ctx, p)
 				if ctx.Err() != nil {
-					return domain.Stream{}, ctx.Err()
+					return domain.Stream{}, &committedError{ctx.Err()}
 				}
 				if usableRTMPSRTEndpoint(address, key) {
 					logger.Info("live started", "room", roomID, "area", areaID, "protocol", "rtmpsrt")
@@ -187,9 +210,9 @@ func (c *Client) Start(ctx context.Context, roomID, areaID int64, protocol strin
 			}
 		}
 		if ctx.Err() != nil {
-			return domain.Stream{}, ctx.Err()
+			return domain.Stream{}, &committedError{ctx.Err()}
 		}
-		return domain.Stream{}, errors.New(i18n.T(i18n.BiliRTMPSRTUrlMissing))
+		return domain.Stream{}, &committedError{errors.New(i18n.T(i18n.BiliRTMPSRTUrlMissing))}
 	}
 	if protocol != "rtmp" {
 		for _, p := range d.Protocols {
@@ -201,11 +224,11 @@ func (c *Client) Start(ctx context.Context, roomID, areaID int64, protocol strin
 	}
 	if protocol == "srt" {
 		logger.Error("start live response has no srt stream", "room", roomID, "area", areaID)
-		return domain.Stream{}, errors.New(i18n.T(i18n.BiliSrtUrlMissing))
+		return domain.Stream{}, &committedError{errors.New(i18n.T(i18n.BiliSrtUrlMissing))}
 	}
 	if !usableStreamEndpoint(d.RTMP.Addr, d.RTMP.Code, false) {
 		logger.Error("start live response has no usable rtmp stream", "room", roomID, "area", areaID)
-		return domain.Stream{}, errors.New(i18n.T(i18n.BiliStreamUrlMissing))
+		return domain.Stream{}, &committedError{errors.New(i18n.T(i18n.BiliStreamUrlMissing))}
 	}
 	result := domain.Stream{Address: d.RTMP.Addr, Key: d.RTMP.Code, Protocol: "rtmp"}
 	logger.Info("live started", "room", roomID, "area", areaID, "protocol", "rtmp", "requested_protocol", protocol)
@@ -325,15 +348,21 @@ func (c *Client) SendDanmaku(ctx context.Context, roomID int64, text string) err
 	}
 	return nil
 }
-func (c *Client) timeShift(ctx context.Context) (int, int, int, error) {
+
+// StreamDelay 的范围只适用于开启延时，0 始终表示关闭。
+type StreamDelay struct {
+	Seconds, Min, Max int
+}
+
+func (c *Client) TimeShift(ctx context.Context) (StreamDelay, error) {
 	if c.roomID == 0 {
 		if _, err := c.Room(ctx); err != nil {
-			return 0, 0, 0, err
+			return StreamDelay{}, err
 		}
 	}
 	p, err := c.csrf(values("room_id", decimal(c.roomID)))
 	if err != nil {
-		return 0, 0, 0, err
+		return StreamDelay{}, err
 	}
 	var d struct {
 		Shift *int `json:"time_shift"`
@@ -341,25 +370,24 @@ func (c *Client) timeShift(ctx context.Context) (int, int, int, error) {
 		Max   *int `json:"max_time_shift"`
 	}
 	if err = c.call(ctx, http.MethodGet, c.LiveBase, "/xlive/app-blink/v1/upStreamConfig/GetAnchorSelfStreamTimeShift", signed(p), nil, false, false, &d); err != nil {
-		return 0, 0, 0, err
+		return StreamDelay{}, err
 	}
-	if d.Shift == nil || d.Min == nil || d.Max == nil || *d.Min > *d.Max {
+	if d.Shift == nil || d.Min == nil || d.Max == nil || *d.Shift < 0 || *d.Min < 0 || *d.Min > *d.Max {
 		logger.Error("time shift response invalid", "room", c.roomID)
-		return 0, 0, 0, errors.New(i18n.T(i18n.BiliStreamDelayResponseInvalid))
+		return StreamDelay{}, errors.New(i18n.T(i18n.BiliStreamDelayResponseInvalid))
 	}
-	return *d.Shift, *d.Min, *d.Max, nil
+	logger.Debug("stream delay read", "seconds", *d.Shift, "min", *d.Min, "max", *d.Max)
+	return StreamDelay{Seconds: *d.Shift, Min: *d.Min, Max: *d.Max}, nil
 }
-func (c *Client) TimeShift(ctx context.Context) (int, error) {
-	shift, _, _, err := c.timeShift(ctx)
-	return shift, err
-}
+
 func (c *Client) SetTimeShift(ctx context.Context, shift int) error {
-	_, min, max, err := c.timeShift(ctx)
+	delay, err := c.TimeShift(ctx)
 	if err != nil {
 		return err
 	}
-	if shift < min || shift > max {
-		return errors.New(i18n.T(i18n.BiliStreamDelayOutOfRange))
+	logger.Debug("stream delay requested", "seconds", shift)
+	if shift != 0 && (shift < delay.Min || shift > delay.Max) {
+		return fmt.Errorf(i18n.T(i18n.BiliStreamDelayOutOfRange), delay.Min, delay.Max)
 	}
 	p, err := c.csrf(values("room_id", decimal(c.roomID), "time_shift", decimal(int64(shift))))
 	if err != nil {

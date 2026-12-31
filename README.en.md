@@ -12,90 +12,52 @@
 
 [中文](README.md) · **English**
 
-Arcana World is a cross-platform bilibili live streaming and chat client for Windows, macOS, and Linux.
+Arcana World is a high-performance Bilibili streaming and chat client built with Go and Rust. It runs on Windows, macOS, and Linux and offers both a desktop GUI and a terminal interface (TUI).
 
 **[Documentation](https://tarocchilive.github.io/arcana-world/)** (Chinese only for now) · [Download](https://github.com/TarocchiLive/arcana-world/releases/latest) · [Troubleshooting](https://tarocchilive.github.io/arcana-world/reference/troubleshooting)
 
 <p align="center">
-  <img src="assets/arcana-world-03.webp" alt="Main menu" width="48%">
-  <img src="assets/arcana-world-07.webp" alt="Overlay settings" width="48%">
+  <img src="assets/arcana-world-01.webp" alt="Live page" width="48%">
+  <img src="assets/arcana-world-03.webp" alt="Chat and moderation" width="48%">
   <img src="assets/arcana-world-04.webp" alt="Cover preview" width="48%">
   <img src="assets/arcana-world-05.webp" alt="Chat overlay" width="48%">
 </p>
 
 ## Features
 
-- Scan to sign in, connect OBS, and go live with one click
-- Real-time chat and moderation, with a click-through desktop chat overlay
-- Chat, gift, and Super Chat announcements: Edge, Qwen, and Doubao cloud voices, or MeloTTS, Kokoro, and Piper local voices
-- Terminal interface and local web panel, with typical memory usage around 40 MB
-- WebSocket chat broadcast for OBS browser sources or your own scripts
+- Scan a QR code to sign in, edit your room, and go live with OBS
+- Send and receive chat, browse [history](docs/danmaku-whitelist.md), moderate viewers, and [filter messages](docs/blocklist.md)
+- Display a click-through [desktop overlay](cmd/arcana-world-overlay/README.en.md) and read messages aloud with [cloud or local voices](crates/tts/README.en.md)
+- [Broadcast chat over WebSocket](docs/websocket-broadcast.md) to OBS browser sources or custom scripts
+- Use just 20–30 MB of RAM in the TUI or the GUI’s Lite Mode. Opening the main window adds only 60 MB.
 
-## Install
+## Install and run
 
-Download the archive for your platform from the [latest release](https://github.com/TarocchiLive/arcana-world/releases/latest), extract it, and run `arcana-world` (`arcana-world.exe` on Windows, or `arcana-world-webui.exe` for the web panel).
+Download the archive for your platform from the [latest release](https://github.com/TarocchiLive/arcana-world/releases/latest). Extract it and run `./arcana-world` (`.\arcana-world.exe` on Windows). The first launch opens the terminal interface. Add `--gui` to open the graphical interface.
 
-Package managers are also available:
-
-```powershell
-# Windows (Scoop)
-scoop bucket add tarocchilive https://github.com/TarocchiLive/scoop-bucket
-scoop install tarocchilive/arcana-world
-```
-
-See [Install & update](https://tarocchilive.github.io/arcana-world/guide/install) for the Debian / Ubuntu APT repository, macOS quarantine removal, upgrading, and uninstalling.
+[Install and update](https://tarocchilive.github.io/arcana-world/guide/install) · [First stream](https://tarocchilive.github.io/arcana-world/guide/start) · [Command-line options](https://tarocchilive.github.io/arcana-world/reference/cli)
 
 ## Build from source
 
-```sh
-git clone https://github.com/TarocchiLive/arcana-world.git
-cd arcana-world
-make build      # Terminal app only; needs Go 1.26.8+
-make desktop    # Full desktop package with overlay and speech helpers
-```
-
-On NixOS, use `nix build`. See [Building from source](docs/building.md) for overlay and speech dependencies, and [Contributing](https://tarocchilive.github.io/arcana-world/development/) for development conventions.
-
-## TODO
-
-- [x] Fetch direct Bilibili stream URLs, connect to OBS, and start broadcasts automatically.
-- [x] Receive Bilibili live chat messages and browse gifts and chat history in the TUI.
-- [x] Add a Bilibili live chat overlay.
-- [x] Add TTS chat readouts and gift announcements.
-- [x] Switch the overlay between monitors without restarting.
-- [x] Add mouse support to the TUI.
-- [x] Refactor and improve the TUI layout and appearance.
-- [x] Send live chat messages from the terminal.
-- [x] Refactor and improve the overlay layout and appearance.
-- [x] Support the iTerm2 image protocol for cover previews.
-- [x] Support resizing and cropping cover images in the terminal.
-- [x] Check for new versions.
-- [x] Support Scoop and APT repositories.
-- [ ] Support Homebrew and nixpkgs repositories.
-- [ ] Add a bot protocol interface.
-- [x] Optional WebUI control panel.
-- [?] Native GUI support (under consideration).
+Install the [build dependencies](docs/building.md) and run `make` in the project root. Output goes to `bin/`. With Nix, run `nix build`.
 
 ## Feedback
 
 Report problems or suggestions through [Issues](https://github.com/TarocchiLive/arcana-world/issues).
 
-## Statement
-
-This project is an independently developed open-source tool. Follow applicable laws, regulations, and platform rules. Use it only to learn about and exchange knowledge on Go and related frameworks.
-
 ## License
 
-Licensed under [GPL-3.0-only](LICENSE).
+Licensed under [GPL-3.0-only](LICENSE). This project is intended for learning and discussion. Follow applicable laws and platform rules.
 
 ## Acknowledgments
 
 - [Radekyspec/StartLive](https://github.com/Radekyspec/StartLive)
 - [Bubble Tea](https://github.com/charmbracelet/bubbletea)
+- [GPUI Kit](https://gpui-kit.com/docs/installation)
 - [Kotonoha](https://github.com/locez/kotonoha)
 - [Bubbles](https://github.com/charmbracelet/bubbles)
 - [Lip Gloss](https://github.com/charmbracelet/lipgloss)
 - [edge-tts](https://github.com/rany2/edge-tts)
 - [Haivision SRT](https://github.com/Haivision/srt)
-- [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), [ONNX Runtime](https://github.com/microsoft/onnxruntime), and [MeloTTS](https://github.com/myshell-ai/MeloTTS)
+- [Burn](https://github.com/tracel-ai/burn) and [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), [ONNX Runtime](https://github.com/microsoft/onnxruntime), and [MeloTTS](https://github.com/myshell-ai/MeloTTS)
 - [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh), [Piper](https://github.com/rhasspy/piper), [LJ Speech](https://keithito.com/LJ-Speech-Dataset/), and [eSpeak NG](https://github.com/espeak-ng/espeak-ng)

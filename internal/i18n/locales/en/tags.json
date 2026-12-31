@@ -1,5 +1,7 @@
 {
   "tags.field": "Tags",
+  "tags.not_loaded": "Not loaded · r to retry",
+  "tags.unavailable": "Tags unavailable. Press r on the Room page to retry.",
   "tags.menu": "Manage tags",
   "tags.title": "Room tags",
   "tags.add": "+ Add tags…",
@@ -12,6 +14,5 @@
   "tags.too_long": "Each tag can have up to %d characters",
   "tags.too_many": "Up to %d tags",
   "tags.rejected": "Bilibili rejected these tags: %s",
-  "tags.remove": "Remove tag",
   "tags.remove_confirm": "Remove tag “%s”?"
 }

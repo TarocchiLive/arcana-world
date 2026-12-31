@@ -1,155 +1,128 @@
 # Arcana World Overlay
 
-**中文** · [English](README.en.md)
+**中文** · [English](README.en.md) · [返回 Arcana World](../../README.md)
 
-桌面浮层在屏幕固定区域显示直播间状态和实时弹幕。浮层半透明、不抢焦点，鼠标可以穿透。它也能单独运行，显示提示、时钟或其他程序输出的文字。
+桌面浮层显示房间状态和实时弹幕，默认不抢焦点、鼠标可穿透。也可[单独运行](#单独运行)，显示提示、时钟或其他程序输出的文字。
 
-[返回 Arcana World](../../README.md)
+## 开启浮层
+
+解压发行包，保留主程序旁的 `libexec/`。浮层在本机显示，随主程序退出而关闭。
+
+- **终端（`--tui`）**：按 `3` 打开「弹幕浮层」，选择「浮层样式」，打开「浮层」。在「选择浮层显示器」中勾选屏幕（`r` 刷新），在「选择事件」中勾选要显示的事件。
+- **原生窗口（`--gui`）**：在「浮层 → 常规」选择样式和内容，点「选择显示器」，勾选屏幕后点「应用选择」。在「弹幕姬事件」中选择事件，打开「桌面浮层」。
+
+可同时选择多个屏幕，全部取消即隐藏。已选屏幕断开后，浮层会等它重新连接再显示。
+
+`--overlay` 和 `--overlay=false` 只覆盖本次启动的开关，原生窗口中此时无法切换。用 `--overlay-executable` 自定路径时，选择与主程序版本和浮层样式匹配的程序。
+
+### 显示内容
+
+可选「实时弹幕」「房间状态」「状态与弹幕」，终端在「浮层内容与外观」中切换。关闭弹幕监听后仍可显示房间状态。
+
+终端使用主弹幕列表；原生窗口独立读取当前房间的近期事件，暂停列表不影响浮层。两者按弹幕条数设置最多取 100 条，优先显示放得下的最新完整消息。精美浮层可在「常规 → 可见消息数」进一步限制条数，刷屏时可能跳过部分消息。
+
+浮层默认不显示点赞，可在事件列表中开启。浮层和语音分别选择事件，共用[全局屏蔽词](../../docs/blocklist.md)。要修改措辞，编辑数据目录中的 `templates/overlay.zh-CN.yaml` 或 `templates/overlay.en.yaml` 后重启。示例见终端帮助「自定义浮层与 TTS 播报格式」。
+
+### 调整外观
+
+打开「示例预览」即可在未登录时查看效果。示例不写入历史或触发播报，离开页面后恢复实际内容。
+
+- 在终端「浮层内容与外观」或原生窗口「浮层」调整位置、尺寸、内边距、字体和配色。终端可实时预览，`↑` / `↓` 调整数值，`Enter` 保存，`Esc` 撤销。
+- 移动精美浮层：在「浮层 → 位置与尺寸」点「解锁浮层」，10 秒内开始拖动，松手保存。未拖动时，10 秒后恢复鼠标穿透。
+- 精美浮层滚动时，弹幕和卡片一起上移，越过上沿的部分直接裁掉，不渐隐。
+- 弹幕逐条渐隐：开启后，每条消息从收到时单独计时，默认 8 秒后消失，可设为 1–600 秒。最后 0.4 秒渐隐，房间状态和面板背景保持显示。
+- 自动隐藏：在精美浮层开启「无新消息时自动隐藏」，文字在设定时间内不变时面板渐隐，更新后渐显。
+- OBS 捕获：在精美浮层开启「在 Dock 中显示」（macOS）或「在任务栏中显示」（Windows），方便选择窗口。
+
+恢复默认外观会重置位置、尺寸、显示器选择和字体等，保留样式、内容模式和开关。
+
+### 看不到浮层
+
+先检查显示器选择和自动隐藏设置，再用「示例预览」区分问题：
+
+- 能看到示例：检查弹幕监听、事件选择和屏蔽词。
+- 看不到示例：查看终端「日志」或原生窗口「操作记录」。运行 `arcana-world --doctor --overlay` 检查所选程序路径和桌面环境。修复后关闭再打开浮层。
 
 ## 两种浮层
 
-| 浮层 | 特点 |
-| --- | --- |
-| 原生浮层 | 简洁的文字展示，可调整字体、颜色、描边和透明度 |
-| 精美浮层 | 增加消息入场动画、渐变、圆角和阴影，排版和动效可细调，可在无新消息时自动隐藏 |
+- **原生浮层**：文字显示，礼物、大航海、醒目留言和通知带类型前缀，可调整描边和透明度。
+- **精美浮层（默认）**：礼物、盲盒、大航海和醒目留言使用彩色卡片。礼物金额和名称在昵称下方，数量和图标靠右。支持头像、粉丝牌和行内表情，可调整排版、渐变、圆角、阴影和入场动画。图片不可用时保留文字。
 
-两种浮层显示相同的内容，外观设置分别保存。
+两种浮层默认按金额分档配色，自定义大航海或醒目留言颜色优先。盲盒显示来源和开出的礼物，按奖品总价显示金额和配色。未知金额留空。盲盒使用独立文案，不套用普通礼物模板。
+
+两种样式共用内容、位置、尺寸、字体、颜色和显示器选择。切换样式会保留精美浮层的排版和动效设置。
 
 ## 支持的平台
 
 | 平台 | 原生浮层 | 精美浮层 |
 | --- | --- | --- |
 | macOS（Apple 芯片） | 支持 | 支持 |
-| Windows x64（10 1803 及以上） | 支持 | 支持 |
-| Windows ARM64（10 1803 及以上） | 支持 | 不支持 |
-| Linux Wayland（KDE Plasma、niri 等提供 layer-shell 的桌面） | 支持 | 支持 |
-| GNOME Wayland | 不支持 | 需安装扩展，见 [GNOME 精美浮层](../../docs/gnome-overlay.md) |
-| Linux X11 | 不支持 | 不支持 |
+| Windows 10 1803 及以上（x64、ARM64） | 支持 | 需支持 Direct3D 11 的驱动 |
+| Linux Wayland（支持 layer-shell 的 KDE Plasma、niri 等） | 支持 | 支持 |
+| GNOME Wayland | 不支持 | 需安装 [GNOME 扩展](../../docs/gnome-overlay.md) |
+| Linux X11 | 不支持 | 支持；透明显示需要桌面合成器 |
 
-macOS 上浮层跨桌面空间显示，不需要辅助功能或屏幕录制权限。各平台均不保证显示在锁屏、系统安全界面或独占全屏的游戏之上。
-
-## 开启浮层
-
-1. 完整解压发行包，运行根目录的 `arcana-world`（Windows 为 `arcana-world.exe`）。
-2. 打开「弹幕浮层」页，在「浮层样式」中选择原生浮层或精美浮层，然后打开「浮层」开关。
-3. 在「选择浮层显示器」中勾选显示器，在「选择浮层显示事件」中勾选要显示的事件。
-
-WebUI 在「输出」中提供相同的设置。浮层显示在运行 Arcana World 的电脑上，随主程序退出而关闭。主程序、`LICENSE` 和 `libexec` 目录需放在一起，搬迁时整体移动。
-
-命令行 `arcana-world -overlay` 或 `-overlay=false` 只影响本次启动，不改变保存的开关。
-
-### 显示内容
-
-「浮层内容与外观」中的「内容模式」可选「实时弹幕」「房间状态」「状态与弹幕」。
-
-弹幕与主弹幕列表同步，取其中最新 100 条以内的已勾选事件，条数同时受主列表的弹幕条数设置限制。面板按高度从最新一条向上显示，精美浮层另受「可见消息数」限制。浮层的事件选择与语音播报互不影响；关闭弹幕监听会清空浮层。修改显示文字的格式见应用内帮助「自定义浮层与 TTS 播报格式」。
-
-### 调整外观
-
-在「浮层内容与外观」中调整位置、尺寸、字体、颜色和透明度；精美浮层另有「精美浮层文字」「精美浮层面板」「精美浮层动效」三组设置。
-
-- 浮层运行时，输入的有效值立即显示在浮层上。Enter 保存，Esc 恢复已保存的值。
-- 数值输入框可用 ↑/↓ 步进：位置、尺寸、留白和字号每次 1，字重每次 100，透明度每次 0.01。
-- 没有弹幕时，在「弹幕浮层」页打开「示例预览」，无需登录即可查看各类事件的显示效果。示例不写入历史，也不播报；关闭预览或离开该页后恢复实际内容。
-- 精美浮层开启「无新消息时自动隐藏」后，内容在设定秒数内没有变化时面板渐隐，新消息到达时渐显。
-- 精美浮层在 macOS 可开启「在 Dock 中显示」，在 Windows 可开启「在任务栏中显示」，便于 OBS 找到窗口。能否捕获仍取决于系统权限和捕获方式。
-
-「恢复默认外观」只重置浮层外观，不改变内容模式和开关。
-
-### 选择显示器
-
-「选择浮层显示器」可勾选多个显示器，选择后立即生效，按 `r` 刷新列表。全部取消会隐藏浮层。已选的显示器断开后，浮层不会转移到其他屏幕，重新连接后恢复显示。
-
-### 看不到浮层
-
-- 「弹幕浮层」页显示浮层状态和最近的错误，详细原因见「日志」页。失败后关闭再打开「浮层」开关即可重试。
-- 确认已选显示器、弹幕监听已开启、对应事件已勾选，且消息没有被屏蔽词隐藏。
-- 开启自动隐藏时，没有新消息的面板会隐藏。
+Wayland 下不会自动切换到 XWayland。macOS 浮层跨桌面空间显示，无需辅助功能或屏幕录制权限。锁屏、系统安全界面或独占全屏游戏可能遮挡浮层。
 
 ## 单独运行
 
-浮层程序位于发行包的 `libexec` 目录，本地构建位于 `bin/libexec`。Windows 程序名加 `.exe`。
+在发行包解压目录或本地构建的 `bin/` 目录运行以下程序。Windows 文件名加 `.exe`。
 
 | 浮层 | 程序 |
 | --- | --- |
-| 原生浮层 | `libexec/arcana-world-overlay-native` |
-| 精美浮层（Linux、Windows） | `libexec/arcana-world-overlay-qt` |
-| 精美浮层（macOS） | `libexec/Arcana World Elegant Overlay.app/Contents/MacOS/arcana-world-overlay-qt` |
+| 原生浮层 | `libexec/arcana-world-overlay` |
+| 精美浮层（Linux、Windows） | `libexec/arcana-world-overlay-gpui` |
+| 精美浮层（macOS） | `libexec/Arcana World Elegant Overlay.app/Contents/MacOS/arcana-world-overlay-gpui` |
 
-在终端按 `Ctrl+C` 关闭，或加 `-duration 30s` 在 30 秒后自动关闭。`-help` 列出全部参数和取值范围。由主程序管理浮层时，本节参数不生效。
+用 `-help` 查看全部参数和范围，`Ctrl+C` 退出，或用 `-duration 30s` 在 30 秒后退出。以下参数传给浮层程序。
 
 ### 位置和外观
 
 ```sh
-./libexec/arcana-world-overlay-native -text '欢迎来到直播间' -anchor bottom-left -x 24 -y 24 -width 480 -height 200 -padding 20 -font-size 28 -background-alpha 0.25
+./libexec/arcana-world-overlay -text '欢迎来到直播间' -anchor bottom-left -x 24 -y 24 -width 480 -height 200 -padding 20 -font-size 28 -background-alpha 0.25
 ```
+
+默认靠左居中，大小 420 × 236，字号 14，窗口背景不透明度为 35%。位置、尺寸、留白和字号随系统缩放。文字自动换行，换行符分隔消息。原生浮层文字顶部对齐，精美浮层最新消息靠底部。
 
 | 参数 | 用途 |
 | --- | --- |
-| `-text` | 显示的文字 |
-| `-anchor` | 屏幕锚点，见下表 |
-| `-x`、`-y` | 偏移；贴边时正数向屏幕内侧，居中时正数向右、向下 |
-| `-width`、`-height` | 宽度和高度 |
-| `-padding` | 留白；一个数用于四边，或按上、右、下、左写四个数 |
-| `-font` | 字体名称，不设置时使用系统默认字体 |
-| `-font-size`、`-font-weight` | 字号；字重 100–900 |
-| `-italic` | 斜体 |
-| `-outline=false` | 关闭文字描边 |
-| `-text-alpha`、`-background-alpha` | 文字和背景的不透明度，0–1；背景设为 0 时只显示文字 |
-
-| 左 | 中 | 右 |
-| --- | --- | --- |
-| `top-left` | `top` | `top-right` |
-| `left` | `center` | `right` |
-| `bottom-left` | `bottom` | `bottom-right` |
-
-默认位于屏幕左侧、垂直居中，大小 420 × 180，字号 16。位置、尺寸、留白和字号使用逻辑单位，随系统缩放调整。
-
-文字顶部对齐并自动换行。放不下时优先显示末尾的完整消息，消息以换行分隔。文字更新不会改变浮层的位置和尺寸。
+| `-anchor` | 顶部 `top-left`、`top`、`top-right`；中间 `left`、`center`、`right`；底部 `bottom-left`、`bottom`、`bottom-right` |
+| `-x`、`-y` | 正值从贴边处向内偏移，居中时向右、向下 |
+| `-width`、`-height`、`-padding` | 宽、高和留白。留白用一个值或按上、右、下、左写四个值 |
+| `-font`、`-font-size`、`-font-weight` | 字体（默认系统字体）、字号、字重（100–900） |
+| `-italic`、`-outline=false` | 启用斜体、关闭描边 |
+| `-text-alpha`、`-background-alpha` | 文字和背景的不透明度（0–1） |
 
 ### 动态文字
 
+三种模式任选一种：
+
 ```sh
 # 每秒更新时钟
-./libexec/arcana-world-overlay-native -text '当前时间' -clock
-# 每读到一行就替换全部文字，输入结束后保留最后一行
-printf '%s\n' '新的提示' | ./libexec/arcana-world-overlay-native -stdin
+./libexec/arcana-world-overlay -text '当前时间' -clock
+# 每行替换全部文字（每行最多 1 MiB），输入结束后保留最后一行
+printf '%s\n' '新的提示' | ./libexec/arcana-world-overlay -stdin
 # 循环显示示例弹幕
-./libexec/arcana-world-overlay-native -demo
+./libexec/arcana-world-overlay -demo
 ```
-
-`-clock`、`-stdin`、`-demo` 只能选一个。`-stdin` 每行最多 1 MiB。
 
 ### 显示器
 
-- `-list-displays`：以 JSON 列出显示器的 ID 和名称。
-- `-displays '["ID1","ID2"]'`：在多个显示器上显示同样的内容。
-- `-display` 或 `-output`：指定一个显示器。macOS 用 `-display <ID>`；Windows 用 `-display 2`（第二个显示器）或 `-output <设备名>`；Linux 用 `-output <输出名>`，例如 `DP-1`。
+用 `-list-displays` 以 JSON 列出显示器 ID 和名称，再任选一种方式：
 
-`-displays` 不能与 `-display`、`-output` 同时使用。
+- 多屏：`-displays '["ID1","ID2"]'` 同步显示，`-displays '[]'` 全部隐藏。
+- 单屏：macOS 用 `-display <ID>`；Windows 用 `-display 2`（第二屏）或 `-output <设备名>`；Linux 用 `-output DP-1` 等输出名。
 
 ### 精美浮层参数
 
-以下参数只能用于精美浮层：
-
-| 参数 | 用途 |
+| 用途 | 参数 |
 | --- | --- |
-| `-unlocked` | 允许拖动浮层 |
-| `-reduced-motion` | 关闭动效 |
-| `-idle-hide`、`-idle-seconds` | 无新消息时自动隐藏，以及等待秒数 |
-| `-show-in-taskbar` | 在 macOS Dock 或 Windows 任务栏中显示 |
-| `-align`、`-history-scale`、`-latest-scale`、`-line-spacing`、`-message-spacing`、`-history-alpha`、`-max-messages`、`-max-lines` | 排版 |
-| `-gradient`、`-accent-start`、`-accent-end`、`-radius`、`-border-alpha`、`-shadow` | 渐变与面板 |
-| `-animation`、`-animation-ms`、`-animation-distance` | 新消息动画 |
+| 拖动、关闭动效、显示在 Dock 或任务栏 | `-unlocked`、`-reduced-motion`、`-show-in-taskbar` |
+| 自动隐藏和等待秒数 | `-idle-hide`、`-idle-seconds` |
+| 排版 | `-align`、`-history-scale`、`-latest-scale`、`-line-spacing`、`-message-spacing`、`-history-alpha`、`-max-messages`、`-max-lines` |
+| 渐变与面板 | `-gradient`、`-accent-start`、`-accent-end`、`-radius`、`-border-alpha`、`-shadow` |
+| 新消息动画 | `-animation`、`-animation-ms`、`-animation-distance` |
 
 ## 从源码构建
 
-在项目根目录执行：
-
-```sh
-make overlay      # 原生浮层
-make overlay-qt   # 精美浮层
-make desktop      # 主程序、两种浮层和语音程序
-```
-
-`make desktop-native` 构建不含精美浮层的完整包。依赖安装和 Qt 准备见[从源码构建](../../docs/building.md#浮层)。
+在项目根目录运行 `make` 构建整套程序。单独构建原生浮层用 `make overlay`，精美浮层用 `bash scripts/build.sh overlay-gpui`。依赖见[从源码构建](../../docs/building.md#浮层)。

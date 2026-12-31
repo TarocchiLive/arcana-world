@@ -17,7 +17,12 @@ import (
 	"syscall"
 	"time"
 
+	"arcana-world/internal/helperpath"
+	"arcana-world/internal/i18n"
 	"arcana-world/internal/overlay"
+	"arcana-world/internal/overlay/native"
+	"arcana-world/internal/overlay/style"
+	"arcana-world/internal/presentation"
 )
 
 func init() { runtime.LockOSThread() }
@@ -28,7 +33,7 @@ var startupContext string
 func main() {
 	if err := run(); err != nil {
 		// 父进程把本进程 stderr 收入日志；输出单行英文诊断，包含后端、显示器与原因。
-		line := "arcana-world-overlay: fatal: backend=" + string(backendID)
+		line := "arcana-world-overlay: fatal: backend=native"
 		if startupContext != "" {
 			line += " " + startupContext
 		}
@@ -40,7 +45,7 @@ func main() {
 func run() error {
 	flags := flag.NewFlagSet("arcana-world-overlay", flag.ContinueOnError)
 	cfg := overlay.DefaultConfig()
-	cfg.Backend = backendID
+	cfg.Backend = style.BackendNative
 	flags.StringVar(&cfg.Text, "text", cfg.Text, "text to display")
 	anchor := flags.String("anchor", string(cfg.Position.Anchor), "top-left, top, top-right, left, center, right, bottom-left, bottom, bottom-right")
 	flags.Float64Var(&cfg.Position.X, "x", cfg.Position.X, "horizontal anchor offset in logical points; positive points inward at edges")
@@ -56,7 +61,7 @@ func run() error {
 	flags.Float64Var(&cfg.TextAlpha, "text-alpha", cfg.TextAlpha, "text opacity (0..1)")
 	flags.Float64Var(&cfg.BackgroundAlpha, "background-alpha", cfg.BackgroundAlpha, "background opacity (0..1)")
 	display := flags.Uint("display", 0, "macOS display ID or one-based Windows monitor index; 0 selects the default")
-	flags.StringVar(&cfg.Output, "output", "", "Wayland output name or Windows display device name; alternative to -display")
+	flags.StringVar(&cfg.Output, "output", "", "Linux output name or Windows display device name; alternative to -display")
 	flags.StringVar(&cfg.Displays, "displays", "", "JSON array of stable display IDs; [] hides all; cannot combine with -display/-output")
 	listDisplays := flags.Bool("list-displays", false, "print connected display IDs and names as JSON")
 	displayConfigStdin := flags.Bool("display-config-stdin", false, "read display selection config from stdin; requires -list-displays")
@@ -65,13 +70,12 @@ func run() error {
 	demo := flags.Bool("demo", false, "continuously cycle sample chat messages")
 	reducedMotion := flags.Bool("reduced-motion", false, "disable Elegant overlay motion")
 	unlocked := flags.Bool("unlocked", false, "allow dragging the Elegant overlay")
-	flags.BoolVar(&cfg.Qt.ShowInTaskbar, "show-in-taskbar", false, "show Elegant overlay in macOS Dock or Windows taskbar; inactive on Linux; does not guarantee capture")
-	registerBackendFlags(flags, &cfg)
+	flags.BoolVar(&cfg.Elegant.ShowInTaskbar, "show-in-taskbar", false, "show Elegant overlay in macOS Dock or Windows taskbar; inactive on Linux; does not guarantee capture")
 	duration := flags.Duration("duration", 0, "close automatically after this duration; 0 waits for Ctrl+C")
-	socket := flags.String("socket", "", "managed host Unix socket; cannot be combined with standalone options")
+	managed := flags.Bool("managed", false, "use stdin/stdout for the managed overlay protocol; cannot be combined with standalone options")
 	flags.Usage = func() {
-		fmt.Fprintln(flags.Output(), "Usage: arcana-world-overlay [options]")
-		fmt.Fprintln(flags.Output(), backendHelp)
+		fmt.Fprintf(flags.Output(), "Usage: %s [options]\n", flags.Name())
+		fmt.Fprintln(flags.Output(), "Native click-through overlay: macOS, Windows 10 1803+, KDE/niri Wayland. Linux requires layer-shell; no ordinary-window or X11 fallback.")
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(os.Args[1:]); err != nil {
@@ -85,13 +89,13 @@ func run() error {
 	}
 	mode := "standalone"
 	switch {
-	case *socket != "":
+	case *managed:
 		mode = "managed"
 	case *listDisplays:
 		mode = "list-displays"
 	}
 	if mode == "managed" {
-		startupContext = "mode=managed" // 显示器选择由父进程经套接字下发。
+		startupContext = "mode=managed" // 显示器选择由父进程经管道下发。
 	} else {
 		startupContext = fmt.Sprintf("mode=%s display=%d output=%q displays=%q", mode, *display, cfg.Output, cfg.Displays)
 	}
@@ -106,7 +110,7 @@ func run() error {
 			explicitTaskbar = true
 		}
 	})
-	if explicitTaskbar && backendID != overlay.BackendQt {
+	if explicitTaskbar {
 		return errors.New("-show-in-taskbar requires the Elegant overlay helper")
 	}
 	if explicitDisplays && legacyDisplay {
@@ -115,11 +119,17 @@ func run() error {
 	if explicitDisplays && cfg.Displays == "" {
 		return errors.New("-displays requires a JSON array; use [] to hide all displays")
 	}
-	if err := configurePortableData(); err != nil {
+	if err := helperpath.ConfigurePortableData(""); err != nil {
 		return err
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	if *managed {
+		if flags.NFlag() != 1 {
+			return errors.New("-managed cannot be combined with standalone options")
+		}
+		return overlay.Serve(ctx, os.Stdin, os.Stdout, native.Run)
+	}
 	if *listDisplays {
 		if flags.NFlag() != 1 && !(flags.NFlag() == 2 && *displayConfigStdin) {
 			return errors.New("-list-displays cannot be combined with other options")
@@ -139,11 +149,8 @@ func run() error {
 			if err != nil {
 				return err
 			}
-			if cfg.Backend != backendID {
-				return errors.New("display selection backend does not match this helper")
-			}
 		}
-		displays, err := listBackendDisplays(ctx, cfg)
+		displays, err := native.ListDisplays(ctx, cfg)
 		if err != nil {
 			return err
 		}
@@ -155,12 +162,6 @@ func run() error {
 	if *displayConfigStdin {
 		return errors.New("-display-config-stdin requires -list-displays")
 	}
-	if *socket != "" {
-		if flags.NFlag() != 1 {
-			return errors.New("-socket cannot be combined with standalone options")
-		}
-		return overlay.Serve(ctx, *socket, backendID, runBackend)
-	}
 	if uint64(*display) > uint64(^uint32(0)) {
 		return errors.New("-display must fit in an unsigned 32-bit integer")
 	}
@@ -171,7 +172,7 @@ func run() error {
 		return errors.New("-clock, -stdin and -demo are mutually exclusive")
 	}
 	cfg.DisplayID = uint32(*display)
-	cfg.Position.Anchor = overlay.Anchor(*anchor)
+	cfg.Position.Anchor = style.Anchor(*anchor)
 	var err error
 	cfg.Padding, err = parsePadding(*padding)
 	if err != nil {
@@ -181,12 +182,15 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	if err := configureBackend(*reducedMotion, *unlocked); err != nil {
-		return err
+	if *reducedMotion || *unlocked {
+		return errors.New("-reduced-motion and -unlocked require the Elegant overlay helper")
 	}
+	var preview presentation.ChatPreview
 	if *demo {
-		cfg.Text = demoLines[0]
-		cfg.TextRoles = "n"
+		_ = i18n.SetLanguage("auto")
+		if err := setDemoChat(&cfg, &preview); err != nil {
+			return err
+		}
 	}
 	if *duration > 0 {
 		var stop context.CancelFunc
@@ -199,7 +203,12 @@ func run() error {
 		updates = make(chan overlay.Config)
 	}
 	if *demo {
-		go streamDemo(ctx, cfg, updates)
+		go func() {
+			if err := streamDemo(ctx, cfg, &preview, updates); err != nil {
+				inputError <- err
+				cancel()
+			}
+		}()
 	}
 	if *clock {
 		go func() {
@@ -242,7 +251,7 @@ func run() error {
 			}
 		}()
 	}
-	err = runBackend(ctx, cfg, updates, func() { fmt.Fprintln(os.Stderr, "Arcana World Overlay: ready; Ctrl+C to close") })
+	err = native.Run(ctx, cfg, updates, func() { fmt.Fprintln(os.Stderr, "Arcana World Overlay: ready; Ctrl+C to close") })
 	select {
 	case inputErr := <-inputError:
 		return inputErr
@@ -251,21 +260,21 @@ func run() error {
 	}
 }
 
-func parsePadding(value string) (overlay.Insets, error) {
+func parsePadding(value string) (style.Insets, error) {
 	parts := strings.Split(value, ",")
 	if len(parts) != 1 && len(parts) != 4 {
-		return overlay.Insets{}, errors.New("-padding requires one value or top,right,bottom,left")
+		return style.Insets{}, errors.New("-padding requires one value or top,right,bottom,left")
 	}
 	var values [4]float64
 	for index, part := range parts {
 		number, err := strconv.ParseFloat(strings.TrimSpace(part), 64)
 		if err != nil {
-			return overlay.Insets{}, fmt.Errorf("-padding: %w", err)
+			return style.Insets{}, fmt.Errorf("-padding: %w", err)
 		}
 		values[index] = number
 	}
 	if len(parts) == 1 {
 		values = [4]float64{values[0], values[0], values[0], values[0]}
 	}
-	return overlay.Insets{Top: values[0], Right: values[1], Bottom: values[2], Left: values[3]}, nil
+	return style.Insets{Top: values[0], Right: values[1], Bottom: values[2], Left: values[3]}, nil
 }

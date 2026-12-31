@@ -3,14 +3,14 @@ name: CI
 on:
   push:
     branches: [main]
-    paths-ignore:
+    paths-ignore: &docs
       - website/**
+      - assets/**
+      - '**/*.md'
       - .github/workflows/docs.yml
   pull_request:
     branches: [main]
-    paths-ignore:
-      - website/**
-      - .github/workflows/docs.yml
+    paths-ignore: *docs
   schedule:
     - cron: '23 6 * * 1'
   workflow_dispatch:
@@ -18,116 +18,14 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   checks:
     if: github.event_name != 'schedule'
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            goarch: amd64
-            suffix: ''
-          - os: ubuntu-24.04-arm
-            goarch: arm64
-            suffix: ''
-          - os: macos-15
-            goarch: arm64
-            suffix: ''
-          - os: windows-latest
-            goarch: amd64
-            suffix: .exe
-          - os: windows-11-arm
-            goarch: arm64
-            suffix: .exe
-    runs-on: ${{ matrix.os }}
-    env:
-      GOARCH: ${{ matrix.goarch }}
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
-          cache: true
-      - name: Check core
-        shell: bash
-        run: |
-          if [[ "$RUNNER_OS" == Linux ]]; then
-            make check
-          else
-            CGO_ENABLED=0 go test ./...
-          fi
-      - uses: ./.github/actions/setup-desktop
-      - name: Build desktop bundle
-        shell: bash
-        run: |
-          target=desktop
-          if [[ "$RUNNER_OS" == Windows && "$GOARCH" != amd64 ]]; then target=desktop-native; fi
-          bash scripts/build.sh "$target"
-      - name: Check native helper packages without device access
-        shell: bash
-        run: |
-          overlay_cgo=1
-          overlay_tags=
-          case "$RUNNER_OS" in
-            Linux) overlay_tags=wayland ;;
-            Windows)
-              overlay_cgo=0
-              export CC="$TTS_CC" CXX="$TTS_CXX"
-              export PATH="$PWD/bin/libexec:$PATH"
-              ;;
-          esac
-          CGO_ENABLED=1 go test -tags tts ./internal/tts/... ./cmd/arcana-world-tts
-          CGO_ENABLED="$overlay_cgo" go test -tags "$overlay_tags" ./internal/overlay/...
-      - name: Check command help
-        shell: bash
-        run: |
-          "./bin/arcana-world${{ matrix.suffix }}" -help
-          "./bin/libexec/arcana-world-overlay-native${{ matrix.suffix }}" -help
-          if [[ "$RUNNER_OS" == macOS ]]; then
-            "./bin/libexec/Arcana World Elegant Overlay.app/Contents/MacOS/arcana-world-overlay-qt" -help
-          elif [[ "$RUNNER_OS" != Windows || "$GOARCH" == amd64 ]]; then
-            "./bin/libexec/arcana-world-overlay-qt${{ matrix.suffix }}" -help
-          fi
-          "./bin/libexec/arcana-world-tts${{ matrix.suffix }}" -help
-          if [[ "$RUNNER_OS" == Windows ]]; then
-            ./bin/arcana-world-webui.exe -help
-          fi
-      - name: Package Linux verification bundle
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          mkdir -p dist
-          cp LICENSE bin/
-          cp -R extensions bin/
-          tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
-            -C bin -cf - arcana-world libexec extensions LICENSE | xz -T2 -6 > "dist/arcana-world-linux-${GOARCH}.tar.xz"
-          (cd dist && sha256sum -- *.tar.xz > checksums.txt)
-      - name: Package macOS verification bundle
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          mkdir -p dist
-          cp LICENSE bin/
-          cp docs/看我-macos.txt bin/看我.txt
-          gtar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
-            -C bin -cf - arcana-world libexec LICENSE 看我.txt | xz -T2 -6 > "dist/arcana-world-darwin-${GOARCH}.tar.xz"
-          (cd dist && shasum -a 256 -- *.tar.xz > checksums.txt)
-      - uses: actions/upload-artifact@v7
-        if: runner.os != 'Windows'
-        with:
-          name: desktop-${{ runner.os }}-${{ matrix.goarch }}
-          path: dist/*
-          compression-level: 0
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v7
-        if: runner.os == 'Windows'
-        with:
-          name: desktop-${{ runner.os }}-${{ matrix.goarch }}
-          path: |
-            bin/arcana-world*
-            bin/libexec/
-          include-hidden-files: true
+    uses: ./.github/workflows/build.yml
 
   verify-macos:
     needs: checks
@@ -146,13 +44,16 @@ jobs:
           bundle="$(mktemp -d "$RUNNER_TEMP/arcana-world.XXXXXX")"
           tar -xJf "artifact/arcana-world-darwin-${GOARCH}.tar.xz" -C "$bundle"
           cd "$bundle"
-          test -z "$(find . -type l -print)"
+          test "$(find . -type l -print)" = ./libexec/arcana-world-gui
+          test "$(readlink libexec/arcana-world-gui)" = 'Arcana World.app/Contents/MacOS/arcana-world-gui'
+          codesign --verify --strict "libexec/Arcana World.app"
           app="libexec/Arcana World Elegant Overlay.app"
           codesign --verify --strict "$app"
           ./arcana-world -help
-          ./libexec/arcana-world-overlay-native -help
-          ./libexec/arcana-world-tts -help
-          "$app/Contents/MacOS/arcana-world-overlay-qt" -demo -duration 2s
+          ./libexec/arcana-world-gui --help
+          ./libexec/arcana-world-overlay -help
+          ./libexec/arcana-world-tts --managed </dev/null >/dev/null
+          "$app/Contents/MacOS/arcana-world-overlay-gpui" -demo -duration 2s
 
   # 本地 Nix 环境与 Ubuntu 工具链默认参数不同，单独构建完整 flake 包。
   nix:
@@ -161,8 +62,10 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - uses: cachix/install-nix-action@v31
-      - name: Build Nix desktop package
-        run: nix build -L --no-link .#default
+      - name: Check flake outputs and build Arcana World
+        run: |
+          nix flake check --no-build
+          nix build -L --no-link
 
   vulnerabilities:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -174,10 +77,10 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: Install native dependencies
-        run: sudo apt-get update && sudo apt-get install -y libwayland-dev libpango1.0-dev libcairo2-dev libasound2-dev pkg-config
+        run: sudo apt-get update && sudo apt-get install -y libwayland-dev libpango1.0-dev libcairo2-dev pkg-config
       - name: Install vulnerability scanner
         run: go install golang.org/x/vuln/cmd/govulncheck@v1.8.0
-      - name: Scan standalone TUI and core
+      - name: Scan Go core
         run: CGO_ENABLED=0 govulncheck ./...
-      - name: Scan native desktop and speech code
-        run: CGO_ENABLED=1 govulncheck -tags=wayland,tts ./...
+      - name: Scan native desktop code
+        run: CGO_ENABLED=1 govulncheck -tags=nativegui,wayland ./...

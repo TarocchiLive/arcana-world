@@ -1,0 +1,12 @@
+syntax = "proto3";
+package native;
+option go_package = "arcana-world/internal/ipc/wire";
+
+// 连接后子进程先声明身份，宿主校验版本和能力再发送第一份业务数据。
+// 不兼容变更升级版本号；同版新增可选字段，能力交集决定可用功能。
+enum Protocol { UNSPECIFIED = 0; CURRENT = 1; }
+message Hello {
+  uint32 version = 1;
+  string component = 2;
+  repeated string capabilities = 3;
+}

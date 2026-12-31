@@ -2,48 +2,36 @@ package main
 
 import (
 	"context"
-	"strings"
 	"time"
 
 	"arcana-world/internal/overlay"
+	"arcana-world/internal/presentation"
 )
 
-// 两种后端共用同一组示例，便于比较文字排版和动态更新。
-var demoLines = [...]string{
-	"小林：晚上好，今天的界面好漂亮",
-	"月见：这层半透明面板很舒服",
-	"星河：中文和 English 都能清晰显示",
-	"Mika：新消息的入场动画好丝滑",
-	"南风：支持一下，送出一颗小星星",
-	"Ling：这就是 Arcana World 的新弹幕浮层",
+func setDemoChat(cfg *overlay.Config, preview *presentation.ChatPreview) error {
+	if err := preview.Apply(cfg, time.Now(), nil); err != nil {
+		return err
+	}
+	return cfg.PrepareNativeText()
 }
 
-func streamDemo(ctx context.Context, cfg overlay.Config, updates chan<- overlay.Config) {
+func streamDemo(ctx context.Context, cfg overlay.Config, preview *presentation.ChatPreview, updates chan<- overlay.Config) error {
 	defer close(updates)
-	ticker := time.NewTicker(1800 * time.Millisecond)
-	defer ticker.Stop()
-	// 保留最近六条，不插入空白帧；最后内容一直显示到下一次更新。
-	lines := make([]string, 1, len(demoLines))
-	lines[0] = demoLines[0]
-	index := 1
+	timer := time.NewTimer(time.Until(preview.Next()))
+	defer timer.Stop()
 	for {
 		select {
 		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			if len(lines) == cap(lines) {
-				copy(lines, lines[1:])
-				lines = lines[:len(lines)-1]
+			return nil
+		case <-timer.C:
+			if err := setDemoChat(&cfg, preview); err != nil {
+				return err
 			}
-			lines = append(lines, demoLines[index])
-			index = (index + 1) % len(demoLines)
-			next := cfg
-			next.Text = strings.Join(lines, "\n")
-			next.TextRoles = strings.Repeat("n", len(lines))
 			select {
-			case updates <- next:
+			case updates <- cfg:
+				timer.Reset(time.Until(preview.Next()))
 			case <-ctx.Done():
-				return
+				return nil
 			}
 		}
 	}

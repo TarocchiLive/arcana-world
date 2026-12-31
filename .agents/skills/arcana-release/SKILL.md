@@ -20,7 +20,7 @@ description: "Arcana World 发版流程。用于版本升级、合并 dev 到 ma
 先读取：
 
 - `AGENTS.md`
-- `.github/workflows/release.yml`
+- `.github/workflows/release.yml`、`.github/workflows/build.yml`、`.github/scripts/release-notes.py`
 - `Makefile`、`scripts/build.sh`
 - `cmd/arcana-world/main.go`、`flake.nix`
 - `CHANGELOG.md`、`CHANGELOG.en.md`
@@ -64,8 +64,8 @@ git merge --no-ff --no-commit dev
 
 | 位置 | 要求 |
 |---|---|
-| `cmd/arcana-world/main.go` 的 `version` | 使用不带 `v` 的目标版本，保证 `go run ... --version` 正确 |
-| `flake.nix` 的 `arcana-world.version` | 与程序版本一致；检查浮层、TTS 和桌面包仍继承该值 |
+| `cmd/arcana-world/main.go` 的 `version` | 使用不带 `v` 的目标版本，保证未覆盖版本号的构建也显示正确版本 |
+| `flake.nix` 的 `version` | 与程序版本一致；检查浮层、TTS 和桌面包仍继承该值 |
 | `flake.nix` 的 `vendorHash` | `go.mod` 或 `go.sum` 相较上一版有变化时重新计算，使 Nix 构建与依赖一致 |
 | `scripts/build.sh`、`Makefile`、发布工作流 | 确认 `VERSION` 注入和去除标签前缀的路径一致，不再添加重复版本常量 |
 | 用户文档和提示中的当前版本 | 必要时更新；动态 latest 链接无需改动 |
@@ -81,7 +81,7 @@ git merge --no-ff --no-commit dev
 - 每个版本先用一小段话说明最重要的用户收益，再以 `### 本次更新` / `### What's changed` 列出约 5–9 条变化；小版本按实际变化写，条目较多时合并同类项。每条一句，直接说明新增能力或修复的问题，省略内部实现和开发过程。必要的升级要求另列，保持中英文一致。
 - 保留已发布章节和链接；为新版本添加 `[vX.Y.Z]: .../releases/tag/vX.Y.Z`。
 - 两种语言的功能、风险和升级要求一致。主程序与辅助程序必须配套更新时，在升级提示中明确要求完整替换发行包。
-- 使用 `.github/workflows/release.yml` 中的实际提取逻辑检查两个章节均非空、边界正确、相对链接正确转换。不要另写一套不兼容的提取规则。
+- 使用发布工作流调用的 `.github/scripts/release-notes.py` 检查两个章节均非空、边界正确、相对链接正确转换。不要另写一套不兼容的提取规则。
 - GitHub Release 标题为 `Arcana World vX.Y.Z`，正文顺序为：更新亮点、选择下载、快速开始、本次更新、完整差异链接。中文直接展示，英文放入折叠区。
 - 下载表固定使用「平台 | 架构 | 下载」三列，英文为 `Platform | Architecture | Download`。平台与架构分开填写，每个发行包占一行，同平台相邻排列；架构使用 x64、ARM64、x86（32 位），macOS 可注明 Apple Silicon 或 Intel。下载列以实际发行包文件名作为链接文字，链接指向当次版本资产。
 - 快速开始保持约三步，使用项目真实启动命令、地址和平台限制。
@@ -93,26 +93,15 @@ git merge --no-ff --no-commit dev
 
 ```sh
 make check
-CGO_ENABLED=1 go test -tags tts ./internal/tts/... ./cmd/arcana-world-tts
-go run ./cmd/arcana-world --version
-make desktop VERSION="$TAG"
+make all VERSION=
+./bin/libexec/arcana-world-tts --managed </dev/null >/dev/null
+version_output="$(./bin/arcana-world --version)"
+test "${version_output%%$'\n'*}" = "arcana-world ${TAG#v}"
 ```
 
-检查构建后的主程序 `--version` 和 TTS helper `-help`。路径以实际构建输出为准，Windows 带 `.exe`。源码运行与打包程序都必须显示目标版本，不能只验证通过链接参数覆盖的发行版本。
+核对主程序 `--version` 和语音程序 `--managed` 在输入结束后正常退出（Windows 带 `.exe`）。本地使用源码中的版本号，发行包由工作流另行验证标签注入。
 
 缺少原生构建依赖时，明确记录本地验证边界，并以对应原生 CI 构建补充。编译通过不等于图形运行验证；本次修改过图形行为时，按 `AGENTS.md` 另做实际后端验证。
-
-发布工作流以 `NATIVE_DEPS=prebuilt` 构建，Qt SDK 和语音 GPU 运行库必须来自 `scripts/native-deps.json`。提交前运行 `python3 scripts/native-deps.py status`：清单缺失、缺少矩阵所需的包或出现 `outdated` 时，先发布新的依赖包：
-
-```sh
-DEPS_TAG="native-deps-$(date +%Y%m%d)"   # 同日重发时追加 .2 等后缀
-git tag -a "$DEPS_TAG" -m "build: publish $DEPS_TAG"
-git push origin "$DEPS_TAG"
-# 等待 native-deps.yml 完成后取回清单，并在当前分支提交。
-gh release download "$DEPS_TAG" --pattern native-deps.json --output scripts/native-deps.json --clobber
-```
-
-依赖标签须指向已推送、包含当前构建脚本的提交。取回清单后再次运行 `status`，全部为 `current` 才继续发版。依赖包 Release 是预发布且不是 latest，不要公开为应用版本或删除仍被清单引用的依赖 Release。
 
 确认冲突全部解决，只暂存本次发布应包含的内容。发布提交可用 `release: prepare <tag>`；不要使用默认 `Merge branch ...` 信息。提交后记录完整提交 ID，确认开发分支与原发布分支均是其祖先。
 
@@ -141,6 +130,6 @@ git push --atomic origin main dev "$TAG"
 - 远端发布分支、已同步的开发分支与标签指向预期提交。
 - 对应 Release 已公开，版本类型正确，双语正文与 changelog 提取结果一致。
 - 当前构建矩阵的发行包齐全，另有 `checksums.txt`；所有资产上传完成且非空。
-- 下载本机可运行的发行包，核对 SHA-256，执行版本和 helper 帮助检查，并实际验证两种浮层的显示、更新与退出；完成后再公开草稿。
+- 下载本机可运行的发行包，核对 SHA-256，检查主程序版本和语音程序启动与退出，并实际验证两种浮层的显示、更新与退出；完成后再公开草稿。
 - 清理不再需要的临时程序、下载和解压目录；验证记录可留在 `.local/`。
 - 最后报告 Release 链接、版本、提交、实际验证结果和未验证边界。只有工作区确实干净时才称其干净，不把用户保留的无关文件纳入提交。

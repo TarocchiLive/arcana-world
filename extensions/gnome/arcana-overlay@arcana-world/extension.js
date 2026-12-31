@@ -113,7 +113,7 @@ export default class ArcanaOverlay extends Extension {
             validateToken(token);
             requireValue(typeof connector === 'string' && connector.length > 0 &&
                 connector.length <= 256 && !/[\x00-\x1f\x7f]/.test(connector), 'Invalid connector');
-            // 尺寸由 Qt 按自身缩放决定，Shell 只负责位置，避免两侧坐标单位不一致。
+            // 尺寸由浮层按自身缩放决定，Shell 只负责位置，避免两侧坐标单位不一致。
             requireValue([x, y].every(Number.isInteger) &&
                 Math.abs(x) <= 1048576 && Math.abs(y) <= 1048576, 'Invalid position');
             requireValue(typeof locked === 'boolean', 'Invalid locked state');
@@ -125,10 +125,10 @@ export default class ArcanaOverlay extends Extension {
                 placement = {token, window: null, original: null, source: 0};
                 this._placements.set(token, placement);
             }
-            Object.assign(placement, {connector, monitor, x, y, locked,
+            Object.assign(placement, {connector, monitor, x, y,
                 invocation, deadline: GLib.get_monotonic_time() + TIMEOUT_MS * 1000});
             this._syncFocus();
-            // Qt 自己设置输入区域；Shell 不替换 actor，也不改变点击穿透策略。
+            // 浮层自行设置输入区域；Shell 不替换 actor，也不改变点击穿透策略。
             this._advance(placement);
             if (placement.invocation) {
                 placement.source = GLib.timeout_add(GLib.PRIORITY_DEFAULT, TIMEOUT_MS, () => {
@@ -182,7 +182,7 @@ export default class ArcanaOverlay extends Extension {
             this._queueAdvance();
         });
         this._monitorSignal = Main.layoutManager.connect('monitors-changed', () => {
-            // Qt 按 QScreen 生命周期移除、重建窗口；拔出显示器不终止整个会话。
+            // 浮层根据显示器的连接状态移除、重建窗口；拔出显示器不终止整个会话。
             for (const placement of this._placements.values()) {
                 const monitor = global.backend.get_monitor_manager()
                     .get_monitor_for_connector(placement.connector);
@@ -224,8 +224,8 @@ export default class ArcanaOverlay extends Extension {
                 this._rememberFocus(focused);
             return;
         }
-        // Place 可晚于窗口映射；身份已匹配而策略尚未到达时，默认不接受焦点。
-        if ((this._placements.get(token)?.locked ?? true) && this._previousFocus)
+        // 解锁只开放指针拖动，键盘焦点始终留给原应用，包括 Place 晚于映射时。
+        if (this._previousFocus)
             this._previousFocus.focus(global.get_current_time());
     }
 

@@ -3,166 +3,92 @@ package overlay
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
-	"net"
-	"os"
+	"strings"
 	"sync"
 	"time"
+
+	"arcana-world/internal/ipc"
+	"arcana-world/internal/ipc/wire"
+	"arcana-world/internal/overlay/style"
 )
 
-const maxHostErrorBytes = 8 << 10
-
-// Serve 在当前线程运行原生入口；控制连接断开时取消原生生命周期。
-func Serve(ctx context.Context, socketPath string, backend Backend, run func(context.Context, Config, <-chan Config, func()) error) error {
-	if backend != BackendNative && backend != BackendQt {
-		return errors.New("overlay: invalid host backend")
-	}
-	token := os.Getenv(tokenEnvironment)
-	_ = os.Unsetenv(tokenEnvironment)
-	if token == "" {
-		return errors.New("overlay: missing authentication token")
-	}
-	if run == nil {
-		return errors.New("overlay: missing renderer")
-	}
-	conn, err := (&net.Dialer{Timeout: defaultStartupTimeout}).DialContext(ctx, "unix", socketPath)
-	if err != nil {
-		return fmt.Errorf("overlay: connecting control socket: %w", err)
-	}
-	defer conn.Close()
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	stopClose := context.AfterFunc(ctx, func() { _ = conn.Close() })
-	defer stopClose()
-	if err = conn.SetDeadline(time.Now().Add(defaultStartupTimeout)); err != nil {
+// Serve 独占输入管道，在当前 OS 线程上运行原生窗口。父进程关闭输入即请求停止。
+func Serve(ctx context.Context, input io.ReadCloser, output io.Writer, run func(context.Context, Config, <-chan Config, func()) error) error {
+	hello := ipc.Hello(component(style.BackendNative), snapshotCapability)
+	if err := ipc.Write(output, ipc.OverlayLimit, &wire.OverlayFrame{Body: &wire.OverlayFrame_Hello{Hello: hello}}); err != nil {
+		_ = input.Close()
 		return err
 	}
-	if err = writeFrame(conn, wireFrame{Type: "hello", Token: token, Backend: backend, Capabilities: hostCapabilities}); err != nil {
-		return err
-	}
-	initial, err := readFrame(conn)
-	if err != nil {
-		return err
-	}
-	if initial.Type == "error" {
-		return fmt.Errorf("overlay: %s", initial.Error)
-	}
-	if initial.Type != "config" || initial.Config == nil {
-		return errors.New("overlay: expected initial configuration")
-	}
-	cfg, err := initial.Config.Normalize()
-	if err != nil {
-		return err
-	}
-	if cfg.Backend != backend {
-		return errors.New("overlay: host backend does not match configuration")
-	}
-	if err = conn.SetDeadline(time.Time{}); err != nil {
-		return err
-	}
+	ctx, cancel := context.WithCancelCause(ctx)
+	initial := make(chan Config)
 	updates := make(chan Config, 1)
-	ready := make(chan struct{}, 1)
-	finished := make(chan error, 1)
-	readDone := make(chan error, 1)
-	writeDone := make(chan error, 1)
 	go func() {
 		defer close(updates)
-		for {
-			frame, readErr := readFrame(conn)
-			if readErr != nil {
-				if errors.Is(readErr, io.EOF) || ctx.Err() != nil {
-					readErr = nil
-				}
-				readDone <- readErr
-				cancel()
-				return
-			}
-			if frame.Type != "config" || frame.Config == nil {
-				readDone <- errors.New("overlay: expected configuration update")
-				cancel()
-				return
-			}
-			next, normalizeErr := frame.Config.Normalize()
-			if normalizeErr != nil {
-				readDone <- normalizeErr
-				cancel()
-				return
-			}
-			if next.Backend != backend {
-				readDone <- errors.New("overlay: backend changes require a new host")
-				cancel()
-				return
-			}
-			select {
-			case updates <- next:
-			default:
-				select {
-				case <-updates:
-				default:
-				}
-				select {
-				case updates <- next:
-				case <-ctx.Done():
-				}
-			}
+		err := readConfigs(ctx, input, initial, updates)
+		if errors.Is(err, io.EOF) {
+			err = nil
 		}
+		cancel(err)
 	}()
-	go func() {
-		var writeErr error
-		signal := ready
-		for {
-			select {
-			case <-signal:
-				signal = nil
-				writeErr = writeFrame(conn, wireFrame{Type: "ready"})
-				if writeErr != nil {
-					if ctx.Err() != nil {
-						writeErr = nil
-					}
-					cancel()
-					writeDone <- writeErr
-					return
+	// 此入口独占辅助进程。继承的 stdin 可能阻塞在系统读取中，退出不等待宿主关闭写端。
+	defer input.Close()
+	defer cancel(nil)
+	var ready sync.WaitGroup
+	var runErr error
+	timer := time.NewTimer(defaultStartupTimeout)
+	select {
+	case <-ctx.Done():
+	case <-timer.C:
+		runErr = context.DeadlineExceeded
+	case cfg := <-initial:
+		// 首帧通知不得阻塞 UI 线程，但必须先于尾帧写完。
+		runErr = run(ctx, cfg, updates, func() {
+			ready.Go(func() {
+				if err := ipc.Write(output, ipc.OverlayLimit, &wire.OverlayFrame{Body: &wire.OverlayFrame_Ready{Ready: true}}); err != nil {
+					cancel(err)
 				}
-			case runErr := <-finished:
-				if ctx.Err() == nil {
-					if runErr != nil {
-						writeErr = writeFrame(conn, wireFrame{Type: "error", Error: boundedError(runErr)})
-					} else {
-						writeErr = writeFrame(conn, wireFrame{Type: "stopped"})
-					}
-					if ctx.Err() != nil {
-						writeErr = nil
-					}
-				}
-				writeDone <- writeErr
-				return
-			case <-ctx.Done():
-				writeDone <- nil
-				return
-			}
-		}
-	}()
-	var once sync.Once
-	runErr := run(ctx, cfg, updates, func() { once.Do(func() { ready <- struct{}{} }) })
-	finished <- runErr
-	writeErr := <-writeDone
-	cancel()
-	_ = conn.Close()
-	readErr := <-readDone
+			})
+		})
+	}
+	timer.Stop()
+	ready.Wait()
+	if cause := context.Cause(ctx); cause != nil && !errors.Is(cause, context.Canceled) {
+		runErr = cause
+	} else if errors.Is(runErr, context.Canceled) && ctx.Err() != nil {
+		runErr = nil
+	}
 	if runErr != nil {
+		const maxErrorBytes = 8 << 10
+		msg := runErr.Error()
+		msg = strings.ToValidUTF8(msg[:min(len(msg), maxErrorBytes)], "�")
+		_ = ipc.Write(output, ipc.OverlayLimit, &wire.OverlayFrame{Body: &wire.OverlayFrame_Error{Error: msg}})
 		return runErr
 	}
-	if readErr != nil {
-		return readErr
-	}
-	return writeErr
+	return ipc.Write(output, ipc.OverlayLimit, &wire.OverlayFrame{Body: &wire.OverlayFrame_Stopped{Stopped: true}})
 }
 
-func boundedError(err error) string {
-	text := err.Error()
-	if len(text) > maxHostErrorBytes {
-		return text[:maxHostErrorBytes]
+func readConfigs(ctx context.Context, input io.Reader, initial chan<- Config, updates chan Config) error {
+	cfg, err := readNativeConfig(input)
+	if err != nil {
+		return err
 	}
-	return text
+	select {
+	case initial <- cfg:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	for ctx.Err() == nil {
+		cfg, err = readNativeConfig(input)
+		if err != nil {
+			return err
+		}
+		// 单一生产者：清空尚未绘制的旧快照后，下一次提交一定有空位。
+		select {
+		case <-updates:
+		default:
+		}
+		updates <- cfg
+	}
+	return ctx.Err()
 }

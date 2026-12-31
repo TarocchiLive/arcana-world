@@ -5,12 +5,11 @@ import (
 	"fmt"
 	"time"
 
+	"arcana-world/internal/app"
 	"arcana-world/internal/bili"
 	"arcana-world/internal/i18n"
 	tea "charm.land/bubbletea/v2"
 )
-
-const audienceInterval = 30 * time.Second
 
 type audienceUI struct {
 	client         *bili.Client
@@ -51,7 +50,7 @@ func (m *Model) updateAudience() tea.Cmd {
 	generation := a.generation
 	client, session, ctx := m.client, m.session, m.ctx
 	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		ctx, cancel := context.WithTimeout(ctx, app.AudienceTimeout)
 		defer cancel()
 		msg := audienceMsg{client: client, roomID: roomID, uid: uid, generation: generation}
 		if msg.err = session.Lock(ctx); msg.err == nil {
@@ -68,7 +67,7 @@ func (m *Model) applyAudience(msg audienceMsg) {
 	if msg.client != m.client || msg.roomID != roomID || msg.uid != uid || msg.generation != m.audience.generation {
 		return
 	}
-	m.audience = audienceUI{client: msg.client, roomID: roomID, uid: uid, generation: msg.generation, count: msg.count, known: msg.err == nil, next: time.Now().Add(audienceInterval)}
+	m.audience = audienceUI{client: msg.client, roomID: roomID, uid: uid, generation: msg.generation, count: msg.count, known: msg.err == nil, next: time.Now().Add(app.AudienceInterval)}
 }
 
 func (m *Model) audienceText() string {

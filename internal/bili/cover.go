@@ -2,8 +2,6 @@
 package bili
 
 import (
-	"arcana-world/internal/i18n"
-
 	"bytes"
 	"context"
 	"encoding/json"
@@ -11,7 +9,6 @@ import (
 	"fmt"
 	"image"
 	"image/jpeg"
-	"io"
 	"mime/multipart"
 	"net"
 	"net/http"
@@ -22,38 +19,44 @@ import (
 	"unicode"
 
 	"arcana-world/internal/coverimage"
+	"arcana-world/internal/i18n"
 )
 
 const maxCoverRedirects = 5
 const maxCoverRejectionRunes = 200
 
 type CoverUpdate struct {
-	URL    string
-	Status string
-	Reason string
+	URL     string
+	Status  string
+	Reason  string
+	Preview image.Image // 上传校验已解码的 JPEG，可直接用于生成缩略图。
 }
 
 // UploadCover 发布确认界面中展示的已压缩 JPEG。
-// 若返回的 URL 非空且伴随错误，说明上传成功，但发布尚未完成；
-// 调用方不得将这种结果展示为直播间更新成功。
+// 仅上传成功不代表已发布；若 Committed(err)，封面已发布，但审核结果待刷新。
 func (c *Client) UploadCover(ctx context.Context, prepared *coverimage.Prepared) (CoverUpdate, error) {
 	var result CoverUpdate
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
-	if prepared == nil || len(prepared.JPEG) == 0 || len(prepared.JPEG) > coverimage.MaxUploadSize {
-		logger.Error("cover image size invalid", "bytes", coverBytes(prepared), "limit", coverimage.MaxUploadSize)
+	var data []byte
+	if prepared != nil {
+		data = prepared.JPEG
+	}
+	if len(data) == 0 || len(data) > coverimage.MaxUploadSize {
+		logger.Error("cover image size invalid", "bytes", len(data), "limit", coverimage.MaxUploadSize)
 		return result, errors.New(i18n.T(i18n.BiliCoverImageInvalid))
 	}
-	config, err := jpeg.DecodeConfig(bytes.NewReader(prepared.JPEG))
+	config, err := jpeg.DecodeConfig(bytes.NewReader(data))
 	if err != nil || config.Width != coverimage.Width || config.Height != coverimage.Height {
-		logger.Error("cover jpeg dimensions invalid", "bytes", len(prepared.JPEG), "width", config.Width, "height", config.Height, "err", err)
+		logger.Error("cover jpeg dimensions invalid", "bytes", len(data), "width", config.Width, "height", config.Height, "err", err)
 		return result, errors.New(i18n.T(i18n.BiliCoverDimensionsInvalid))
 	}
 	// 仅校验头部会放过截断或损坏的数据。在任何需要认证的网络操作前，
 	// 先完整解码大小受限且尺寸固定的 JPEG。
-	if _, err = jpeg.Decode(bytes.NewReader(prepared.JPEG)); err != nil {
-		logger.Error("cover jpeg corrupted", "bytes", len(prepared.JPEG), "err", err)
+	preview, err := jpeg.Decode(bytes.NewReader(data))
+	if err != nil {
+		logger.Error("cover jpeg corrupted", "bytes", len(data), "err", err)
 		return result, errors.New(i18n.T(i18n.BiliCoverImageCorrupted))
 	}
 	p, err := c.csrf(values())
@@ -61,6 +64,7 @@ func (c *Client) UploadCover(ctx context.Context, prepared *coverimage.Prepared)
 		return result, err
 	}
 	var body bytes.Buffer
+	body.Grow(len(data) + 512)
 	writer := multipart.NewWriter(&body)
 	if err = writer.WriteField("bucket", "live"); err != nil {
 		return result, err
@@ -75,7 +79,7 @@ func (c *Client) UploadCover(ctx context.Context, prepared *coverimage.Prepared)
 	if err != nil {
 		return result, err
 	}
-	if _, err = part.Write(prepared.JPEG); err != nil {
+	if _, err = part.Write(data); err != nil {
 		return result, err
 	}
 	if err = writer.Close(); err != nil {
@@ -86,7 +90,7 @@ func (c *Client) UploadCover(ctx context.Context, prepared *coverimage.Prepared)
 	}
 	e, _, err := c.request(ctx, http.MethodPost, c.APIBase, "/x/upload/web/image", values("csrf", p.Get("csrf")), &body, writer.FormDataContentType(), false, true)
 	if err != nil {
-		logger.Error("cover upload failed", "bytes", len(prepared.JPEG), "err", err)
+		logger.Error("cover upload failed", "bytes", len(data), "err", err)
 		return result, err
 	}
 	if err = c.coverFailure(i18n.T(i18n.BiliCoverUpload), e); err != nil {
@@ -102,7 +106,7 @@ func (c *Client) UploadCover(ctx context.Context, prepared *coverimage.Prepared)
 		logger.Error("cover upload response has no location")
 		return result, errors.New(i18n.T(i18n.BiliCoverUploadUrlMissing))
 	}
-	logger.Info("cover uploaded", "bytes", len(prepared.JPEG))
+	logger.Info("cover uploaded", "bytes", len(data))
 	result.URL = uploaded.Location
 	p.Set("platform", "pc_link")
 	p.Set("mobi_app", "pc_link")
@@ -119,6 +123,7 @@ func (c *Client) UploadCover(ctx context.Context, prepared *coverimage.Prepared)
 		logger.Error("cover publication failed", "uploaded", true, "err", err)
 		return result, fmt.Errorf(i18n.T(i18n.BiliCoverPublicationFailed), err)
 	}
+	result.Preview = preview
 	if len(e.Data) != 0 && string(e.Data) != "null" {
 		var data struct {
 			Audit *struct {
@@ -127,7 +132,8 @@ func (c *Client) UploadCover(ctx context.Context, prepared *coverimage.Prepared)
 			} `json:"audit_info"`
 		}
 		if err = decode(preLiveInfo, e.Data, &data); err != nil {
-			return result, fmt.Errorf(i18n.T(i18n.BiliCoverReviewDecodeFailed), err)
+			result.Status = i18n.T(i18n.BiliCoverReviewRefresh)
+			return result, &committedError{fmt.Errorf(i18n.T(i18n.BiliCoverReviewDecodeFailed), err)}
 		}
 		if data.Audit != nil {
 			result.Reason = data.Audit.Reason
@@ -136,7 +142,8 @@ func (c *Client) UploadCover(ctx context.Context, prepared *coverimage.Prepared)
 				if json.Unmarshal(status, &result.Status) != nil {
 					var number json.Number
 					if json.Unmarshal(status, &number) != nil {
-						return result, errors.New(i18n.T(i18n.BiliCoverReviewStatusInvalid))
+						result.Status = i18n.T(i18n.BiliCoverReviewRefresh)
+						return result, &committedError{errors.New(i18n.T(i18n.BiliCoverReviewStatusInvalid))}
 					}
 					result.Status = number.String()
 				}
@@ -229,23 +236,15 @@ func (c *Client) FetchCover(ctx context.Context, rawURL string) (image.Image, er
 		logger.Error("cover download too large", "host", u.Hostname(), "path", u.Path, "content_length", response.ContentLength, "limit", coverimage.MaxFileSize)
 		return nil, errors.New(i18n.T(i18n.BiliCoverFileTooLarge))
 	}
-	raw, err := io.ReadAll(io.LimitReader(response.Body, coverimage.MaxFileSize+1))
+	img, err := coverimage.Decode(ctx, response.Body)
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
 	if err != nil {
-		logger.Error("cover download read failed", "host", u.Hostname(), "path", u.Path, "err", err)
-		return nil, errors.New(i18n.T(i18n.BiliCoverReadFailed))
-	}
-	img, err := coverimage.Decode(raw)
-	if err != nil {
-		logger.Error("cover image decode failed", "host", u.Hostname(), "path", u.Path, "bytes", len(raw), "err", err)
+		logger.Error("cover image decode failed", "host", u.Hostname(), "path", u.Path, "err", err)
 		return nil, err
 	}
-	logger.Debug("cover fetched", "host", u.Hostname(), "path", u.Path, "bytes", len(raw), "elapsed", time.Since(start))
-	if err = ctx.Err(); err != nil {
-		return nil, err
-	}
+	logger.Debug("cover fetched", "host", u.Hostname(), "path", u.Path, "content_length", response.ContentLength, "elapsed", time.Since(start))
 	return img, nil
 }
 
@@ -279,11 +278,4 @@ func (c *Client) coverFailure(operation string, response envelope) error {
 		return err
 	}
 	return fmt.Errorf(i18n.T(i18n.BiliCoverRejectionDetail), err, safe.String())
-}
-
-func coverBytes(prepared *coverimage.Prepared) int {
-	if prepared == nil {
-		return 0
-	}
-	return len(prepared.JPEG)
 }

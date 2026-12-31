@@ -3,31 +3,34 @@ package models
 
 // Spec 描述应用共享的固定版本模型；内部清单不暴露给调用方修改。
 type Spec struct {
-	Name, ArchiveURL                 string
-	ArchiveSize                      int64
-	SampleRate, Speakers             int
-	extension, prefix, archiveSHA256 string
-	assets                           map[string]asset
+	Name                 string
+	ArchiveSize          int64 // 权重和资源包的总下载量
+	SampleRate, Speakers int
+	weights, archive     asset
+	assets               map[string]asset // 相对于 assets/ 的解压清单
+	legacy               string
 }
 
 // SpecFor 返回已审核的模型规格；未知标识不回退到其他模型。
 func SpecFor(provider string) (Spec, bool) {
+	var s Spec
 	switch provider {
 	case "melo":
-		return Spec{
-			Name:        "melo-zh-en",
-			ArchiveURL:  "https://dl.hdslb.com/bili/bililive/win/sherpa-onnx-shared-resources/27d5522a87dd49aa7f34f01fd5d9f9ee.zip",
-			ArchiveSize: 164436780, SampleRate: 44100, Speakers: 1,
-			extension: ".zip", archiveSHA256: "6c9e380a10c6bcbfdfab7c39f5ff8fc4c566bdbcd65f54c2b8ac8acae30e8573",
-			assets: meloAssets,
-		}, true
+		s = Spec{
+			Name: "melo-zh-en", SampleRate: 44100, Speakers: 1,
+			weights: asset{168791744, "2498f79c973c04cc904432f17a21bac570e993cc702b221b1cbf1d0edf55aa03"},
+			archive: asset{6625142, "b360d0eac8b18f7d0bd826587c5e45ead7d491f8ae723c643be63c3a5ac1ff48"},
+			assets:  meloAssets, legacy: "model.onnx",
+		}
 	case "kokoro":
-		return kokoroSpec, true
+		s = kokoroSpec
 	case "piper":
-		return piperSpec, true
+		s = piperSpec
 	default:
 		return Spec{}, false
 	}
+	s.ArchiveSize = s.weights.size + s.archive.size
+	return s, true
 }
 
 type asset struct {
@@ -51,7 +54,6 @@ var meloAssets = map[string]asset{
 	"dict/stop_words.utf8":              {10508, "01190ee2a5199f1eafaa90a4d192420d3389ff17a81772a303c8912a1882a485"},
 	"dict/user.dict.utf8":               {53, "88b5d41305b7fc121dbf0c762b708a3c863fa4ac0769316b1819f44cd452d22b"},
 	"lexicon.txt":                       {7033499, "d5338968f710ab4e8a32c1bd47b8957c434ff5aee28c77601e6c4d7168852fee"},
-	"model.onnx":                        {170429550, "bf30582eb1b012250a35b1a4a80e7dfbcf8485e7bb9de0d95efbbeef0e4ad86d"},
 	"new_heteronym.fst":                 {21974, "ca14b2127e27baa571664e4bb791e143e7425f56a6bc29db08d74f97e6aa4e29"},
 	"number.fst":                        {64482, "743f402181fcfebf76cc2f0546b71fa26476e626fbe4e460fb7b4c3a7a8bd5bd"},
 	"phone.fst":                         {88630, "1ac2b6fa56b1442320c4de7db08353bab8963a2b57f365eebcdd3a2d3562f8d7"},

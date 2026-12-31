@@ -15,6 +15,14 @@ type AccountOutcome struct {
 	OldRoom *domain.Room
 }
 
+// PreviousRoom 合并切换前的停播检查结果；该查询没有重新获取标签，不能跨房间沿用标签。
+func (out AccountOutcome) PreviousRoom(current *domain.Room) *domain.Room {
+	if out.OldRoom != nil && current != nil && current.ID == out.OldRoom.ID {
+		out.OldRoom.Tags = current.Tags
+	}
+	return out.OldRoom
+}
+
 func (m *Session) client(source *bili.Client, account *domain.Account, proxy string) (*bili.Client, error) {
 	c, err := bili.New(proxy, m.store.DeviceID())
 	if err != nil {
@@ -38,7 +46,7 @@ func (m *Session) detach(ctx context.Context, source *bili.Client, out *AccountO
 		logger.Error("previous account load failed", "uid", cfg.ActiveUID, "err", err)
 		return err
 	}
-	c, err := m.client(source, &old, m.store.Config().Proxy)
+	c, err := m.client(source, &old, cfg.Proxy)
 	if err != nil {
 		logger.Error("previous account client init failed", "uid", old.UID, "err", err)
 		return err

@@ -1,0 +1,28 @@
+[workspace]
+resolver = "3"
+members = ["crates/bridge", "crates/gui", "crates/overlay", "crates/tray", "crates/tts"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "GPL-3.0-only"
+publish = false
+
+[workspace.dependencies]
+arcana-bridge = { path = "crates/bridge" }
+async-channel = "2.5"
+gpui-kit = { version = "1.2.0", default-features = false }
+windows-sys = "0.101"
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+opt-level = "s"
+
+[profile.release.package.arcana-tts]
+opt-level = 3
+
+[profile.release.package.burn-flex]
+opt-level = 3

@@ -65,25 +65,7 @@ func newTitleSelection(current string, recent []string) *roomSelection {
 }
 
 func newAreaSelection(all, recent []domain.Area, currentID int64) *roomSelection {
-	s := &roomSelection{theme: themeFor("", true), currentID: currentID, window: initialSelectionWindow}
-	canonical := make(map[int64]domain.Area, len(all))
-	for _, area := range all {
-		if area.ID <= 0 {
-			continue
-		}
-		if _, exists := canonical[area.ID]; exists {
-			continue
-		}
-		canonical[area.ID] = area
-		s.all = append(s.all, area)
-	}
-	seen := make(map[int64]bool)
-	for _, area := range recent {
-		if current, ok := canonical[area.ID]; ok && !seen[area.ID] {
-			s.recent = append(s.recent, current)
-			seen[area.ID] = true
-		}
-	}
+	s := &roomSelection{theme: themeFor("", true), currentID: currentID, window: initialSelectionWindow, all: all, recent: recent}
 	s.rebuild()
 	return s
 }

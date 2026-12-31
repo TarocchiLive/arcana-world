@@ -8,19 +8,20 @@ import (
 
 	"arcana-world/internal/i18n"
 	"arcana-world/internal/overlay"
+	"arcana-world/internal/overlay/style"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 )
 
 type overlaySettingField struct {
-	key     string
-	label   i18n.Key
-	read    func(overlay.Settings) string
-	assign  func(*overlay.Settings, string) error
-	color   func(*overlay.Colors) *string
-	qtColor func(*overlay.QtAppearance) *string
-	step    float64
-	group   int
+	key          string
+	label        i18n.Key
+	read         func(style.Settings) string
+	assign       func(*style.Settings, string) error
+	color        func(*style.Colors) *string
+	elegantColor func(*style.ElegantAppearance) *string
+	step         float64
+	group        int
 }
 
 const (
@@ -28,9 +29,9 @@ const (
 	overlaySettingsLayout
 	overlaySettingsText
 	overlaySettingsColors
-	overlaySettingsQtText
-	overlaySettingsQtPanel
-	overlaySettingsQtMotion
+	overlaySettingsElegantText
+	overlaySettingsElegantPanel
+	overlaySettingsElegantMotion
 )
 
 var overlayGroups = [...]struct {
@@ -41,42 +42,47 @@ var overlayGroups = [...]struct {
 	{"layout", i18n.TUIOverlayLayoutGroup},
 	{"text", i18n.TUIOverlayTextGroup},
 	{"colors", i18n.TUIOverlayColorsGroup},
-	{"qt-text", i18n.TUIOverlayQtText},
-	{"qt-panel", i18n.TUIOverlayQtPanel},
-	{"qt-motion", i18n.TUIOverlayQtMotion},
+	{"elegant-text", i18n.TUIOverlayElegantText},
+	{"elegant-panel", i18n.TUIOverlayElegantPanel},
+	{"elegant-motion", i18n.TUIOverlayElegantMotion},
 }
 
 // 普通字段自行解析和读写；assign 为空的交互由 chooseOverlay 处理。
 var overlayFields = []overlaySettingField{
-	{key: "content", label: i18n.TUIOverlayContent, read: func(s overlay.Settings) string { return overlayContentLabel(s.Content) }},
-	{key: "anchor", group: overlaySettingsLayout, label: i18n.TUIOverlayAnchor, read: func(s overlay.Settings) string { return overlayAnchorLabel(string(s.Position.Anchor)) }},
-	overlayNumberField("x", i18n.TUIOverlayX, func(s overlay.Settings) float64 { return s.Position.X }, func(s *overlay.Settings, n float64) { s.Position.X = n }),
-	overlayNumberField("y", i18n.TUIOverlayY, func(s overlay.Settings) float64 { return s.Position.Y }, func(s *overlay.Settings, n float64) { s.Position.Y = n }),
-	overlayNumberField("width", i18n.TUIOverlayWidth, func(s overlay.Settings) float64 { return s.Width }, func(s *overlay.Settings, n float64) { s.Width = n }),
-	overlayNumberField("height", i18n.TUIOverlayHeight, func(s overlay.Settings) float64 { return s.Height }, func(s *overlay.Settings, n float64) { s.Height = n }),
-	overlayNumberField("padding-top", i18n.TUIOverlayPaddingTop, func(s overlay.Settings) float64 { return s.Padding.Top }, func(s *overlay.Settings, n float64) { s.Padding.Top = n }),
-	overlayNumberField("padding-right", i18n.TUIOverlayPaddingRight, func(s overlay.Settings) float64 { return s.Padding.Right }, func(s *overlay.Settings, n float64) { s.Padding.Right = n }),
-	overlayNumberField("padding-bottom", i18n.TUIOverlayPaddingBottom, func(s overlay.Settings) float64 { return s.Padding.Bottom }, func(s *overlay.Settings, n float64) { s.Padding.Bottom = n }),
-	overlayNumberField("padding-left", i18n.TUIOverlayPaddingLeft, func(s overlay.Settings) float64 { return s.Padding.Left }, func(s *overlay.Settings, n float64) { s.Padding.Left = n }),
-	{key: "font-family", group: overlaySettingsText, label: i18n.TUIOverlayFontFamily, read: func(s overlay.Settings) string { return s.Font.Family }, assign: func(s *overlay.Settings, value string) error { s.Font.Family = value; return nil }},
-	overlayNumberField("font-size", i18n.TUIOverlayFontSize, func(s overlay.Settings) float64 { return s.Font.Size }, func(s *overlay.Settings, n float64) { s.Font.Size = n }),
-	{key: "font-weight", group: overlaySettingsText, step: 100, label: i18n.TUIOverlayFontWeight, read: func(s overlay.Settings) string { return strconv.Itoa(s.Font.Weight) }, assign: func(s *overlay.Settings, value string) (err error) {
+	{key: "content", label: i18n.TUIOverlayContent, read: func(s style.Settings) string { return overlayContentLabel(s.Content) }},
+	{key: "message-expiry", label: i18n.TUIOverlayMessageExpiry, read: func(s style.Settings) string { return toggleLabel("", s.MessageExpiryEnabled) }},
+	{key: "message-lifetime", label: i18n.TUIOverlayMessageLifetime, step: 1, read: func(s style.Settings) string { return strconv.Itoa(s.MessageLifetimeSeconds) }, assign: func(s *style.Settings, value string) (err error) {
+		s.MessageLifetimeSeconds, err = strconv.Atoi(value)
+		return err
+	}},
+	{key: "anchor", group: overlaySettingsLayout, label: i18n.TUIOverlayAnchor, read: func(s style.Settings) string { return overlayAnchorLabel(string(s.Position.Anchor)) }},
+	overlayNumberField("x", i18n.TUIOverlayX, func(s style.Settings) float64 { return s.Position.X }, func(s *style.Settings, n float64) { s.Position.X = n }),
+	overlayNumberField("y", i18n.TUIOverlayY, func(s style.Settings) float64 { return s.Position.Y }, func(s *style.Settings, n float64) { s.Position.Y = n }),
+	overlayNumberField("width", i18n.TUIOverlayWidth, func(s style.Settings) float64 { return s.Width }, func(s *style.Settings, n float64) { s.Width = n }),
+	overlayNumberField("height", i18n.TUIOverlayHeight, func(s style.Settings) float64 { return s.Height }, func(s *style.Settings, n float64) { s.Height = n }),
+	overlayNumberField("padding-top", i18n.TUIOverlayPaddingTop, func(s style.Settings) float64 { return s.Padding.Top }, func(s *style.Settings, n float64) { s.Padding.Top = n }),
+	overlayNumberField("padding-right", i18n.TUIOverlayPaddingRight, func(s style.Settings) float64 { return s.Padding.Right }, func(s *style.Settings, n float64) { s.Padding.Right = n }),
+	overlayNumberField("padding-bottom", i18n.TUIOverlayPaddingBottom, func(s style.Settings) float64 { return s.Padding.Bottom }, func(s *style.Settings, n float64) { s.Padding.Bottom = n }),
+	overlayNumberField("padding-left", i18n.TUIOverlayPaddingLeft, func(s style.Settings) float64 { return s.Padding.Left }, func(s *style.Settings, n float64) { s.Padding.Left = n }),
+	{key: "font-family", group: overlaySettingsText, label: i18n.TUIOverlayFontFamily, read: func(s style.Settings) string { return s.Font.Family }, assign: func(s *style.Settings, value string) error { s.Font.Family = value; return nil }},
+	overlayNumberField("font-size", i18n.TUIOverlayFontSize, func(s style.Settings) float64 { return s.Font.Size }, func(s *style.Settings, n float64) { s.Font.Size = n }),
+	{key: "font-weight", group: overlaySettingsText, step: 100, label: i18n.TUIOverlayFontWeight, read: func(s style.Settings) string { return strconv.Itoa(s.Font.Weight) }, assign: func(s *style.Settings, value string) (err error) {
 		s.Font.Weight, err = strconv.Atoi(value)
 		return err
 	}},
-	{key: "italic", group: overlaySettingsText, label: i18n.TUIOverlayItalic, read: func(s overlay.Settings) string { return toggleLabel("", s.Font.Italic) }},
-	{key: "outline", group: overlaySettingsText, label: i18n.TUIOverlayOutline, read: func(s overlay.Settings) string { return toggleLabel("", s.Outline) }},
-	overlayColorField("text-color", i18n.TUIOverlayTextColor, func(c *overlay.Colors) *string { return &c.Text }),
-	overlayColorField("background-color", i18n.TUIOverlayBackgroundColor, func(c *overlay.Colors) *string { return &c.Background }),
-	overlayColorField("captain-color", i18n.TUIOverlayCaptainColor, func(c *overlay.Colors) *string { return &c.Captain }),
-	overlayColorField("admiral-color", i18n.TUIOverlayAdmiralColor, func(c *overlay.Colors) *string { return &c.Admiral }),
-	overlayColorField("governor-color", i18n.TUIOverlayGovernorColor, func(c *overlay.Colors) *string { return &c.Governor }),
-	overlayColorField("super-chat-color", i18n.TUIOverlaySuperChatColor, func(c *overlay.Colors) *string { return &c.SuperChat }),
-	overlayNumberField("text-alpha", i18n.TUIOverlayTextAlpha, func(s overlay.Settings) float64 { return s.TextAlpha }, func(s *overlay.Settings, n float64) { s.TextAlpha = n }),
-	overlayNumberField("background-alpha", i18n.TUIOverlayBackgroundAlpha, func(s overlay.Settings) float64 { return s.BackgroundAlpha }, func(s *overlay.Settings, n float64) { s.BackgroundAlpha = n }),
+	{key: "italic", group: overlaySettingsText, label: i18n.TUIOverlayItalic, read: func(s style.Settings) string { return toggleLabel("", s.Font.Italic) }},
+	{key: "outline", group: overlaySettingsText, label: i18n.TUIOverlayOutline, read: func(s style.Settings) string { return toggleLabel("", s.Outline) }},
+	overlayColorField("text-color", i18n.TUIOverlayTextColor, func(c *style.Colors) *string { return &c.Text }),
+	overlayColorField("background-color", i18n.TUIOverlayBackgroundColor, func(c *style.Colors) *string { return &c.Background }),
+	overlayColorField("captain-color", i18n.TUIOverlayCaptainColor, func(c *style.Colors) *string { return &c.Captain }),
+	overlayColorField("admiral-color", i18n.TUIOverlayAdmiralColor, func(c *style.Colors) *string { return &c.Admiral }),
+	overlayColorField("governor-color", i18n.TUIOverlayGovernorColor, func(c *style.Colors) *string { return &c.Governor }),
+	overlayColorField("super-chat-color", i18n.TUIOverlaySuperChatColor, func(c *style.Colors) *string { return &c.SuperChat }),
+	overlayNumberField("text-alpha", i18n.TUIOverlayTextAlpha, func(s style.Settings) float64 { return s.TextAlpha }, func(s *style.Settings, n float64) { s.TextAlpha = n }),
+	overlayNumberField("background-alpha", i18n.TUIOverlayBackgroundAlpha, func(s style.Settings) float64 { return s.BackgroundAlpha }, func(s *style.Settings, n float64) { s.BackgroundAlpha = n }),
 }
 
-func overlayNumberField(key string, label i18n.Key, get func(overlay.Settings) float64, set func(*overlay.Settings, float64)) overlaySettingField {
+func overlayNumberField(key string, label i18n.Key, get func(style.Settings) float64, set func(*style.Settings, float64)) overlaySettingField {
 	step, group := 1.0, overlaySettingsLayout
 	if key == "font-size" {
 		group = overlaySettingsText
@@ -85,8 +91,8 @@ func overlayNumberField(key string, label i18n.Key, get func(overlay.Settings) f
 	}
 	return overlaySettingField{
 		key: key, label: label, step: step, group: group,
-		read: func(s overlay.Settings) string { return strconv.FormatFloat(get(s), 'f', -1, 64) },
-		assign: func(s *overlay.Settings, value string) error {
+		read: func(s style.Settings) string { return strconv.FormatFloat(get(s), 'f', -1, 64) },
+		assign: func(s *style.Settings, value string) error {
 			n, err := strconv.ParseFloat(value, 64)
 			set(s, n)
 			return err
@@ -94,15 +100,15 @@ func overlayNumberField(key string, label i18n.Key, get func(overlay.Settings) f
 	}
 }
 
-func overlayColorField(key string, label i18n.Key, color func(*overlay.Colors) *string) overlaySettingField {
+func overlayColorField(key string, label i18n.Key, color func(*style.Colors) *string) overlaySettingField {
 	return overlaySettingField{
 		key: key, label: label, color: color, group: overlaySettingsColors,
-		read: func(s overlay.Settings) string {
+		read: func(s style.Settings) string {
 			colors, _ := s.Colors.Normalize()
 			return *color(&colors)
 		},
-		assign: func(s *overlay.Settings, value string) error {
-			if _, err := overlay.ParseColor(value); err != nil {
+		assign: func(s *style.Settings, value string) error {
+			if _, err := style.ParseColor(value); err != nil {
 				return err
 			}
 			*color(&s.Colors) = strings.ToUpper(value)
@@ -135,7 +141,7 @@ func (m *Model) stepOverlayNumber(key string) bool {
 	if err := field.assign(&settings, value); err != nil {
 		return true
 	}
-	if _, err := settings.Config("").Normalize(); err != nil {
+	if _, err := settings.Normalize(); err != nil {
 		return true
 	}
 	number, err := strconv.ParseFloat(value, 64)
@@ -155,13 +161,12 @@ func (m *Model) stepOverlayNumber(key string) bool {
 	if err := field.assign(&settings, next); err != nil {
 		return true
 	}
-	cfg, err := settings.Config("").Normalize()
+	cfg, err := overlay.NewConfig(settings, "").Normalize()
 	if err != nil {
 		return true
 	}
 	m.input.SetValue(next)
 	m.overlayAppearancePreview = &cfg
-	m.publishOverlay()
 	return true
 }
 
@@ -171,60 +176,39 @@ func (m *Model) updateOverlayAppearancePreview() {
 		return
 	}
 	value := m.input.Value()
-	if field.color == nil && field.qtColor == nil {
+	if field.color == nil && field.elegantColor == nil {
 		value = strings.TrimSpace(value)
 	}
 	settings := m.config.Overlay
 	if err := field.assign(&settings, value); err != nil {
 		return
 	}
-	cfg, err := settings.Config("").Normalize()
+	cfg, err := overlay.NewConfig(settings, "").Normalize()
 	if err != nil {
 		return
 	}
-	if m.overlayAppearancePreview != nil && *m.overlayAppearancePreview == cfg {
-		return
-	}
 	m.overlayAppearancePreview = &cfg
-	m.publishOverlay()
-}
-
-func (m *Model) previewOverlayAppearance(cfg overlay.Config) overlay.Config {
-	if m.overlayAppearancePreview != nil {
-		// 外观草稿不能覆盖实时内容或示例的颜色角色。
-		preview := *m.overlayAppearancePreview
-		preview.Text, preview.TextRoles = cfg.Text, cfg.TextRoles
-		cfg = preview
-	}
-	return cfg
-}
-
-func (m *Model) clearOverlayAppearancePreview() {
-	if m.overlayAppearancePreview != nil {
-		m.overlayAppearancePreview = nil
-		m.publishOverlay()
-	}
 }
 
 func (m *Model) overlayColorSample() string {
 	field := m.editingOverlayField()
-	if field == nil || (field.color == nil && field.qtColor == nil) {
+	if field == nil || (field.color == nil && field.elegantColor == nil) {
 		return ""
 	}
-	cfg := m.config.Overlay.Config("")
+	cfg := m.config.Overlay.Appearance
 	if m.overlayAppearancePreview != nil {
-		cfg = *m.overlayAppearancePreview
+		cfg = m.overlayAppearancePreview.Appearance
 	}
 	var color string
-	if field.qtColor != nil {
-		color = *field.qtColor(&cfg.Qt)
+	if field.elegantColor != nil {
+		color = *field.elegantColor(&cfg.Elegant)
 	} else {
 		colors, _ := cfg.Colors.Normalize()
 		color = *field.color(&colors)
 	}
 	text := color + "  " + i18n.T(i18n.TUIOverlayColorSample)
 	foreground := "#FFFFFF"
-	rgb, _ := overlay.ParseColor(color)
+	rgb, _ := style.ParseColor(color)
 	if 299*((rgb>>16)&255)+587*((rgb>>8)&255)+114*(rgb&255) >= 128000 {
 		foreground = "#000000"
 	}
@@ -250,26 +234,11 @@ func overlayAnchorLabel(value string) string {
 	return i18n.T(keys[value])
 }
 func (m *Model) overlayStateText() string {
-	state := "off"
-	if m.overlay != nil {
-		state = m.overlay.state
+	text := fmt.Sprintf(i18n.T(i18n.TUIOverlayState), i18n.T(m.overlayState()))
+	if m.outputs.lastOverlay != "" {
+		text += fmt.Sprintf(i18n.T(i18n.TUIOverlayLastError), m.outputs.lastOverlay)
 	}
-	key := i18n.TUIOverlayOff
-	switch state {
-	case "starting":
-		key = i18n.TUIOverlayStarting
-	case "running":
-		key = i18n.TUIOverlayRunning
-	case "stopping":
-		key = i18n.TUIOverlayStopping
-	case "failed":
-		key = i18n.TUIOverlayFailed
-	}
-	text := fmt.Sprintf(i18n.T(i18n.TUIOverlayState), i18n.T(key))
-	if m.overlay != nil && m.overlay.lastError != nil {
-		text += fmt.Sprintf(i18n.T(i18n.TUIOverlayLastError), clean(m.overlay.lastError.Error()))
-	}
-	if m.overlay != nil && m.overlay.preview {
+	if m.outputs.preview {
 		text += i18n.T(i18n.TUIOverlayPreviewActive) + "\n"
 	}
 	return text
@@ -293,7 +262,7 @@ func (m *Model) showOverlaySettings() tea.Cmd {
 	if m.overlaySettings != nil {
 		group = m.overlaySettings.group
 	}
-	if group >= overlaySettingsQtText && m.config.Overlay.Backend != overlay.BackendQt {
+	if group >= overlaySettingsElegantText && m.config.Overlay.Backend != style.BackendGPUI {
 		group = overlaySettingsRoot
 		if m.overlaySettings != nil {
 			m.overlaySettings.group = group
@@ -305,15 +274,15 @@ func (m *Model) showOverlaySettings() tea.Cmd {
 		}
 	}
 	if group == overlaySettingsRoot {
-		if m.config.Overlay.Backend == overlay.BackendQt {
-			label := toggleLabel(overlayTaskbarLabel(), m.config.Overlay.Qt.ShowInTaskbar)
+		if m.config.Overlay.Backend == style.BackendGPUI {
+			label := toggleLabel(overlayTaskbarLabel(), m.config.Overlay.Elegant.ShowInTaskbar)
 			if !overlayTaskbarSupported() {
 				label += " · " + i18n.T(i18n.TUIOverlayTaskbarInactive)
 			}
 			m.choices = append(m.choices, choice{label, "show-in-taskbar"})
 		}
 		for _, section := range overlayGroups[1:] {
-			if strings.HasPrefix(section.key, "qt-") && m.config.Overlay.Backend != overlay.BackendQt {
+			if strings.HasPrefix(section.key, "elegant-") && m.config.Overlay.Backend != style.BackendGPUI {
 				continue
 			}
 			m.choices = append(m.choices, choice{i18n.T(section.title), section.key})
@@ -334,20 +303,18 @@ func (m *Model) performOverlay(action string) tea.Cmd {
 	s := m.config.Overlay
 	switch action {
 	case "overlay-preview":
-		if !m.overlayEnabled || m.overlay == nil || m.overlay.state != "running" {
+		if m.overlayState() != i18n.TUIOverlayRunning {
 			m.warnStatus(i18n.T(i18n.TUIOverlayPreviewNeedsRunning))
 			return nil
 		}
-		m.overlay.preview = !m.overlay.preview
-		m.overlay.previewText = ""
-		m.publishOverlay()
+		m.outputs.preview = !m.outputs.preview
 		return nil
 	case "overlay-toggle":
 		s.Enabled = !m.overlayEnabled
 		return m.saveOverlay(s, overlayToggleOperation())
 	case "overlay-backend":
 		m.overlaySettings = nil
-		m.choices = []choice{{overlayBackendLabel(overlay.BackendNative), string(overlay.BackendNative)}, {overlayBackendLabel(overlay.BackendQt), string(overlay.BackendQt)}}
+		m.choices = []choice{{overlayBackendLabel(style.BackendNative), string(style.BackendNative)}, {overlayBackendLabel(style.BackendGPUI), string(style.BackendGPUI)}}
 		return m.pick("overlay-backend", i18n.T(i18n.TUIOverlayBackend))
 	case "overlay-displays":
 		return m.pickOverlayDisplays()
@@ -355,11 +322,11 @@ func (m *Model) performOverlay(action string) tea.Cmd {
 		m.overlaySettings = &overlaySettingsNavigation{}
 		return m.showOverlaySettings()
 	case "overlay-restore":
-		defaults := overlay.DefaultSettings()
+		defaults := style.DefaultSettings()
 		defaults.Enabled, defaults.Content = s.Enabled, s.Content
 		defaults.Backend = s.Backend
-		if s.Backend == overlay.BackendNative {
-			defaults.Qt = s.Qt
+		if s.Backend == style.BackendNative {
+			defaults.Elegant = s.Elegant
 		}
 		return m.saveOverlay(defaults, overlayRestoreOperation())
 	}
@@ -369,16 +336,16 @@ func (m *Model) chooseOverlay(value string) tea.Cmd {
 	s := m.config.Overlay
 	switch m.editKind {
 	case "overlay-backend":
-		s.Backend = overlay.Backend(value)
+		s.Backend = style.Backend(value)
 		return m.saveOverlay(s, overlayConfigOperation())
-	case "overlay-qt-align":
-		s.Qt.Alignment = value
+	case "overlay-elegant-align":
+		s.Elegant.Alignment = value
 		return m.saveOverlay(s, overlayConfigOperation())
 	case "overlay-content":
 		s.Content = value
 		return m.saveOverlay(s, overlayConfigOperation())
 	case "overlay-anchor":
-		s.Position.Anchor = overlay.Anchor(value)
+		s.Position.Anchor = style.Anchor(value)
 		return m.saveOverlay(s, overlayConfigOperation())
 	case "overlay-fields":
 		if navigation := m.overlaySettings; navigation != nil {
@@ -398,22 +365,25 @@ func (m *Model) chooseOverlay(value string) tea.Cmd {
 				m.warnStatus(i18n.T(i18n.TUIOverlayTaskbarUnavailable))
 				return m.showOverlaySettings()
 			}
-			s.Qt.ShowInTaskbar = !s.Qt.ShowInTaskbar
+			s.Elegant.ShowInTaskbar = !s.Elegant.ShowInTaskbar
 			return m.saveOverlay(s, overlayConfigOperation())
-		case "qt-align":
+		case "elegant-align":
 			m.choices = nil
 			for _, alignment := range []string{"left", "center", "right"} {
-				m.choices = append(m.choices, choice{overlayQtAlignmentLabel(alignment), alignment})
+				m.choices = append(m.choices, choice{overlayElegantAlignmentLabel(alignment), alignment})
 			}
-			return m.pick("overlay-qt-align", i18n.T(i18n.TUIOverlayQtAlignment))
-		case "qt-gradient":
-			s.Qt.Gradient = !s.Qt.Gradient
+			return m.pick("overlay-elegant-align", i18n.T(i18n.TUIOverlayElegantAlignment))
+		case "elegant-gradient":
+			s.Elegant.Gradient = !s.Elegant.Gradient
 			return m.saveOverlay(s, overlayConfigOperation())
-		case "qt-animation":
-			s.Qt.AnimationEnabled = !s.Qt.AnimationEnabled
+		case "elegant-animation":
+			s.Elegant.AnimationEnabled = !s.Elegant.AnimationEnabled
 			return m.saveOverlay(s, overlayConfigOperation())
-		case "qt-idle-hide":
-			s.Qt.IdleHideEnabled = !s.Qt.IdleHideEnabled
+		case "elegant-idle-hide":
+			s.Elegant.IdleHideEnabled = !s.Elegant.IdleHideEnabled
+			return m.saveOverlay(s, overlayConfigOperation())
+		case "message-expiry":
+			s.MessageExpiryEnabled = !s.MessageExpiryEnabled
 			return m.saveOverlay(s, overlayConfigOperation())
 		case "content":
 			m.choices = nil
@@ -455,7 +425,7 @@ func (m *Model) submitOverlay(kind, value string) tea.Cmd {
 		}
 		if err := field.assign(&s, value); err != nil {
 			m.warnStatus(i18n.T(i18n.TUIOverlayInvalidNumber))
-			if field.color != nil || field.qtColor != nil {
+			if field.color != nil || field.elegantColor != nil {
 				m.warnStatus(i18n.T(i18n.TUIOverlayInvalidColor))
 			}
 			return nil
@@ -464,7 +434,7 @@ func (m *Model) submitOverlay(kind, value string) tea.Cmd {
 	}
 	return nil
 }
-func (m *Model) saveOverlay(settings overlay.Settings, op operation[struct{}]) tea.Cmd {
+func (m *Model) saveOverlay(settings style.Settings, op operation[struct{}]) tea.Cmd {
 	s, err := settings.Normalize()
 	if err != nil {
 		m.warnStatus(fmt.Sprintf(i18n.T(i18n.TUIOverlayInvalidSettings), clean(err.Error())))

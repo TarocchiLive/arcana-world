@@ -19,15 +19,17 @@ type Event struct {
 	Kind, User, UID, Text, Gift, CoinType string
 	Count                                 int64
 	Amount                                int64
-	Face                                  string `json:",omitempty"`
-	MedalName                             string `json:",omitempty"`
-	MedalLevel                            int64  `json:",omitempty"`
-	Mystery                               bool   `json:",omitempty"`
-	GuardUnit                             string `json:",omitempty"`
+	Face                                  string    `json:",omitempty"`
+	MedalName                             string    `json:",omitempty"`
+	MedalLevel                            int64     `json:",omitempty"`
+	Mystery                               bool      `json:",omitempty"`
+	GuardUnit                             string    `json:",omitempty"`
+	Purchase                              *Purchase `json:",omitempty"`
 	Time                                  time.Time
 	Deleted                               bool
 	Title                                 string       `json:",omitempty"`
 	Fields                                []EventField `json:",omitempty"`
+	Emotes                                []Emote      `json:",omitempty"`
 }
 
 // GuardPeriod 返回时长，而非礼物数量。自带数量的单位
@@ -78,10 +80,10 @@ type EventField struct {
 }
 
 type projection struct {
-	event          Event
-	identity, scID string
-	deletes        []string
-	batch          []projection
+	event                   Event
+	identity, receipt, scID string
+	deletes                 []string
+	batch                   []projection
 }
 
 func object(v any) map[string]any { m, _ := v.(map[string]any); return m }
@@ -102,7 +104,13 @@ func stringValue(v any) string {
 	}
 	return ""
 }
-func number(v any) int64 { n, _ := strconv.ParseInt(stringValue(v), 10, 64); return n }
+func number(v any) int64 {
+	n, err := strconv.ParseInt(stringValue(v), 10, 64)
+	if err != nil {
+		return 0
+	}
+	return n
+}
 func strong(v any) string {
 	s := stringValue(v)
 	if s == "0" {
@@ -167,8 +175,10 @@ func project(room int64, raw []byte) projection {
 		p.event.Kind, p.event.Text = "chat", text
 		p.event.UID, p.event.User = stringValue(at(at(info, 2), 0)), stringValue(at(at(info, 2), 1))
 		p.event.MedalLevel, p.event.MedalName = number(at(at(info, 3), 0)), stringValue(at(at(info, 3), 1))
-		applySpeakerInfo(&p.event, object(at(at(info, 0), 15)))
-		extra := object(at(at(info, 0), 15))["extra"]
+		header := at(info, 0)
+		mode := object(at(header, 15))
+		applySpeakerInfo(&p.event, mode)
+		extra := mode["extra"]
 		if s, ok := extra.(string); ok {
 			var e map[string]any
 			dec := json.NewDecoder(strings.NewReader(s))
@@ -177,9 +187,16 @@ func project(room int64, raw []byte) projection {
 				extra = e
 			}
 		}
-		applySpeakerInfo(&p.event, object(extra))
+		extraFields := object(extra)
+		applySpeakerInfo(&p.event, extraFields)
+		applyWebEmotes(&p.event, header, extraFields)
+		encoded := stringValue(root["dm_v2"])
+		if encoded == "" {
+			encoded = stringValue(mode["dm_v2"])
+		}
+		applyDanmakuProto(&p.event, encoded)
 		// rnd 有时只是时间戳：只有明确的服务器消息 ID 才是可靠标识。
-		if id := strong(object(extra)["id_str"]); id != "" {
+		if id := strong(extraFields["id_str"]); id != "" {
 			p.identity = identity("chat", id)
 		}
 	case "SEND_GIFT":
@@ -190,10 +207,19 @@ func project(room int64, raw []byte) projection {
 		p.event.User, p.event.UID = stringValue(data["uname"]), stringValue(data["uid"])
 		p.event.Count, p.event.Amount, p.event.CoinType = number(data["num"]), number(data["total_coin"]), stringValue(data["coin_type"])
 		applySpeakerInfo(&p.event, data)
+		b := object(data["blind_gift"])
+		blind := blindGift{
+			id: itemID(b["original_gift_id"]), name: stringValue(b["original_gift_name"]),
+			price: number(b["original_gift_price"]), tip: number(b["gift_tip_price"]),
+		}
+		icon := publicImageURL(stringValue(object(data["gift_info"])["img_basic"]))
+		_, hasTotal := data["total_coin"]
+		applyWebGift(&p.event, itemID(data["giftId"]), icon, blind, number(data["price"]), hasTotal)
 		// 仅凭批次 ID 无法标识事件。必须有交易标识，并包含
 		// 增量和累计数量，以保留同一批次内的更新。
 		if tid := strong(data["tid"]); tid != "" {
 			batch := object(data["batch_combo_send"])
+			p.giftReceipt(tid, stringValue(data["timestamp"]), number(data["combo_total_coin"]))
 			p.identity = identity("gift", tid, stringValue(data["rnd"]), p.event.UID, stringValue(data["giftId"]), stringValue(data["timestamp"]), stringValue(data["num"]), stringValue(data["total_coin"]), stringValue(data["combo_num"]), stringValue(batch["batch_combo_num"]), stringValue(batch["combo_num"]), stringValue(batch["total_num"]))
 		}
 	case "SUPER_CHAT_MESSAGE", "SUPER_CHAT_MESSAGE_JPN":
@@ -227,7 +253,14 @@ func project(room int64, raw []byte) projection {
 		p.event.Gift, p.event.Count = stringValue(data["gift_name"]), number(data["num"])
 		p.event.GuardUnit = "月"
 		applySpeakerInfo(&p.event, data)
-		// 文档未提供交易 ID：保留无法确定是否重复的上舰记录。
+		tier := guardName(number(data["guard_level"]))
+		if tier == "" {
+			tier = p.event.Gift
+		}
+		if tier != "" {
+			purchase := &Purchase{Tier: tier, GiftID: itemID(data["gift_id"]), Price: max(0, number(data["price"]))}
+			p.setGuardPurchase(purchase, strong(data["payflow_id"]))
+		}
 	case "USER_TOAST_MSG_V2", "USER_TOAST_V2":
 		if data == nil {
 			return p
@@ -241,6 +274,7 @@ func project(room int64, raw []byte) projection {
 		p.event.Gift = guardName(number(guard["guard_level"]))
 		p.event.GuardUnit = stringValue(pay["unit"])
 		applySpeakerInfo(&p.event, data)
+		applyGuardToast(&p, guard, pay, object(data["gift_info"]), number(object(data["option"])["source"]))
 	default:
 		p = projectRoomEvent(p, cmd, root)
 		if p.event.Kind == "unknown" {
@@ -273,33 +307,57 @@ func guardName(level int64) string {
 // applySpeakerInfo 只读取发送者实际携带的头像、佩戴粉丝牌和匿名标志。
 // 粉丝牌所属直播间不必是当前直播间，舰长等级也不能代替粉丝牌。
 func applySpeakerInfo(event *Event, data map[string]any) {
+	applySpeakerBase(event, data)
+	for _, key := range [...]string{"medal_info", "fans_medal"} {
+		medal := object(data[key])
+		level := number(medal["medal_level"])
+		if level == 0 {
+			level = number(medal["level"])
+		}
+		applyMedal(event, stringValue(medal["medal_name"]), level)
+	}
+	for _, key := range [...]string{"user", "uinfo", "sender_uinfo"} {
+		user := object(data[key])
+		applySpeakerBase(event, object(user["base"]))
+		if masked, _ := object(user["anon"])["masked"].(bool); masked {
+			event.Mystery = true
+		}
+		medal := object(user["medal"])
+		applyMedal(event, stringValue(medal["name"]), number(medal["level"]))
+	}
+}
+
+func applySpeakerBase(event *Event, data map[string]any) {
 	if face := stringValue(data["face"]); face != "" {
 		event.Face = face
 	}
 	if mystery, _ := data["is_mystery"].(bool); mystery || number(data["is_mystery"]) != 0 {
 		event.Mystery = true
 	}
-	for _, key := range [...]string{"medal_info", "fans_medal"} {
-		medal := object(data[key])
-		if name := stringValue(medal["medal_name"]); name != "" {
-			event.MedalName, event.MedalLevel = name, number(medal["medal_level"])
-		}
+}
+
+func applyMedal(event *Event, name string, level int64) {
+	if name == "" {
+		return
 	}
-	for _, key := range [...]string{"user", "uinfo", "sender_uinfo"} {
-		user := object(data[key])
-		if user == nil {
-			continue
-		}
-		base := object(user["base"])
-		if face := stringValue(base["face"]); face != "" {
-			event.Face = face
-		}
-		if mystery, _ := base["is_mystery"].(bool); mystery || number(base["is_mystery"]) != 0 {
-			event.Mystery = true
-		}
-		medal := object(user["medal"])
-		if name := stringValue(medal["name"]); name != "" {
-			event.MedalName, event.MedalLevel = name, number(medal["level"])
-		}
+	if name != event.MedalName || level > 0 {
+		event.MedalName, event.MedalLevel = name, max(0, level)
+	}
+}
+
+func applyOpenSpeaker(event *Event, data map[string]any) {
+	speaker := data
+	if user := object(data["user_info"]); user != nil {
+		speaker = user
+		applySpeakerBase(event, data)
+	}
+	applySpeakerBase(event, speaker)
+	if face := stringValue(speaker["uface"]); face != "" {
+		event.Face = face
+	}
+	// 开放平台即使未佩戴也会发送本房间的勋章信息，不能将其当作佩戴中的粉丝牌。
+	wearing, exists := data["fans_medal_wearing_status"]
+	if worn, _ := wearing.(bool); !exists || worn || number(wearing) == 1 {
+		applyMedal(event, stringValue(data["fans_medal_name"]), number(data["fans_medal_level"]))
 	}
 }

@@ -9,6 +9,7 @@ import (
 
 	"arcana-world/internal/i18n"
 	"arcana-world/internal/journal"
+	"arcana-world/internal/tts/provider"
 )
 
 // logger 是 tts 包的调试日志记录器。
@@ -22,8 +23,8 @@ type stopResult struct {
 type Manager struct {
 	mu          sync.Mutex
 	ctx         context.Context
-	synth       Synthesizer
-	player      Player
+	voice       *Voice
+	volume      uint32
 	queue       []string
 	head, count int
 	state       Snapshot
@@ -35,7 +36,7 @@ type Manager struct {
 }
 
 func New(ctx context.Context, options Options) (*Manager, error) {
-	if ctx == nil || options.Synthesizer == nil || options.Player == nil || options.QueueCapacity < 0 {
+	if ctx == nil || options.Voice == nil || options.QueueCapacity < 0 {
 		return nil, errors.New("tts: invalid options")
 	}
 	if err := ctx.Err(); err != nil {
@@ -45,7 +46,11 @@ func New(ctx context.Context, options Options) (*Manager, error) {
 	if capacity == 0 {
 		capacity = DefaultQueueCapacity
 	}
-	m := &Manager{ctx: ctx, synth: options.Synthesizer, player: options.Player, queue: make([]string, capacity), state: Snapshot{Phase: PhaseIdle}, wake: make(chan struct{}, 1), done: make(chan struct{})}
+	m := &Manager{
+		ctx: ctx, voice: options.Voice, volume: options.Voice.volume,
+		queue: make([]string, capacity), state: Snapshot{Phase: PhaseIdle},
+		wake: make(chan struct{}, 1), done: make(chan struct{}),
+	}
 	// AfterFunc 避免额外创建生命周期协程，且绝不在持锁时等待。
 	stop := context.AfterFunc(ctx, func() { m.Close() })
 	go func() {
@@ -53,12 +58,27 @@ func New(ctx context.Context, options Options) (*Manager, error) {
 		defer close(m.done)
 		m.run()
 		// 合成与播放均已退出，随后释放提供方资源，最后关闭 done。
-		m.closeErr = errors.Join(m.closeErr, m.synth.Close(), m.player.Close())
+		m.closeErr = errors.Join(m.closeErr, m.voice.Close())
 		logger.Info("manager closed", "close_err", m.closeErr)
 	}()
 	logger.Info("manager started", "queue_capacity", capacity)
 	return m, nil
 }
+
+// SetVolume 从下一句出队时生效，不中断合成或播放。
+func (m *Manager) SetVolume(volume int) error {
+	if err := provider.ValidateVolume(volume); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.state.Phase == PhaseClosed || m.ctx.Err() != nil {
+		return ErrClosed
+	}
+	m.volume = uint32(volume)
+	return nil
+}
+
 func (m *Manager) notify() {
 	select {
 	case m.wake <- struct{}{}:
@@ -97,26 +117,39 @@ func (m *Manager) Enqueue(text string) error {
 func (m *Manager) clear() { clear(m.queue); m.head = 0; m.count = 0 }
 func (m *Manager) Stop() error {
 	m.mu.Lock()
-	if m.ctx.Err() != nil {
-		m.closeLocked()
-	}
-	if m.state.Phase == PhaseClosed {
-		m.mu.Unlock()
+	result := m.interruptLocked()
+	closed := m.state.Phase == PhaseClosed
+	m.mu.Unlock()
+	if closed {
 		<-m.done
 		return m.closeErr
 	}
-	if m.state.Phase == PhaseStopping {
-		result := m.stopping
-		m.mu.Unlock()
-		<-result.done
-		return result.err
+	if result == nil {
+		return nil
+	}
+	<-result.done
+	return result.err
+}
+
+// Interrupt 同步丢弃队列，结束阶段由后台推进，避免终端事件循环等待音频设备。
+func (m *Manager) Interrupt() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.interruptLocked()
+}
+
+func (m *Manager) interruptLocked() *stopResult {
+	if m.ctx.Err() != nil {
+		m.closeLocked()
+	}
+	if m.state.Phase == PhaseClosed || m.state.Phase == PhaseStopping {
+		return m.stopping
 	}
 	if m.count > 0 {
 		logger.Info("queue cleared", "reason", "stop", "discarded", m.count)
 	}
 	m.clear()
 	if m.cancel == nil {
-		m.mu.Unlock()
 		return nil
 	}
 	logger.Info("stopping current utterance")
@@ -124,9 +157,7 @@ func (m *Manager) Stop() error {
 	result := &stopResult{done: make(chan struct{})}
 	m.stopping = result
 	m.cancel()
-	m.mu.Unlock()
-	<-result.done
-	return result.err
+	return result
 }
 func (m *Manager) Close() error {
 	m.mu.Lock()
@@ -170,7 +201,7 @@ func (m *Manager) run() {
 			<-m.wake
 			continue
 		}
-		text := m.queue[m.head]
+		text, volume := m.queue[m.head], m.volume
 		m.queue[m.head] = ""
 		m.head = (m.head + 1) % len(m.queue)
 		m.count--
@@ -180,25 +211,15 @@ func (m *Manager) run() {
 		m.mu.Unlock()
 		chars := utf8.RuneCountInString(text)
 		started := time.Now()
-		audio, err := m.synth.Synthesize(ctx, text)
-		synthesized := time.Since(started)
-		// 阶段只写入日志；返回的错误面向用户，不带内部前缀。
 		stage := "synthesize"
-		m.mu.Lock()
-		play := err == nil && ctx.Err() == nil && m.state.Phase != PhaseClosed && m.state.Phase != PhaseStopping
-		if play {
-			m.state.Phase = PhasePlaying
-		}
-		m.mu.Unlock()
-		var played time.Duration
-		if play {
+		_, err := m.voice.run(ctx, text, volume, false, func() {
 			stage = "play"
-			playStarted := time.Now()
-			if e := m.player.Play(ctx, audio); e != nil {
-				err = e
+			m.mu.Lock()
+			if m.state.Phase == PhaseSynthesizing {
+				m.state.Phase = PhasePlaying
 			}
-			played = time.Since(playStarted)
-		}
+			m.mu.Unlock()
+		})
 		m.mu.Lock()
 		if m.ctx.Err() != nil {
 			m.closeLocked()
@@ -216,11 +237,11 @@ func (m *Manager) run() {
 				m.closeErr = err
 			}
 			// 辅助进程错误只保留固定诊断类别，这里记录播报层面的结果。
-			logger.Error("utterance failed", "stage", stage, "chars", chars, "audio_bytes", len(audio), "synth_elapsed", synthesized, "play_elapsed", played, "err", err)
+			logger.Error("utterance failed", "stage", stage, "chars", chars, "elapsed", time.Since(started), "err", err)
 		} else if err != nil {
-			logger.Debug("utterance cancelled", "stage", stage, "chars", chars, "synth_elapsed", synthesized, "play_elapsed", played)
+			logger.Debug("utterance cancelled", "stage", stage, "chars", chars, "elapsed", time.Since(started))
 		} else {
-			logger.Debug("utterance played", "chars", chars, "audio_bytes", len(audio), "synth_elapsed", synthesized, "play_elapsed", played)
+			logger.Debug("utterance played", "chars", chars, "elapsed", time.Since(started))
 		}
 		cancel()
 		m.cancel = nil

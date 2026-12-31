@@ -43,7 +43,6 @@
   "lumen.endpoint": "服务地址",
   "lumen.connection": "连接状态",
   "lumen.stream": "推流状态",
-  "lumen.voice": "音色",
   "lumen.volume": "音量",
   "lumen.proxy": "代理",
   "lumen.tts_hint": "通过「选择事件」设置播报内容；音色和语言由所选语音供应商决定。"

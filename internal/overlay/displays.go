@@ -1,19 +1,18 @@
 package overlay
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"arcana-world/internal/i18n"
+	"arcana-world/internal/process"
 )
 
 // Display 是原生后端返回的稳定标识和用户可见名称。Selected 反映查询时的配置。
@@ -41,26 +40,6 @@ func ListDisplays(ctx context.Context, options Options) (result []Display, resul
 		logger.Error("overlay options invalid", "op", "list_displays", "startup_timeout", options.StartupTimeout)
 		return nil, errors.New("overlay: startup timeout must be positive")
 	}
-	if options.Executable == "" {
-		executable, err := os.Executable()
-		if err != nil {
-			logger.Error("overlay helper resolve failed", "op", "list_displays", "backend", options.Config.Backend, "step", "app executable", "err", err)
-			return nil, err
-		}
-		options.Executable, err = bundledExecutable(executable, options.Config.Backend)
-		if err != nil {
-			logger.Error("overlay helper resolve failed", "op", "list_displays", "backend", options.Config.Backend, "app", executable, "err", err)
-			return nil, err
-		}
-	} else {
-		requested := options.Executable
-		path, err := canonicalExecutable(options.Executable)
-		if err != nil {
-			logger.Error("overlay helper resolve failed", "op", "list_displays", "backend", options.Config.Backend, "executable", requested, "err", err)
-			return nil, fmt.Errorf("overlay: resolving helper executable: %w", err)
-		}
-		options.Executable = path
-	}
 	cfg := DefaultConfig()
 	cfg.Backend = options.Config.Backend
 	cfg.DisplayID, cfg.Output, cfg.Displays = options.Config.DisplayID, options.Config.Output, options.Config.Displays
@@ -69,23 +48,19 @@ func ListDisplays(ctx context.Context, options Options) (result []Display, resul
 		logger.Error("overlay config invalid", "op", "list_displays", "err", err)
 		return nil, err
 	}
-	input, err := json.Marshal(cfg)
+	path, err := resolveHelper(cfg.Backend, options.Executable)
 	if err != nil {
-		logger.Error("overlay display config encode failed", "err", err)
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, options.StartupTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, options.Executable, "--list-displays", "--display-config-stdin")
-	setupChild(cmd)
-	cmd.Stdin = bytes.NewReader(input)
-	stdout := &displayOutput{}
-	diagnostics := &diagnosticBuffer{}
-	cmd.Stdout, cmd.Stderr = stdout, diagnostics
-	cmd.WaitDelay = defaultShutdownTimeout
+	cmd := exec.Command(path, "--list-displays", "--display-config-stdin")
+	diagnostics := &process.Diagnostics{}
+	cmd.Stderr = diagnostics
 	started := time.Now()
-	if err := cmd.Run(); err != nil {
-		attrs := []any{"backend", cfg.Backend, "executable", options.Executable, "elapsed", time.Since(started), "err", err}
+	stdout, err := enumerateDisplays(ctx, cmd, cfg)
+	if err != nil {
+		attrs := []any{"backend", cfg.Backend, "executable", path, "elapsed", time.Since(started), "err", err}
 		if cmd.ProcessState != nil {
 			attrs = append(attrs, "exit_code", cmd.ProcessState.ExitCode(), "status", cmd.ProcessState.String())
 		}
@@ -101,8 +76,8 @@ func ListDisplays(ctx context.Context, options Options) (result []Display, resul
 		return nil, err
 	}
 	var displays []Display
-	if err := json.Unmarshal(stdout.Bytes(), &displays); err != nil {
-		logger.Error("overlay display enumeration invalid", "reason", "malformed json", "backend", cfg.Backend, "bytes", len(stdout.Bytes()), "stderr", diagnostics.String(), "err", err)
+	if err := json.Unmarshal(stdout, &displays); err != nil {
+		logger.Error("overlay display enumeration invalid", "reason", "malformed json", "backend", cfg.Backend, "bytes", len(stdout), "stderr", diagnostics.String(), "err", err)
 		return nil, fmt.Errorf("overlay: invalid display enumeration: %w", err)
 	}
 	if len(displays) > 128 {
@@ -125,14 +100,27 @@ func ListDisplays(ctx context.Context, options Options) (result []Display, resul
 	return displays, nil
 }
 
-// 原生枚举是小型消息，拒绝失控 helper 的无限标准输出。
-type displayOutput struct{ buffer bytes.Buffer }
-
-func (b *displayOutput) Write(p []byte) (int, error) {
-	if len(p) > 256*1024-b.buffer.Len() {
-		return 0, io.ErrShortBuffer
+// 枚举沿用独立 CLI 的 JSON 格式，输入 EOF 是选择配置的结束标记。
+func enumerateDisplays(ctx context.Context, cmd *exec.Cmd, cfg Config) ([]byte, error) {
+	child, err := process.Start(ctx, cmd)
+	if err != nil {
+		return nil, err
 	}
-	return b.buffer.Write(p)
+	defer child.Out.Close()
+	stop := context.AfterFunc(ctx, func() { _ = child.Out.Close() })
+	defer stop()
+	err = json.NewEncoder(child.In).Encode(cfg)
+	_ = child.In.Close()
+	var output []byte
+	if err == nil {
+		const limit = 256 << 10
+		output, err = io.ReadAll(io.LimitReader(child.Out, limit+1))
+		if len(output) > limit {
+			err = errors.New("overlay: display enumeration exceeds 256 KiB")
+		}
+	}
+	if err != nil {
+		child.Kill()
+	}
+	return output, errors.Join(err, child.Wait())
 }
-
-func (b *displayOutput) Bytes() []byte { return b.buffer.Bytes() }

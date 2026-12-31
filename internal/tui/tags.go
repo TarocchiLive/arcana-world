@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
-	"strings"
 
 	"arcana-world/internal/bili"
 	"arcana-world/internal/domain"
 	"arcana-world/internal/i18n"
+
 	tea "charm.land/bubbletea/v2"
 )
 
@@ -21,7 +21,6 @@ const (
 	tagsRemoveAction = "tags-remove"
 )
 
-// roomTagContents 返回标签文字，始终为非 nil 切片，便于网页序列化为数组。
 func roomTagContents(tags []domain.RoomTag) []string {
 	contents := make([]string, 0, len(tags))
 	for _, t := range tags {
@@ -36,7 +35,8 @@ func roomTagsRules() string {
 
 // showTags 打开或刷新标签列表，并保留可用的选中位置。
 func (m *Model) showTags() tea.Cmd {
-	if m.room == nil {
+	if m.room.Tags == nil {
+		m.warnStatus(i18n.T(i18n.RoomTagsUnavailable))
 		return nil
 	}
 	selected := m.selected
@@ -67,43 +67,35 @@ func (m *Model) chooseTag(value string) tea.Cmd {
 	if i < 0 {
 		return nil
 	}
-	return m.confirmTagRemoval(tagRemoval{remove: []domain.RoomTag{m.room.Tags[i]}, list: true, selected: m.selected})
+	// 删除会立即同步到平台且重新添加需再次审核，因此先确认。
+	tag := m.room.Tags[i]
+	m.pendingTags = &tagRemoval{tag: tag, selected: m.selected}
+	return m.confirm(fmt.Sprintf(i18n.T(i18n.RoomTagsRemoveConfirm), clean(tag.Content)), tagsRemoveAction)
 }
 
-// tagRemoval 是等待确认的标签修改；list 表示从终端标签列表发起，确认或取消后回到该列表。
 type tagRemoval struct {
-	remove   []domain.RoomTag
-	add      []string
-	list     bool
+	tag      domain.RoomTag
 	selected int
 }
 
-// confirmTagRemoval 删除会立即同步到平台且重新添加需再次审核，因此先确认。
-func (m *Model) confirmTagRemoval(change tagRemoval) tea.Cmd {
-	m.pendingTags = &change
-	return m.confirm(fmt.Sprintf(i18n.T(i18n.RoomTagsRemoveConfirm), clean(strings.Join(roomTagContents(change.remove), "、"))), tagsRemoveAction)
-}
-
-// applyTagRemoval 执行已确认的修改；从终端列表发起时先回到列表等待结果。
+// applyTagRemoval 回到列表等待删除结果。
 func (m *Model) applyTagRemoval() tea.Cmd {
 	change := m.pendingTags
 	m.pendingTags = nil
 	if change == nil {
 		return nil
 	}
-	if change.list {
-		m.selected = change.selected
-		m.showTags()
-	}
-	return m.updateTags(change.remove, change.add)
+	m.selected = change.selected
+	m.showTags()
+	return m.updateTags([]domain.RoomTag{change.tag}, nil)
 }
 
-// cancelTagRemoval 放弃待确认的删除；从终端列表发起时回到列表并选中原标签。
+// cancelTagRemoval 放弃删除并回到列表选中原标签。
 func (m *Model) cancelTagRemoval() tea.Cmd {
 	change := m.pendingTags
 	m.pendingTags = nil
 	m.mode = ""
-	if change == nil || !change.list {
+	if change == nil {
 		return nil
 	}
 	m.selected = change.selected
@@ -139,12 +131,8 @@ func (m *Model) submitTags(value string) tea.Cmd {
 
 // updateTags 立即保存到直播间；部分失败时仍以重新读取的列表更新界面。
 func (m *Model) updateTags(remove []domain.RoomTag, add []string) tea.Cmd {
-	return work(m, tagsOperation(), func(ctx context.Context) (*[]domain.RoomTag, error) {
-		tags, err := m.client.UpdateRoomTags(ctx, remove, add)
-		if tags == nil {
-			return nil, err
-		}
-		return &tags, err
+	return work(m, tagsOperation(), func(ctx context.Context) ([]domain.RoomTag, error) {
+		return m.client.UpdateRoomTags(ctx, remove, add)
 	})
 }
 

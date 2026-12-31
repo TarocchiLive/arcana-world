@@ -1,3 +1,5 @@
+//go:build nativegui && cgo
+
 package main
 
 import (
@@ -7,9 +9,13 @@ import (
 	"debug/pe"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+
+	"arcana-world/internal/overlay/style"
+	"arcana-world/internal/process"
 )
 
 func (r *doctorReport) inspectBinary(topic, path string, required bool) {
@@ -97,25 +103,39 @@ func (r *doctorReport) inspectBinary(topic, path string, required bool) {
 		r.line("WARN", topic+" dependencies", "no direct imports reported; runtime-loaded libraries and device access remain unverified")
 	}
 	info, buildErr := buildinfo.ReadFile(path)
+	if topic != "overlay" || r.overlayBackend == style.BackendGPUI {
+		if buildErr == nil {
+			r.issue(required, topic+" build", "expected the standalone Rust helper; install the matching release")
+		}
+		return
+	}
 	if buildErr != nil {
+		if strings.EqualFold(strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)), process.Elegant) {
+			r.issue(required, "overlay build", "the selected native overlay cannot use the Elegant overlay helper")
+			return
+		}
 		r.line("WARN", topic+" build", "Go build metadata unavailable; helper feature support not verified")
 		return
 	}
-	if topic == "overlay" && runtime.GOOS == "linux" {
-		var cgo, tags string
-		for _, setting := range info.Settings {
-			if setting.Key == "CGO_ENABLED" {
-				cgo = setting.Value
-			}
-			if setting.Key == "-tags" {
-				tags = setting.Value
-			}
+	var cgo, tags string
+	for _, setting := range info.Settings {
+		switch setting.Key {
+		case "CGO_ENABLED":
+			cgo = setting.Value
+		case "-tags":
+			tags = setting.Value
 		}
-		if cgo == "0" || tags != "" && !slices.Contains(strings.FieldsFunc(tags, func(c rune) bool { return c == ',' || c == ' ' }), "wayland") {
-			r.issue(required, topic+" build", "Linux overlay requires CGO_ENABLED=1 and the wayland build tag")
-		} else if cgo != "1" || tags == "" {
-			r.line("WARN", topic+" build", "Wayland/cgo build support cannot be confirmed from build metadata")
+	}
+	buildTags := strings.FieldsFunc(tags, func(c rune) bool { return c == ',' || c == ' ' })
+	switch {
+	case slices.Contains(buildTags, "gpui"):
+		r.issue(required, "overlay build", "the selected native overlay cannot use the Elegant overlay helper")
+	case runtime.GOOS == "linux":
+		if cgo != "1" || !slices.Contains(buildTags, "wayland") {
+			r.issue(required, "overlay build", "the native Linux overlay requires CGO_ENABLED=1 and the wayland build tag")
 		}
+	case runtime.GOOS == "darwin" && cgo != "1":
+		r.issue(required, "overlay build", "the native macOS overlay requires CGO_ENABLED=1")
 	}
 }
 

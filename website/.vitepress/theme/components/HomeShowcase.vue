@@ -2,15 +2,16 @@
 import { computed, ref } from 'vue';
 import { withBase } from 'vitepress';
 
-// 首页界面预览：按标签切换截图，图片来自仓库 assets/。
+// 首页界面预览：按标签切换截图。
 const t = {
 	title: '界面预览',
-	lead: '提供终端界面和网页面板，弹幕可浮层显示在桌面上。',
+	lead: '在一个窗口里准备直播间、连接 OBS，游戏时用桌面浮层看弹幕。',
 	tabs: [
-		{ label: '终端界面', image: '/images/arcana-world-01.webp', caption: '数字键切换页面，开播和停播在「直播」页操作。' },
-		{ label: '弹幕与管理', image: '/images/arcana-world-03.webp', caption: '点击观众昵称可禁言、拉黑或设为房管。' },
-		{ label: '网页面板', image: '/images/arcana-world-07.webp', caption: '鼠标操作；关闭浏览器不会停播。' },
-		{ label: '弹幕浮层', image: '/images/arcana-world-05.webp', caption: '半透明、鼠标可穿透，提供简洁和精美两种样式。' },
+		{ label: '直播台', image: '/screenshots/gui-studio.webp', caption: '右侧清单列出开播前还差什么，顶栏随时可以开播或停播。' },
+		{ label: '弹幕浮层', image: '/images/arcana-world-05.webp', caption: '浮在其他窗口上方，鼠标点击可穿透。' },
+		{ label: '浮层设置', image: '/screenshots/gui-overlay-page.webp', caption: '调整位置、文字和配色，用示例预览查看效果。' },
+		{ label: '语音播报', image: '/screenshots/gui-voice.webp', caption: '选择语音，试听后打开开关。' },
+		{ label: '终端界面', image: '/images/arcana-world-01.webp', caption: '也可以全程用键盘在终端里操作。' },
 	],
 };
 

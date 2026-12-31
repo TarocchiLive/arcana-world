@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"arcana-world/internal/i18n"
-	"arcana-world/internal/overlay"
+	"arcana-world/internal/overlay/style"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -71,7 +71,7 @@ func (m *Model) modalContent() string {
 			controls = i18n.T(i18n.TUIFormCoverControls)
 		}
 		if field := m.editingOverlayField(); field != nil {
-			if m.overlay != nil && m.overlay.state == "running" {
+			if m.outputs.feed.Status().Running {
 				controls = i18n.T(i18n.TUIOverlayAppearanceControls)
 			}
 			if field.step != 0 {
@@ -153,7 +153,7 @@ func (m *Model) modalContent() string {
 		if m.editKind == tagsKind {
 			rows = append(rows, lipgloss.NewStyle().PaddingTop(1).Render(m.theme.hintText(roomTagsRules(), width)))
 		}
-		if m.editKind == "overlay-fields" && m.overlaySettings != nil && m.overlaySettings.group == overlaySettingsRoot && m.config.Overlay.Backend == overlay.BackendQt && !overlayTaskbarSupported() {
+		if m.editKind == "overlay-fields" && m.overlaySettings != nil && m.overlaySettings.group == overlaySettingsRoot && m.config.Overlay.Backend == style.BackendGPUI && !overlayTaskbarSupported() {
 			rows = append(rows, lipgloss.NewStyle().PaddingTop(1).Render(m.theme.hintText(i18n.T(i18n.TUIOverlayTaskbarUnavailable), width)))
 		}
 		if ansi.StringWidth(selectionText(m.prompt)) > width || strings.Contains(m.prompt, "\n") {

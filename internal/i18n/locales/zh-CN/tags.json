@@ -1,5 +1,7 @@
 {
   "tags.field": "标签",
+  "tags.not_loaded": "未载入 · 按 r 重试",
+  "tags.unavailable": "标签未载入，请在直播间页按 r 重试",
   "tags.menu": "管理标签",
   "tags.title": "直播间标签",
   "tags.add": "＋ 添加标签…",
@@ -12,6 +14,5 @@
   "tags.too_long": "单个标签最多 %d 个字",
   "tags.too_many": "最多 %d 个标签",
   "tags.rejected": "以下标签未通过平台审核：%s",
-  "tags.remove": "删除标签",
   "tags.remove_confirm": "删除标签「%s」？"
 }

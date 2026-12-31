@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 
+	"arcana-world/internal/app"
 	"arcana-world/internal/bili"
 	"arcana-world/internal/i18n"
 	"arcana-world/internal/termimage"
@@ -12,31 +13,12 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-type moderationKind uint8
-
-const (
-	moderationAdmins moderationKind = iota + 1
-	moderationBlocks
-	moderationMutes
-)
-
-type moderationAction uint8
-
-const (
-	moderationAddAdmin moderationAction = iota + 1
-	moderationRemoveAdmin
-	moderationAddBlock
-	moderationRemoveBlock
-	moderationAddMute
-	moderationRemoveMute
-)
-
 type moderationState struct {
 	client     *bili.Client
 	account    string
 	roomID     int64
-	kind       moderationKind
-	action     moderationAction
+	kind       app.ModerationGroup
+	remove     bool
 	users      []bili.RoomUser
 	user       bili.RoomUser
 	query      string
@@ -53,8 +35,8 @@ func (m *Model) moderationValid(s *moderationState) bool {
 		m.account.UID == s.account && m.config.ActiveUID == s.account && m.room != nil && m.room.ID == s.roomID
 }
 
-func (m *Model) openModeration(kind moderationKind) tea.Cmd {
-	if m.busy || m.client == nil || (kind != moderationAdmins && kind != moderationBlocks && kind != moderationMutes) || !m.requireRoom() {
+func (m *Model) openModeration(kind app.ModerationGroup) tea.Cmd {
+	if m.busy || m.client == nil || kind.Label(false) == "" || !m.requireRoom() {
 		return nil
 	}
 	m.moderation = &moderationState{client: m.client, account: m.config.ActiveUID, roomID: m.room.ID, kind: kind, parentView: m.view}
@@ -68,14 +50,14 @@ func (m *Model) moderationMenu() tea.Cmd {
 		return nil
 	}
 	s.pending = false
-	label, add, list := i18n.ModerationAdmins, i18n.ModerationAddAdmin, i18n.ModerationList
-	if s.kind == moderationBlocks {
-		label, add, list = i18n.ModerationBlocks, i18n.ModerationAddBlock, i18n.ModerationBlockList
+	label, list := i18n.ModerationAdmins, i18n.ModerationList
+	switch s.kind {
+	case app.Blocks:
+		label, list = i18n.ModerationBlocks, i18n.ModerationBlockList
+	case app.Mutes:
+		label, list = i18n.ModerationMutes, i18n.ModerationMuteList
 	}
-	if s.kind == moderationMutes {
-		label, add, list = i18n.ModerationMutes, i18n.ModerationAddMute, i18n.ModerationMuteList
-	}
-	m.choices = []choice{{i18n.T(list), "list"}, {i18n.T(add), "search"}}
+	m.choices = []choice{{i18n.T(list), "list"}, {i18n.T(s.kind.Label(false)), "search"}}
 	return m.pick("moderation-menu", i18n.T(label))
 }
 
@@ -112,10 +94,10 @@ func (m *Model) moderationUsers() tea.Cmd {
 		m.choices = append(m.choices, choice{fmt.Sprintf("%s · UID %d", selectionText(user.Name), user.UID), strconv.Itoa(i)})
 	}
 	title := i18n.ModerationAdminListTitle
-	if s.action == moderationRemoveBlock {
+	if s.kind == app.Blocks {
 		title = i18n.ModerationBlockListTitle
 	}
-	if s.action == moderationRemoveMute {
+	if s.kind == app.Mutes {
 		title = i18n.ModerationMuteListTitle
 	}
 	cmd := m.pick("moderation-users", i18n.T(title))
@@ -128,28 +110,28 @@ func (m *Model) loadModerationUsers(name string, refresh bool) tea.Cmd {
 	if m.busy || !m.moderationValid(s) {
 		return nil
 	}
-	switch s.kind {
-	case moderationAdmins:
-		s.action = moderationRemoveAdmin
-		if name != "" {
-			s.action = moderationAddAdmin
-		}
-	case moderationBlocks:
-		s.action = moderationRemoveBlock
-		if name != "" {
-			s.action = moderationAddBlock
-		}
-	case moderationMutes:
-		s.action = moderationRemoveMute
-		if name != "" {
-			s.action = moderationAddMute
-		}
-	default:
-		return nil
-	}
-	s.pending = false
-	s.query = name
+	s.remove, s.pending, s.query = name == "", false, name
 	m.input.Blur()
+	if !s.remove {
+		op := operation[bili.RoomUser]{label: i18n.ModerationSearch, discardOnCancel: true, handle: func(m *Model, user bili.RoomUser, err error, label i18n.Key) tea.Cmd {
+			if !m.moderationValid(s) {
+				return nil
+			}
+			if _, invalid := err.(app.ViewerSearchError); invalid {
+				m.warnStatus(err.Error())
+				return m.form("moderation-search", i18n.T(i18n.ModerationSearch), name, false)
+			}
+			if err != nil {
+				m.warn(fmt.Sprintf(i18n.T(i18n.TUILogOperationFailed), i18n.T(label), err))
+				return m.moderationMenu()
+			}
+			s.user = user
+			return m.loadModerationAvatar()
+		}}
+		return work(m, op, func(ctx context.Context) (bili.RoomUser, error) {
+			return app.SearchViewer(ctx, s.client, name)
+		})
+	}
 	op := operation[[]bili.RoomUser]{label: i18n.ModerationSearch, discardOnCancel: true, handle: func(m *Model, users []bili.RoomUser, err error, label i18n.Key) tea.Cmd {
 		if !m.moderationValid(s) {
 			return nil
@@ -163,74 +145,30 @@ func (m *Model) loadModerationUsers(name string, refresh bool) tea.Cmd {
 			if !refresh {
 				m.warnStatus(i18n.T(i18n.ModerationEmpty))
 			}
-			if name != "" {
-				return m.form("moderation-search", i18n.T(i18n.ModerationSearch), name, false)
-			}
 			return m.moderationMenu()
-		}
-		if name != "" {
-			var matches []bili.RoomUser
-			for _, user := range users {
-				if user.Name == name || strconv.FormatInt(user.UID, 10) == name {
-					matches = append(matches, user)
-				}
-			}
-			if len(matches) == 1 {
-				s.user = matches[0]
-			} else if len(users) == 1 {
-				s.user = users[0]
-			} else {
-				m.warnStatus(i18n.T(i18n.ModerationAmbiguous))
-				return m.form("moderation-search", i18n.T(i18n.ModerationSearch), name, false)
-			}
-			return m.loadModerationAvatar()
 		}
 		return m.moderationUsers()
 	}}
 	return work(m, op, func(ctx context.Context) ([]bili.RoomUser, error) {
-		if name != "" {
-			return s.client.SearchRoomUsers(ctx, name)
-		}
-		if s.kind == moderationAdmins {
-			return s.client.RoomAdmins(ctx, s.roomID)
-		}
-		if s.kind == moderationMutes {
-			return s.client.RoomMutes(ctx, s.roomID)
-		}
-		return s.client.RoomBlocks(ctx, s.roomID)
+		return s.kind.List(ctx, s.client, s.roomID)
 	})
 }
 
-func moderationActionLabel(action moderationAction) i18n.Key {
-	switch action {
-	case moderationAddAdmin:
-		return i18n.ModerationAddAdmin
-	case moderationRemoveAdmin:
-		return i18n.ModerationRemoveAdmin
-	case moderationAddBlock:
-		return i18n.ModerationAddBlock
-	case moderationRemoveBlock:
-		return i18n.ModerationRemoveBlock
-	case moderationAddMute:
-		return i18n.ModerationAddMute
-	case moderationRemoveMute:
-		return i18n.ModerationRemoveMute
-	default:
-		return ""
-	}
+func (s *moderationState) addingMute() bool {
+	return !s.remove && s.kind == app.Mutes
 }
 
 func (m *Model) confirmModeration() tea.Cmd {
 	s := m.moderation
-	if !m.moderationValid(s) || s.user.UID <= 0 || moderationActionLabel(s.action) == "" {
+	if !m.moderationValid(s) || s.user.UID <= 0 || s.kind.Label(s.remove) == "" {
 		return nil
 	}
-	prompt := fmt.Sprintf(i18n.T(i18n.ModerationConfirm), i18n.T(moderationActionLabel(s.action)), selectionText(s.user.Name), s.user.UID, s.roomID)
-	if s.action == moderationAddBlock {
+	prompt := fmt.Sprintf(i18n.T(i18n.ModerationConfirm), i18n.T(s.kind.Label(s.remove)), selectionText(s.user.Name), s.user.UID, s.roomID)
+	if !s.remove && s.kind == app.Blocks {
 		prompt += "\n" + i18n.T(i18n.ModerationBlockWarning)
 	}
-	if s.action == moderationAddMute {
-		if s.hours != -1 && s.hours <= 0 {
+	if s.addingMute() {
+		if !app.ValidMuteHours(s.hours) {
 			return m.pickMuteDuration()
 		}
 		prompt += "\n" + muteDurationLabel(s.hours)
@@ -249,10 +187,10 @@ func (m *Model) moderationBack() tea.Cmd {
 		return nil
 	}
 	s.pending = false
-	if s.action == moderationAddMute {
+	if s.addingMute() {
 		return m.pickMuteDuration()
 	}
-	if s.action == moderationAddAdmin || s.action == moderationAddBlock {
+	if !s.remove {
 		return m.form("moderation-search", i18n.T(i18n.ModerationSearch), s.query, false)
 	}
 	return m.moderationUsers()
@@ -274,25 +212,13 @@ func (m *Model) loadModerationAvatar() tea.Cmd {
 			m.warn(i18n.T(i18n.ModerationAvatarMissing))
 		}
 		s.avatar = avatar
-		if s.action == moderationAddMute {
+		if s.addingMute() {
 			return m.pickMuteDuration()
 		}
 		return m.confirmModeration()
 	}}
 	return work(m, op, func(ctx context.Context) (*termimage.Thumbnail, error) {
-		if user.Face == "" {
-			users, err := s.client.SearchRoomUsers(ctx, strconv.FormatInt(user.UID, 10))
-			if err != nil {
-				return nil, err
-			}
-			for _, match := range users {
-				if match.UID == user.UID {
-					user.Face = match.Face
-					break
-				}
-			}
-		}
-		img, err := s.client.FetchCover(ctx, user.Face)
+		img, err := app.ViewerAvatar(ctx, s.client, user)
 		if err != nil {
 			return nil, err
 		}
@@ -302,12 +228,16 @@ func (m *Model) loadModerationAvatar() tea.Cmd {
 
 func (m *Model) applyModeration() tea.Cmd {
 	s := m.moderation
-	if m.busy || !m.moderationValid(s) || !s.pending || m.confirmAction != "moderation-apply" || m.selected != 1 || s.user.UID <= 0 || moderationActionLabel(s.action) == "" {
+	if m.busy || !m.moderationValid(s) || !s.pending || m.confirmAction != "moderation-apply" || m.selected != 1 || s.user.UID <= 0 || s.kind.Label(s.remove) == "" {
 		return nil
 	}
 	s.pending = false
-	user, action, hours := s.user, s.action, s.hours
-	op := operation[struct{}]{label: moderationActionLabel(action), handle: func(m *Model, _ struct{}, err error, label i18n.Key) tea.Cmd {
+	user, remove := s.user, s.remove
+	var hours int64
+	if s.addingMute() {
+		hours = s.hours
+	}
+	op := operation[struct{}]{label: s.kind.Label(remove), handle: func(m *Model, _ struct{}, err error, label i18n.Key) tea.Cmd {
 		result := i18n.T(i18n.ModerationSuccess)
 		if err != nil {
 			result = err.Error()
@@ -319,22 +249,7 @@ func (m *Model) applyModeration() tea.Cmd {
 		return m.loadModerationUsers("", true)
 	}}
 	return work(m, op, func(ctx context.Context) (struct{}, error) {
-		var err error
-		switch action {
-		case moderationAddAdmin:
-			err = s.client.AddRoomAdmin(ctx, s.roomID, user.UID)
-		case moderationRemoveAdmin:
-			err = s.client.RemoveRoomAdmin(ctx, s.roomID, user.UID)
-		case moderationAddBlock:
-			err = s.client.AddRoomBlock(ctx, s.roomID, user.UID)
-		case moderationRemoveBlock:
-			err = s.client.RemoveRoomBlock(ctx, s.roomID, user.UID)
-		case moderationAddMute:
-			err = s.client.MuteRoomUser(ctx, s.roomID, user.UID, hours)
-		case moderationRemoveMute:
-			err = s.client.RemoveRoomMute(ctx, s.roomID, user.UID)
-		}
-		return struct{}{}, err
+		return struct{}{}, s.kind.Apply(ctx, s.client, s.roomID, user.UID, remove, hours)
 	})
 }
 
@@ -346,7 +261,7 @@ func (m *Model) muteDraft() *string {
 		}
 		return nil
 	}
-	if m.moderationValid(m.moderation) && m.moderation.action == moderationAddMute {
+	if m.moderationValid(m.moderation) && m.moderation.addingMute() {
 		return &m.moderation.draft
 	}
 	return nil
@@ -407,7 +322,7 @@ func (m *Model) submitMuteHours() tea.Cmd {
 }
 
 func (m *Model) confirmMuteDuration(hours int64) tea.Cmd {
-	if m.muteDraft() == nil || (hours != -1 && hours <= 0) {
+	if m.muteDraft() == nil || !app.ValidMuteHours(hours) {
 		return nil
 	}
 	if m.speaker != nil {

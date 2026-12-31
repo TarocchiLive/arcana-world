@@ -1,4 +1,7 @@
 /bin/
+/target/
+/crates/tts/graphs/
+/crates/tts/src/graphs/
 *.test
 coverage.out
 /dist/
@@ -23,6 +26,7 @@ config.json
 .AppleDouble/
 .LSOverride
 Icon?
+!/crates/icons/
 Thumbs.db
 Thumbs.db:encryptable
 ehthumbs.db

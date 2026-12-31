@@ -13,8 +13,7 @@
   "output.tts.stop": "停止当前播放并清空队列",
   "output.tts.preview": "试听当前音色",
   "output.voice.menu": "TTS 音色",
-  "output.voice.picker": "选择 TTS 音色",
-  "output.voice.details": "\nTTS 音色：%s\n",
+
   "output.volume.menu": "TTS 音量（0–100）",
   "output.volume.invalid": "音量必须是 0 到 100 之间的整数",
   "output.overlay.description": "\n在“选择事件”中勾选要显示的事件；与 TTS 独立保存。模板按界面语言选择对应文件，可编辑外部 YAML 定制，保存后重启生效。无弹幕时可开启“示例预览”调整外观。\n",

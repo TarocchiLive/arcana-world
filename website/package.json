@@ -9,6 +9,7 @@
     "preview": "vitepress preview"
   },
   "dependencies": {
-    "vitepress": "^1.6.4"
+    "vitepress": "^1.6.4",
+    "vitepress-plugin-tabs": "^0.9.1"
   }
 }

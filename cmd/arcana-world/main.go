@@ -1,4 +1,6 @@
-// Arcana World 是采用 GPL-3.0-only 的 Go/TUI 直播控制台。
+//go:build nativegui && cgo
+
+// Arcana World 是采用 GPL-3.0-only 的直播控制台。
 package main
 
 import (
@@ -14,10 +16,11 @@ import (
 	"runtime"
 	"syscall"
 
+	"arcana-world/internal/app"
 	"arcana-world/internal/bili"
+	"arcana-world/internal/desktop"
 	"arcana-world/internal/i18n"
 	"arcana-world/internal/journal"
-	"arcana-world/internal/overlay"
 	"arcana-world/internal/store"
 	"arcana-world/internal/tui"
 
@@ -25,9 +28,14 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-var version = "0.4.8"
+var version = "0.5.0-alpha.1"
 
 var logger = journal.Logger("main")
+
+func init() {
+	// AppKit 托盘事件循环必须在进程初始线程运行。
+	runtime.LockOSThread()
+}
 
 // logRunFailure 记录 runArgs 返回的错误；调用时日志必须仍处于打开状态。
 func logRunFailure(err *error) {
@@ -38,12 +46,11 @@ func logRunFailure(err *error) {
 
 type startupInfo struct {
 	dir, logPath, logLevel, credentialBackend string
-	useWeb                                    bool
+	useGUI                                    bool
 	configErr                                 error
 	proxy                                     *string
 	obsAutoConnect, obsAutoStream             *bool
 	overlay, tts                              *bool
-	webPort                                   int
 }
 
 // optionalBool 区分命令行覆盖值与未指定。
@@ -71,8 +78,8 @@ func redactedProxy(proxy *string) string {
 
 func logStarted(info startupInfo) {
 	ui := "tui"
-	if info.useWeb {
-		ui = "webui"
+	if info.useGUI {
+		ui = "gui"
 	}
 	attrs := []any{
 		"version", version, "goos", runtime.GOOS, "goarch", runtime.GOARCH, "go_version", runtime.Version(), "pid", os.Getpid(),
@@ -81,17 +88,10 @@ func logStarted(info startupInfo) {
 		"override_obs_auto_connect", optionalBool(info.obsAutoConnect), "override_obs_auto_stream", optionalBool(info.obsAutoStream),
 		"override_overlay", optionalBool(info.overlay), "override_tts", optionalBool(info.tts),
 	}
-	if info.useWeb {
-		attrs = append(attrs, "web_port", info.webPort)
-	}
 	if info.configErr != nil {
 		attrs = append(attrs, "config_err", info.configErr)
 	}
 	logger.Info("application started", attrs...)
-}
-
-func run() (err error) {
-	return runArgs(os.Args[1:])
 }
 
 func runArgs(args []string) (err error) {
@@ -113,7 +113,6 @@ func runArgs(args []string) (err error) {
 	enableGUI := flags.Bool("gui", false, "")
 	defaultTUI := flags.Bool("default-tui", false, "")
 	defaultGUI := flags.Bool("default-gui", false, "")
-	webPort := flags.Int("web-port", 5273, "")
 	logLevel := flags.String("log-level", "info", "")
 	websocketAddr := flags.String("websocket-addr", "", "")
 	help := flags.Bool("help", false, "")
@@ -139,7 +138,6 @@ func runArgs(args []string) (err error) {
 	flags.Lookup("gui").Usage = i18n.T(i18n.CLIGUIUsage)
 	flags.Lookup("default-tui").Usage = i18n.T(i18n.CLIDefaultTUIUsage)
 	flags.Lookup("default-gui").Usage = i18n.T(i18n.CLIDefaultGUIUsage)
-	flags.Lookup("web-port").Usage = i18n.T(i18n.CLIWebPortUsage)
 	flags.Lookup("log-level").Usage = i18n.T(i18n.CLILogLevelUsage)
 	flags.Lookup("websocket-addr").Usage = i18n.T(i18n.CLIWebSocketAddrUsage)
 	flags.Lookup("help").Usage = i18n.T(i18n.CLIHelpUsage)
@@ -193,11 +191,8 @@ func runArgs(args []string) (err error) {
 	}
 	options := store.Options{CredentialBackend: *credentialBackend}
 	var overlayOverride, ttsOverride *bool
-	webPortSet := false
 	flags.Visit(func(f *flag.Flag) {
 		switch f.Name {
-		case "web-port":
-			webPortSet = true
 		case "proxy":
 			options.Overrides.Proxy = proxy
 		case "obs-auto-connect":
@@ -210,9 +205,6 @@ func runArgs(args []string) (err error) {
 			ttsOverride = enableTTS
 		}
 	})
-	if (*doctor || *checkUpdate) && webPortSet {
-		return errors.New(i18n.T(i18n.CLIUIModeConflict))
-	}
 	if *defaultTUI || *defaultGUI {
 		conflict := false
 		flags.Visit(func(f *flag.Flag) {
@@ -227,7 +219,7 @@ func runArgs(args []string) (err error) {
 		}
 		ui := "tui"
 		if *defaultGUI {
-			ui = "webui"
+			ui = "gui"
 		}
 		if err := store.SaveDefaultUI(*dir, ui); err != nil {
 			return err
@@ -240,9 +232,6 @@ func runArgs(args []string) (err error) {
 	defer cancel()
 	if *checkUpdate {
 		return runUpdateCheck(ctx, os.Stdout, *dir, options)
-	}
-	if *webPort < 0 || *webPort > 65535 {
-		return errors.New(i18n.T(i18n.WebPortInvalid))
 	}
 	if options.Overrides.Proxy != nil {
 		client, err := bili.New(*proxy, "")
@@ -270,28 +259,23 @@ func runArgs(args []string) (err error) {
 	}()
 	// 模型尚未接管日志时的失败记录；接管后日志已关闭，记录会被丢弃，由模型之后的同名 defer 负责。
 	defer logRunFailure(&err)
-	startupConfig, err := store.ReadConfig(resolvedDir)
-	useWeb := err == nil && startupConfig.DefaultUI == "webui"
-	if *enableTUI {
-		useWeb = false
-	}
-	if *enableGUI {
-		useWeb = true
-	}
+	s, err := store.Open(resolvedDir, options)
+	useGUI := *enableGUI || (err == nil && !*enableTUI && s.DefaultUI() == "gui")
 	logStarted(startupInfo{
-		dir: resolvedDir, logPath: disk.Path(), logLevel: *logLevel, useWeb: useWeb, configErr: err, credentialBackend: *credentialBackend,
+		dir: resolvedDir, logPath: disk.Path(), logLevel: *logLevel, useGUI: useGUI, configErr: err, credentialBackend: *credentialBackend,
 		proxy: options.Overrides.Proxy, obsAutoConnect: options.Overrides.OBSAutoConnect, obsAutoStream: options.Overrides.OBSAutoStream,
-		overlay: overlayOverride, tts: ttsOverride, webPort: *webPort,
+		overlay: overlayOverride, tts: ttsOverride,
 	})
 	if err != nil {
 		return err
 	}
-	if webPortSet && !useWeb {
-		return errors.New(i18n.T(i18n.WebPortRequiresWeb))
-	}
-	s, err := store.Open(resolvedDir, options)
-	if err != nil {
-		return err
+	if useGUI {
+		log := disk
+		disk = nil // 原生入口与终端模型一样接管日志和目录锁。
+		return desktop.Run(ctx, s, log, app.DesktopOptions{
+			Version: currentVersion(), CheckUpdate: uiUpdateCheck, WebSocketAddr: *websocketAddr,
+			OverlayExecutable: *overlayExecutable, Overlay: overlayOverride, TTS: ttsOverride,
+		})
 	}
 	model, err := tui.New(ctx, s, disk)
 	disk = nil // New 接管日志及目录锁，包括初始化失败时的释放。
@@ -309,19 +293,15 @@ func runArgs(args []string) (err error) {
 			return err
 		}
 	}
-	cfg := s.Config()
-	effectiveOverlay := cfg.Overlay.Enabled
+	effectiveOverlay := s.Config().Overlay.Enabled
 	if overlayOverride != nil {
 		effectiveOverlay = *overlayOverride
 	}
-	if err := model.ConfigureOverlay(overlay.Options{Executable: *overlayExecutable, Config: cfg.Overlay.Config("")}, effectiveOverlay); err != nil {
+	if err := model.ConfigureOverlay(*overlayExecutable, effectiveOverlay); err != nil {
 		return err
 	}
 	if err := model.ConfigureUpdateCheck(currentVersion(), uiUpdateCheck); err != nil {
 		return err
-	}
-	if useWeb {
-		return runWeb(ctx, model, cfg.WebBindAddress, *webPort)
 	}
 	defer func() { _, _ = fmt.Fprint(os.Stdout, ansi.SetPointerShape("default")) }()
 	// 进程信号统一由上层上下文接管，避免事件循环退出后仍有信号处理器等待投递。
@@ -332,8 +312,9 @@ func runArgs(args []string) (err error) {
 	}
 	return err
 }
+
 func main() {
-	if err := run(); err != nil {
+	if err := runArgs(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, "arcana-world:", err)
 		os.Exit(1)
 	}

@@ -3,7 +3,6 @@ package tui
 import (
 	"context"
 	"fmt"
-	"net/url"
 	"strconv"
 	"strings"
 
@@ -18,11 +17,6 @@ import (
 )
 
 type menuItem struct{ label, action string }
-
-const (
-	recentAreaLimit  = 10
-	recentTitleLimit = 5
-)
 
 func (m *Model) menu() []menuItem {
 	switch m.page {
@@ -186,15 +180,15 @@ func (m *Model) perform(action string) tea.Cmd {
 	case "exit-obs-stop":
 		cfg := m.config
 		cfg.ExitOBSStopDisabled = !cfg.ExitOBSStopDisabled
-		return m.saveConfig(cfg, false)
+		return m.saveConfig(cfg)
 	case "exit-live-stop":
 		cfg := m.config
 		cfg.ExitLiveStopDisabled = !cfg.ExitLiveStopDisabled
-		return m.saveConfig(cfg, false)
+		return m.saveConfig(cfg)
 	case "update-auto-check":
 		cfg := m.config
 		cfg.UpdateCheckDisabled = !cfg.UpdateCheckDisabled
-		return m.saveConfig(cfg, false)
+		return m.saveConfig(cfg)
 	case "update-check":
 		return m.checkUpdate(true)
 	case "chat-toggle":
@@ -203,15 +197,15 @@ func (m *Model) perform(action string) tea.Cmd {
 		}
 		cfg := m.config
 		cfg.DanmakuDisabled = false
-		return m.saveConfig(cfg, false)
+		return m.saveConfig(cfg)
 	case "chat-disable":
 		cfg := m.config
 		cfg.DanmakuDisabled = true
-		return m.saveConfig(cfg, false)
+		return m.saveConfig(cfg)
 	case "chat-other":
 		cfg := m.config
 		cfg.DanmakuShowOther = !cfg.DanmakuShowOther
-		return m.saveConfig(cfg, false)
+		return m.saveConfig(cfg)
 	case "chat-limit":
 		return m.form("chat-limit", i18n.T(i18n.DanmakuLimit), strconv.Itoa(m.config.DanmakuLimit), false)
 	case "blocklist":
@@ -298,19 +292,14 @@ func (m *Model) perform(action string) tea.Cmd {
 		}
 		roomID := m.room.ID
 		local := m.store.Config().RecentAreas
-		return work(m, areasOperation(), func(ctx context.Context) (areaCatalog, error) {
-			all, err := m.client.Areas(ctx)
-			if err != nil {
-				return areaCatalog{}, err
-			}
-			recent, historyErr := m.client.RecentAreas(ctx, roomID, all)
-			return areaCatalog{all: all, recent: append(recent, local...), historyErr: historyErr}, nil
+		return work(m, areasOperation(), func(ctx context.Context) (app.AreaCatalog, error) {
+			return app.LoadAreas(ctx, m.client, roomID, local)
 		})
 	case "delay":
 		if !m.requireRoom() {
 			return nil
 		}
-		return work(m, delayOperation(), func(ctx context.Context) (int, error) { return m.client.TimeShift(ctx) })
+		return work(m, delayOperation(), m.client.TimeShift)
 	case "delete-pick":
 		m.choices = nil
 		for _, a := range m.store.Accounts() {
@@ -368,23 +357,24 @@ func (m *Model) perform(action string) tea.Cmd {
 		} else {
 			cfg.OBSAutoStream = !cfg.OBSAutoStream
 		}
-		return m.saveConfig(cfg, false)
+		return m.saveConfig(cfg)
 	}
 	return nil
 }
 func (m *Model) refresh() tea.Cmd {
 	return work(m, refreshOperation(), func(ctx context.Context) (domain.Room, error) {
-		room, err := m.client.Room(ctx)
-		if err != nil {
-			return room, err
-		}
-		// 标签读取失败时整次刷新按失败处理，与公告一致。
-		room.Tags, err = m.client.RoomTags(ctx)
-		return room, err
+		return app.FetchRoom(ctx, m.client)
 	})
 }
 func (m *Model) loadAccount(uid string) tea.Cmd {
 	client := m.client
+	// 启动和首次恢复失败后的重试只验证已保存的身份，不重新提交凭据。
+	if m.account == nil && uid == m.config.ActiveUID {
+		op := operation[*domain.Account]{label: i18n.TUIOperationLoadAccount, handle: (*Model).handleRestoreResult}
+		return work(m, op, func(ctx context.Context) (*domain.Account, error) {
+			return m.session.RestoreAccount(ctx, client, uid)
+		})
+	}
 	return work(m, accountOperation(), func(ctx context.Context) (app.AccountOutcome, error) { return m.session.Switch(ctx, client, uid, nil) })
 }
 func (m *Model) saveLogin(a domain.Account) tea.Cmd {
@@ -476,7 +466,7 @@ func (m *Model) choose() tea.Cmd {
 	case "theme":
 		cfg := m.config
 		cfg.TUITheme = ch.value
-		return m.saveConfig(cfg, false)
+		return m.saveConfig(cfg)
 	case "tts-provider":
 		return m.selectTTSProvider(ch.value)
 	case "delete":
@@ -488,19 +478,14 @@ func (m *Model) choose() tea.Cmd {
 	case "protocol":
 		cfg := m.config
 		cfg.Protocol = ch.value
-		return m.saveConfig(cfg, false)
+		return m.saveConfig(cfg)
 	}
 	return nil
 }
 func (m *Model) setArea(a domain.Area) tea.Cmd {
 	room := m.room.ID
-	cfg := m.store.Config()
 	return work(m, areaOperation(), func(ctx context.Context) (*domain.Area, error) {
-		if err := m.client.SetArea(ctx, room, a.ID); err != nil {
-			return nil, err
-		}
-		cfg.RecentAreas = prependRecent(cfg.RecentAreas, a, recentAreaLimit, func(a domain.Area) int64 { return a.ID })
-		return &a, m.store.SaveConfig(cfg)
+		return m.session.SetArea(ctx, m.client, room, a)
 	})
 }
 func (m *Model) submitForm() tea.Cmd {
@@ -520,12 +505,12 @@ func (m *Model) submitForm() tea.Cmd {
 		return m.loadModerationUsers(value, false)
 	}
 	if kind == "clear-data" {
-		if m.input.Value() != "arcanaworldclear" {
+		if err := app.ConfirmClearData(m.input.Value()); err != nil {
 			m.mode = ""
 			m.input.SetValue("")
 			m.input.Blur()
 			m.view.GotoTop()
-			m.warn(i18n.T(i18n.TUISettingsClearDataMismatch))
+			m.warn(err.Error())
 			return nil
 		}
 		m.clearDataOnExit = true
@@ -535,7 +520,7 @@ func (m *Model) submitForm() tea.Cmd {
 		return m.quitCommand()
 	}
 	if strings.HasPrefix(kind, "overlay-") {
-		if field := m.editingOverlayField(); field != nil && (field.color != nil || field.qtColor != nil) {
+		if field := m.editingOverlayField(); field != nil && (field.color != nil || field.elegantColor != nil) {
 			value = m.input.Value()
 		}
 		return m.submitOverlay(kind, value)
@@ -553,10 +538,11 @@ func (m *Model) submitForm() tea.Cmd {
 	if kind == "obs-password" {
 		value = m.input.Value()
 	}
+	var delay int
 	switch kind {
 	case "chat-limit":
 		n, err := strconv.Atoi(value)
-		if err != nil || n < 1 || n > 1000 {
+		if err != nil || !app.ValidChatLimit(n) {
 			m.warnStatus(i18n.T(i18n.DanmakuLimitInvalid))
 			return nil
 		}
@@ -572,14 +558,16 @@ func (m *Model) submitForm() tea.Cmd {
 			return nil
 		}
 	case "delay":
-		n, err := strconv.Atoi(value)
-		if err != nil || n < 0 {
-			m.warnStatus(i18n.T(i18n.TUIValidationDelay))
-			return nil
+		if value != "" {
+			var err error
+			delay, err = strconv.Atoi(value)
+			if err != nil || delay < 0 {
+				m.warnStatus(i18n.T(i18n.TUIValidationDelay))
+				return nil
+			}
 		}
 	case "obs-url":
-		u, err := url.Parse(value)
-		if err != nil || (u.Scheme != "ws" && u.Scheme != "wss") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		if !app.ValidOBSURL(value) {
 			m.warnStatus(i18n.T(i18n.TUIValidationOBSURL))
 			return nil
 		}
@@ -603,24 +591,20 @@ func (m *Model) submitForm() tea.Cmd {
 	case "chat-limit":
 		cfg := m.config
 		cfg.DanmakuLimit, _ = strconv.Atoi(value)
-		return m.saveConfig(cfg, false)
+		return m.saveConfig(cfg)
 	case "tts-volume":
 		cfg := m.config
 		cfg.TTS.Volume, _ = strconv.Atoi(value)
-		return m.saveConfig(cfg, false)
+		return m.saveConfig(cfg)
 	case "announcement":
 		room := m.room.ID
 		return work(m, announcementOperation(), func(ctx context.Context) (*string, error) {
-			if err := m.client.SetAnnouncement(ctx, room, value); err != nil {
-				return nil, err
-			}
-			return &value, nil
+			return app.SetAnnouncement(ctx, m.client, room, value)
 		})
 	case "cover-path":
 		return m.prepareCover(value)
 	case "delay":
-		n, _ := strconv.Atoi(value)
-		return work(m, delaySetOperation, func(ctx context.Context) (struct{}, error) { return struct{}{}, m.client.SetTimeShift(ctx, n) })
+		return work(m, delaySetOperation, func(ctx context.Context) (struct{}, error) { return struct{}{}, m.client.SetTimeShift(ctx, delay) })
 	case "websocket-token":
 		return m.saveWebSocketToken(value)
 	case "obs-password":
@@ -632,27 +616,15 @@ func (m *Model) submitForm() tea.Cmd {
 	case "proxy":
 		cfg := m.config
 		cfg.Proxy = value
-		return m.saveConfig(cfg, true)
+		return m.saveConfig(cfg)
 	}
 	return nil
 }
-func (m *Model) saveConfig(cfg config.Config, replaceClient bool) tea.Cmd {
-	if replaceClient {
-		return m.rebuildClientAndSave(configOperation(), cfg.Proxy, func() error { return m.store.SaveConfig(cfg) })
-	}
+func (m *Model) saveConfig(cfg config.Config) tea.Cmd {
+	account := m.account
 	return work(m, configOperation(), func(ctx context.Context) (*bili.Client, error) {
-		if err := m.session.Lock(ctx); err != nil {
-			return nil, err
-		}
-		defer m.session.Unlock()
-		return nil, m.store.SaveConfig(cfg)
+		return m.session.SaveSettings(ctx, account, cfg)
 	})
-}
-
-type areaCatalog struct {
-	all        []domain.Area
-	recent     []domain.Area
-	historyErr error
 }
 
 func (m *Model) updateSelection(msg tea.Msg) tea.Cmd {
@@ -674,31 +646,7 @@ func (m *Model) updateSelection(msg tea.Msg) tea.Cmd {
 
 func (m *Model) setTitle(value string) tea.Cmd {
 	room := m.room.ID
-	cfg := m.store.Config()
 	return work(m, titleOperation(), func(ctx context.Context) (*string, error) {
-		if err := m.client.SetTitle(ctx, room, value); err != nil {
-			return nil, err
-		}
-		cfg.RecentTitles = prependRecent(cfg.RecentTitles, value, recentTitleLimit, func(s string) string { return s })
-		return &value, m.store.SaveConfig(cfg)
+		return m.session.SetTitle(ctx, m.client, room, value)
 	})
-}
-
-// prependRecent 保留其他所有条目，包括它们之间的重复项。
-func prependRecent[T any, K comparable](history []T, value T, limit int, identity func(T) K) []T {
-	if limit <= 0 {
-		return nil
-	}
-	recent := make([]T, 1, min(limit, len(history)+1))
-	recent[0] = value
-	key := identity(value)
-	for _, old := range history {
-		if len(recent) == limit {
-			break
-		}
-		if identity(old) != key {
-			recent = append(recent, old)
-		}
-	}
-	return recent
 }

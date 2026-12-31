@@ -1,8 +1,10 @@
 package i18n
 
-// 直播间个人标签，终端与网页共用文案。
+// 直播间个人标签。
 const (
 	RoomTagsField         Key = "tags.field"
+	RoomTagsNotLoaded     Key = "tags.not_loaded"
+	RoomTagsUnavailable   Key = "tags.unavailable"
 	RoomTagsMenu          Key = "tags.menu"
 	RoomTagsTitle         Key = "tags.title"
 	RoomTagsAdd           Key = "tags.add"
@@ -15,6 +17,5 @@ const (
 	RoomTagsTooLong       Key = "tags.too_long"
 	RoomTagsTooMany       Key = "tags.too_many"
 	RoomTagsRejected      Key = "tags.rejected"
-	RoomTagsRemove        Key = "tags.remove"
 	RoomTagsRemoveConfirm Key = "tags.remove_confirm"
 )

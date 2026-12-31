@@ -1,6 +1,6 @@
 package i18n
 
-// 屏蔽词分为全局和播报两类，终端与网页共用文案。
+// 屏蔽词分为全局和播报两类。
 const (
 	BlocklistMenu       Key = "blocklist.menu"
 	BlocklistTitle      Key = "blocklist.title"

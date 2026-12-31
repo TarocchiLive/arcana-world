@@ -4,6 +4,28 @@
 
 Versions are listed newest first.
 
+## [v0.5.0-alpha.1]!: 2026-12-31 (pre-release)
+
+The graphical interface is now a native desktop window instead of a WebUI in the browser, and it can shrink to the system tray while you stay live. Elegant overlay and local speech have also been rebuilt. This is a pre-release; back up your data directory before trying it.
+
+### What's changed
+
+- `--gui` now opens a native window where you can go live, read and send chat, manage viewers, switch accounts, change settings, and review an activity log.
+- Add Lite Mode: close the main window to use fewer resources while the stream, chat, overlay, and speech keep running. The tray menu restores the window, toggles the overlay and speech, connects OBS, and opens your live room.
+- Elegant overlay shows gifts, mystery boxes, memberships, and Super Chats as colored cards, with avatars, fan medals, and emotes. Unlock it in the graphical interface to drag it into place.
+- Add Fade out each message to both overlays: each message has its own timer, 8 seconds by default and adjustable from 1 to 600 seconds. It is off by default.
+- Voice previews, model installs, and model checks in the graphical interface run in the background and can be canceled at any time, so you can still go live and send chat.
+- Changing the speech volume no longer interrupts playback or drops queued messages.
+- The overlay and speech no longer output likes by default; turn them on in each event list.
+- Fix stream delay not turning off when set to 0; enter 0 or leave it blank to disable it.
+
+### Upgrade notes
+
+- Extract the whole package into a new folder instead of replacing only the main program; the main program and `libexec` must come from the same version.
+- The WebUI has been removed. If it was your default interface, the app now starts in the terminal UI; run it once with `--default-gui` to open the native window by default.
+- Local voice models use a new format. Existing ONNX models no longer work; reinstall them in the speech settings.
+- On macOS, GPU acceleration for local voices requires macOS 14 or later.
+
 ## [v0.4.8]: 2026-12-07
 
 Manage live room tags in the terminal UI and WebUI, and closing the terminal window now goes through normal exit cleanup.
@@ -606,3 +628,4 @@ See [v0.2.0-rc.1](https://github.com/TarocchiLive/arcana-world/releases/tag/v0.2
 [v0.4.6]: https://github.com/TarocchiLive/arcana-world/releases/tag/v0.4.6
 [v0.4.7]: https://github.com/TarocchiLive/arcana-world/releases/tag/v0.4.7
 [v0.4.8]: https://github.com/TarocchiLive/arcana-world/releases/tag/v0.4.8
+[v0.5.0-alpha.1]: https://github.com/TarocchiLive/arcana-world/releases/tag/v0.5.0-alpha.1

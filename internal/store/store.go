@@ -18,8 +18,8 @@ import (
 
 	"arcana-world/internal/domain"
 	"arcana-world/internal/journal"
-	"arcana-world/internal/overlay"
-	"arcana-world/internal/tts"
+	"arcana-world/internal/overlay/style"
+	"arcana-world/internal/tts/provider"
 
 	"github.com/zalando/go-keyring"
 )
@@ -105,14 +105,16 @@ func addCookieSecrets(cookies map[string]string) {
 
 // DefaultConfig 返回新配置和设置重置所用的默认值。
 func DefaultConfig() config.Config {
-	return config.Config{WebBindAddress: "127.0.0.1", Protocol: "rtmp", OBSURL: "ws://127.0.0.1:4455", OBSAutoConnect: true, OBSAutoStream: true, DanmakuLimit: 30, WebSocketAddr: "127.0.0.1:7391", Overlay: overlay.DefaultSettings(), TTS: tts.DefaultSettings()}
+	return config.Config{
+		Protocol: "rtmp", OBSURL: "ws://127.0.0.1:4455", OBSAutoConnect: true, OBSAutoStream: true,
+		DanmakuLimit: 30, WebSocketAddr: "127.0.0.1:7391",
+		Overlay: style.DefaultSettings(), OverlayDisabledEvents: []string{"like"},
+		TTS: provider.DefaultSettings(),
+	}
 }
 
 func applyConfigDefaults(c *config.Config) {
 	defaults := DefaultConfig()
-	if c.WebBindAddress == "" {
-		c.WebBindAddress = defaults.WebBindAddress
-	}
 	if c.Protocol == "" {
 		c.Protocol = defaults.Protocol
 	}
@@ -281,6 +283,14 @@ func SaveDefaultUI(dir, ui string) (err error) {
 		logger.Error("default ui save failed", "op", "decode_config", "err", err)
 		return errors.New(i18n.T(i18n.StoreConfigJsonInvalid))
 	}
+	delete(fields, "web_bind_address")
+	if raw := fields["overlay"]; raw != nil {
+		fields["overlay"], err = c.Overlay.MigrateJSON(raw)
+		if err != nil {
+			logger.Error("default ui save failed", "op", "migrate_overlay", "err", err)
+			return errors.New(i18n.T(i18n.StoreConfigEncodeFailed))
+		}
+	}
 	fields["default_ui"], err = json.Marshal(ui)
 	if err != nil {
 		logger.Error("default ui save failed", "op", "encode_ui", "err", err)
@@ -300,7 +310,7 @@ func SaveDefaultUI(dir, ui string) (err error) {
 
 func validateDefaultUI(ui string) error {
 	switch ui {
-	case "", "tui", "webui":
+	case "", "tui", "gui":
 		return nil
 	default:
 		return errors.New(i18n.T(i18n.StoreDefaultUIInvalid))
@@ -339,6 +349,10 @@ func readConfig(dir string, secure bool) (config.Config, []byte, error) {
 		logger.Error("config json invalid", "path", path, "err", err)
 		return config.Config{}, nil, errors.New(i18n.T(i18n.StoreConfigJsonInvalid))
 	}
+	// 旧偏好只在读取时回退，等用户主动保存时再更新文件。
+	if c.DefaultUI == "webui" {
+		c.DefaultUI = "tui"
+	}
 	if err := validateDefaultUI(c.DefaultUI); err != nil {
 		logger.Error("config default ui invalid", "path", path, "ui", c.DefaultUI)
 		return config.Config{}, nil, err
@@ -375,7 +389,7 @@ func clone(c config.Config) config.Config {
 	c.Accounts = append([]domain.AccountInfo(nil), c.Accounts...)
 	c.RecentTitles = append([]string(nil), c.RecentTitles...)
 	c.RecentAreas = append([]domain.Area(nil), c.RecentAreas...)
-	c.OverlayDisabledEvents = append([]string(nil), c.OverlayDisabledEvents...)
+	c.OverlayDisabledEvents = append([]string{}, c.OverlayDisabledEvents...)
 	if c.Overlay.Displays != nil {
 		c.Overlay.Displays = append([]string{}, c.Overlay.Displays...)
 	}
@@ -388,7 +402,19 @@ func (s *Store) Config() config.Config {
 	defer s.mu.Unlock()
 	return s.overrides.Apply(s.config)
 }
-func (s *Store) Accounts() []domain.AccountInfo { return s.Config().Accounts }
+
+// DefaultUI 只读取启动项，不复制账号、屏蔽词和语音配置。
+func (s *Store) DefaultUI() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.config.DefaultUI
+}
+
+func (s *Store) Accounts() []domain.AccountInfo {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]domain.AccountInfo(nil), s.config.Accounts...)
+}
 
 // SaveConfig 保留由凭据存储支持的账号索引；请使用 Save/Delete 修改索引。
 func (s *Store) SaveConfig(c config.Config) error {
@@ -437,13 +463,19 @@ func (s *Store) Load(uid string) (domain.Account, error) {
 	raw, err := s.backend.Get("account:" + uid)
 	if err != nil {
 		s.credentialFailed("load_account", uid, err)
+		if errors.Is(err, keyring.ErrNotFound) {
+			return domain.Account{}, &credentialError{
+				message:  fmt.Sprintf(i18n.T(i18n.StoreAccountCredentialsMissing), uid),
+				category: keyring.ErrNotFound,
+			}
+		}
 		return domain.Account{}, secretError(i18n.T(i18n.StoreReadAccountCredentials), err)
 	}
 	var cookies map[string]string
 	if err = json.Unmarshal([]byte(raw), &cookies); err != nil || len(cookies) == 0 {
 		// 不记录解码错误，其中可能含有凭据片段。
 		logger.Error("account credentials invalid", "uid", uid, "backend", storageName(s.backend.Storage()), "cookies", len(cookies))
-		return domain.Account{}, errors.New(i18n.T(i18n.StoreAccountCredentialsInvalid))
+		return domain.Account{}, fmt.Errorf(i18n.T(i18n.StoreAccountCredentialsInvalid), uid)
 	}
 	addCookieSecrets(cookies)
 	logger.Debug("account credentials loaded", "uid", uid, "backend", storageName(s.backend.Storage()), "cookies", len(cookies))

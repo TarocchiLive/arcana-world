@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 	"unsafe"
 
+	"arcana-world/internal/overlay"
 	"github.com/ebitengine/purego"
 	"golang.org/x/sys/windows"
 )
@@ -244,7 +245,39 @@ func (state *winState) drawTextLines(text []uint16, rect winRect) error {
 		api.drawingEffect.bind(layout, 38)(layout, nil, fullRange)); err != nil {
 		return err
 	}
-	if !state.coverageValid || state.coverageRect != rect || state.coverageSize != state.size {
+	if state.brushColors != state.cfg.Colors {
+		for key, brush := range state.colorBrushes {
+			brush.release()
+			delete(state.colorBrushes, key)
+		}
+		state.brushColors = state.cfg.Colors
+	}
+	if state.colorBrushes == nil {
+		state.colorBrushes = make(map[uint32]*winCOMObject, 6)
+	}
+	runs := state.cfg.TextRuns()
+	// 将相邻的 UTF-8 区间一次性换算为 DirectWrite 所需的 UTF-16 区间，两次绘制共用。
+	byteOffset, unitOffset := 0, 0
+	for i := range runs {
+		runs[i].Start = unitOffset
+		for byteOffset < runs[i].End {
+			r, n := utf8.DecodeRuneInString(state.cfg.Text[byteOffset:])
+			byteOffset += n
+			unitOffset++
+			if r > 0xffff {
+				unitOffset++
+			}
+		}
+		runs[i].End = unitOffset
+	}
+	if !state.coverageValid || state.coverageRect != rect || state.coverageSize != state.size || state.coverageFade != state.cfg.TextFade {
+		// 在白色掩码和着色阶段使用同一组透明度，描边从渐隐后的字形扩展，
+		// 无需根据像素纵坐标反推换行位置，行间的描边也随原字形消失。
+		if state.cfg.TextFade != "" {
+			if err := state.applyTextRuns(runs, true); err != nil {
+				return err
+			}
+		}
 		if err := state.paintTextLayout(rect, visibleHeight, hiddenHeight); err != nil {
 			return err
 		}
@@ -262,60 +295,45 @@ func (state *winState) drawTextLines(text []uint16, rect winRect) error {
 		}
 		state.outline = state.outline[:0]
 		state.coverageValid, state.coverageRect, state.coverageSize = true, rect, state.size
+		state.coverageFade = state.cfg.TextFade
 	}
 	if state.cfg.Outline && len(state.outline) == 0 {
 		state.updateTextOutline(rect)
 	}
-	if state.brushColors != state.cfg.Colors {
-		for rgb, brush := range state.colorBrushes {
-			brush.release()
-			delete(state.colorBrushes, rgb)
-		}
-		state.brushColors = state.cfg.Colors
-	}
-	if state.colorBrushes == nil {
-		state.colorBrushes = make(map[uint32]*winCOMObject, 6)
-	}
-	// TextRuns 使用 UTF-8 字节偏移；DirectWrite 区间使用 UTF-16 码元。
-	// 只遍历源文本一次，并保留 emoji 的代理对。
-	byteOffset, unitOffset := 0, uint32(0)
-	for _, run := range state.cfg.TextRuns() {
-		for byteOffset < run.Start {
-			r, n := utf8.DecodeRuneInString(state.cfg.Text[byteOffset:])
-			byteOffset += n
-			if r > 0xffff {
-				unitOffset += 2
-			} else {
-				unitOffset++
-			}
-		}
-		start := unitOffset
-		for byteOffset < run.End {
-			r, n := utf8.DecodeRuneInString(state.cfg.Text[byteOffset:])
-			byteOffset += n
-			if r > 0xffff {
-				unitOffset += 2
-			} else {
-				unitOffset++
-			}
-		}
-		brush := state.colorBrushes[run.RGB]
-		if brush == nil {
-			color := [4]float32{float32(run.RGB>>16&255) / 255, float32(run.RGB>>8&255) / 255, float32(run.RGB&255) / 255, 1}
-			if err := winHRESULT("ID2D1RenderTarget.CreateSolidColorBrush",
-				api.createBrush.bind(target, 8)(target, &color, nil, &brush)); err != nil {
-				return err
-			}
-			state.colorBrushes[run.RGB] = brush
-		}
-		if err := winHRESULT("IDWriteTextLayout.SetDrawingEffect",
-			api.drawingEffect.bind(layout, 38)(layout, brush, winTextRange{start, unitOffset - start})); err != nil {
-			return err
-		}
+	if err := state.applyTextRuns(runs, false); err != nil {
+		return err
 	}
 	err := state.paintTextLayout(rect, visibleHeight, hiddenHeight)
 	runtime.KeepAlive(text)
 	return err
+}
+
+func (state *winState) applyTextRuns(runs []overlay.TextRun, mask bool) error {
+	api, target, layout := &state.textMethods, state.drawTarget, state.textLayout
+	for _, run := range runs {
+		rgb := run.RGB
+		if mask {
+			if run.Opacity == 255 {
+				continue
+			}
+			rgb = 0xffffff
+		}
+		key := rgb | uint32(run.Opacity)<<24
+		brush := state.colorBrushes[key]
+		if brush == nil {
+			color := [4]float32{float32(rgb>>16&255) / 255, float32(rgb>>8&255) / 255, float32(rgb&255) / 255, float32(run.Opacity) / 255}
+			if err := winHRESULT("ID2D1RenderTarget.CreateSolidColorBrush",
+				api.createBrush.bind(target, 8)(target, &color, nil, &brush)); err != nil {
+				return err
+			}
+			state.colorBrushes[key] = brush
+		}
+		if err := winHRESULT("IDWriteTextLayout.SetDrawingEffect",
+			api.drawingEffect.bind(layout, 38)(layout, brush, winTextRange{uint32(run.Start), uint32(run.End - run.Start)})); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (state *winState) paintTextLayout(rect winRect, visibleHeight, hiddenHeight float32) error {

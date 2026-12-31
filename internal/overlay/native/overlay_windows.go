@@ -4,6 +4,7 @@ package native
 
 import (
 	"arcana-world/internal/overlay"
+	"arcana-world/internal/overlay/style"
 	"context"
 	"fmt"
 	"runtime"
@@ -28,23 +29,24 @@ type winState struct {
 	textMethods                                      winTextMethods
 	textLayout                                       *winCOMObject
 	layoutSource                                     string
-	layoutFont                                       overlay.Font
+	layoutFont                                       style.Font
 	layoutFontHeight, layoutWidth                    int32
 	layoutLines                                      []winLineMetrics
 	coverage                                         []byte
 	outline, outlineScratch                          []byte
 	outlineRadius                                    int
 	coverageValid                                    bool
+	coverageFade                                     string
 	coverageRect                                     winRect
 	coverageSize                                     winSize
 	colorBrushes                                     map[uint32]*winCOMObject
-	brushColors                                      overlay.Colors
+	brushColors                                      style.Colors
 	pixels                                           []byte
 	size                                             winSize
 	position                                         winPoint
 	textRect                                         winRect
 	fontHeight                                       int32
-	fontConfig                                       overlay.Font
+	fontConfig                                       style.Font
 	encodedSource                                    string
 	textBuffer                                       []uint16
 	painted                                          bool
@@ -181,7 +183,8 @@ func winWindowProc(window uintptr, message uint32, wParam, lParam uintptr) uintp
 	return result
 }
 
-func runPlatform(ctx context.Context, cfg overlay.Config, updates <-chan overlay.Config, ready func()) error {
+func runPlatform(ctx context.Context, frames *frameStream, ready func()) error {
+	cfg := frames.current
 	// 集成的 Unix 域套接字要求 Windows 10 1803；线程 DPI 设置不影响宿主窗口。
 	version := windows.RtlGetVersion()
 	if version.MajorVersion < 10 || version.MajorVersion == 10 && version.BuildNumber < 17134 {
@@ -249,47 +252,22 @@ func runPlatform(ctx context.Context, cfg overlay.Config, updates <-chan overlay
 	stop, joined := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(joined)
-		last := cfg
-		for {
-			select {
-			case <-stop:
-				return
-			case <-ctx.Done():
-				// 取消操作需要与更新相同的独立唤醒路径；若信号发送失败，
-				// 原生等待可能一直挂起。
-				if err := windows.SetEvent(event); err != nil {
-					winPostMessage.Call(window, 0, 0, 0)
-				}
-				return
-			case cfg, open := <-updates:
-				if !open {
-					updates = nil
-					continue
-				}
-				cfg, normalizeErr := cfg.Normalize()
-				if normalizeErr == nil && cfg == last {
-					continue
-				}
-				last = cfg
-				mailbox.Lock()
-				if normalizeErr != nil {
-					mailbox.err = normalizeErr
-				} else {
-					mailbox.cfg, mailbox.changed = cfg, true
-				}
-				mailbox.Unlock()
-				if err := windows.SetEvent(event); err != nil {
-					mailbox.Lock()
-					mailbox.err = fmt.Errorf("overlay: SetEvent: %w", err)
-					mailbox.Unlock()
-					// 有效且仍存活的事件通常不会失败。WM_NULL 是一条独立的唤醒路径，
-					// 因此原生循环可以报告失败。
-					winPostMessage.Call(window, 0, 0, 0)
-					return
-				}
-				if normalizeErr != nil {
-					return
-				}
+		updateErr := frames.run(ctx, stop, func(cfg overlay.Config) error {
+			mailbox.Lock()
+			mailbox.cfg, mailbox.changed = cfg, true
+			mailbox.Unlock()
+			if err := windows.SetEvent(event); err != nil {
+				return fmt.Errorf("overlay: SetEvent: %w", err)
+			}
+			return nil
+		})
+		if updateErr != nil || ctx.Err() != nil {
+			mailbox.Lock()
+			mailbox.err = updateErr
+			mailbox.Unlock()
+			// 取消或生产者错误也必须唤醒阻塞的消息循环；事件信号发送失败时改用 WM_NULL。
+			if err := windows.SetEvent(event); err != nil {
+				winPostMessage.Call(window, 0, 0, 0)
 			}
 		}
 	}()

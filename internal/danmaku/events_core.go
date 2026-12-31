@@ -67,7 +67,26 @@ func projectAdditionalCoreEvent(p projection, cmd string, root map[string]any) p
 	if spec, ok := coreCommandSpecs[cmd]; ok {
 		// 撤回通知的 target_id 没有明确约定为逐条消息的 ID。仅显示
 		// 通知，不据此推断应删除某用户的所有消息。
-		return projectCommandSpec(p, cmd, root, spec)
+		p = projectCommandSpec(p, cmd, root, spec)
+		if p.event.Kind == "detail" {
+			data := object(root["data"])
+			switch cmd {
+			case "LIVE_OPEN_PLATFORM_SEND_GIFT", "LIVE_OPEN_PLATFORM_GUARD":
+				applyOpenSpeaker(&p.event, data)
+				if cmd == "LIVE_OPEN_PLATFORM_SEND_GIFT" {
+					p.event.Purchase = openGift(data)
+				} else if tier := guardName(number(data["guard_level"])); tier != "" {
+					p.event.Purchase = &Purchase{Tier: tier, Name: tier, Count: max(0, number(data["guard_num"])), Price: max(0, number(data["price"]))}
+				}
+				if id := strong(data["msg_id"]); id != "" && p.event.Purchase != nil {
+					p.identity = identity(cmd, id)
+				}
+			case "USER_TOAST_MSG":
+				applySpeakerInfo(&p.event, data)
+				applyGuardToast(&p, data, data, data, number(data["source"]))
+			}
+		}
+		return p
 	}
 	data := object(root["data"])
 	switch cmd {
@@ -79,6 +98,10 @@ func projectAdditionalCoreEvent(p projection, cmd string, root map[string]any) p
 		}
 		p.event.Kind, p.event.Text, p.event.User = "chat", message, user
 		p.event.UID = stringValue(data["open_id"])
+		applyOpenSpeaker(&p.event, data)
+		if number(data["dm_type"]) == 1 {
+			applyFullEmote(&p.event, stringValue(data["emoji_img_url"]))
+		}
 		if id := strong(data["msg_id"]); id != "" {
 			p.identity = identity("open-chat", id)
 		}
@@ -92,6 +115,7 @@ func projectAdditionalCoreEvent(p projection, cmd string, root map[string]any) p
 		}
 		p.event.Kind, p.event.Text, p.event.User = "sc", message, user
 		p.event.UID, p.event.Amount = stringValue(data["open_id"]), amount
+		applyOpenSpeaker(&p.event, data)
 		p.scID = "open:" + id
 		p.identity = identity("sc", p.scID)
 	case "LIVE_OPEN_PLATFORM_SUPER_CHAT_DEL":
@@ -114,6 +138,7 @@ func projectAdditionalCoreEvent(p projection, cmd string, root map[string]any) p
 			return p
 		}
 		p.event.Kind, p.event.Text, p.event.User, p.event.UID = "like", "", user, stringValue(data["open_id"])
+		applyOpenSpeaker(&p.event, data)
 		if cmd == "LIVE_OPEN_PLATFORM_LIVE_ROOM_ENTER" {
 			p.event.Kind = "enter"
 		}

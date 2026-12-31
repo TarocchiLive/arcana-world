@@ -4,9 +4,7 @@ import (
 	"arcana-world/internal/app"
 	"arcana-world/internal/domain"
 	"arcana-world/internal/i18n"
-	"arcana-world/internal/journal"
 	tea "charm.land/bubbletea/v2"
-	"fmt"
 )
 
 func qrOperation() operation[domain.QR] {
@@ -21,69 +19,59 @@ func (m *Model) handleQRResult(value domain.QR, err error, label i18n.Key) tea.C
 	m.qr = &qr
 	m.mode = "qr"
 	m.qrGeneration++
-	m.qrPollCode = -1
+	m.qrScanned = false
 	logger.Info("login qr generated", "generation", m.qrGeneration)
 	m.view.GotoTop()
 	m.progressStatus(i18n.T(i18n.TUIStatusScanQR))
 	return tea.Batch(m.prepareQR(qr.URL), m.nextPoll())
 }
 
-func pollOperation() operation[domain.LoginPoll] {
-	return operation[domain.LoginPoll]{label: i18n.TUIOperationWaitQR, discardOnCancel: true, periodic: true, handle: (*Model).handlePollResult}
+func pollOperation() operation[app.LoginProgress] {
+	return operation[app.LoginProgress]{label: i18n.TUIOperationWaitQR, discardOnCancel: true, periodic: true, handle: (*Model).handlePollResult}
 }
 
-func (m *Model) handlePollResult(value domain.LoginPoll, err error, label i18n.Key) tea.Cmd {
-	if cmd, failed := m.resultError(label, err); failed {
-		if cmd != nil {
-			return cmd
-		}
-		m.mode = ""
-		m.qr = nil
-		m.qrText = ""
-		m.qrGeneration++
-		return nil
-	}
+func (m *Model) handlePollResult(poll app.LoginProgress, err error, label i18n.Key) tea.Cmd {
 	if m.mode != "qr" {
 		return nil
 	}
-	poll := value
-	if poll.Code != m.qrPollCode {
-		// 只记录状态变化，不记录每次轮询。
-		logger.Info("login poll state changed", "code", poll.Code, "previous_code", m.qrPollCode)
-		m.qrPollCode = poll.Code
-	}
-	switch poll.Code {
-	case 0:
-		if poll.Account == nil {
-			logger.Error("login succeeded without credentials")
-			m.warn(i18n.T(i18n.TUILogLoginCredentialsMissing))
-			m.mode = ""
-			return nil
-		}
-		m.pendingAccount = poll.Account
-		registerAccountSecrets(*poll.Account)
+	if err != nil || poll.Account != nil {
 		m.qr = nil
 		m.qrText = ""
 		m.qrGeneration++
+		if err != nil {
+			m.mode = ""
+			cmd, _ := m.resultError(label, err)
+			return cmd
+		}
+		m.pendingAccount = poll.Account
 		return m.saveLogin(*poll.Account)
-	case 86101:
-		m.progressStatus(i18n.T(i18n.TUIStatusWaitingQR))
-	case 86090:
+	}
+	if m.qrScanned != poll.Scanned {
+		m.qrScanned = poll.Scanned
+		logger.Info("login poll state changed", "scanned", poll.Scanned)
+	}
+	if poll.Scanned {
 		m.progressStatus(i18n.T(i18n.TUIStatusConfirmLogin))
-	case 86038:
-		logger.Warn("login qr expired", "code", poll.Code)
-		m.warn(i18n.T(i18n.TUILogQRExpired))
-		m.mode = ""
-		m.qr = nil
-		m.qrText = ""
-		return nil
-	default:
-		logger.Error("login poll returned unexpected status", "code", poll.Code)
-		m.warn(fmt.Sprintf(i18n.T(i18n.TUILogLoginStatusUnexpected), poll.Code))
-		m.mode = ""
-		return nil
+	} else {
+		m.progressStatus(i18n.T(i18n.TUIStatusWaitingQR))
 	}
 	return m.nextPoll()
+}
+
+func (m *Model) setAccount(account *domain.Account) {
+	if account == nil || m.account == nil || m.account.UID != account.UID {
+		m.setChatTarget(0)
+	}
+	m.account = account
+	m.syncChat()
+}
+
+func (m *Model) handleRestoreResult(account *domain.Account, err error, label i18n.Key) tea.Cmd {
+	if cmd, failed := m.resultError(label, err); failed {
+		return cmd
+	}
+	m.setAccount(account)
+	return m.refresh()
 }
 
 func accountOperation() operation[app.AccountOutcome] {
@@ -131,13 +119,12 @@ func (m *Model) handleDeleteResult(value app.AccountOutcome, err error, label i1
 	}
 	out := value
 	if out.Client != nil {
-		m.account = nil
 		m.room = nil
 		m.stream = nil
 		m.reveal = false
 		m.session.Release(m.client)
 		m.client = out.Client
-		m.syncChat()
+		m.setAccount(nil)
 	}
 	m.log(i18n.T(i18n.TUILogAccountRemoved))
 	return m.finishResult()
@@ -162,23 +149,17 @@ func (m *Model) handleFaceResult(value string, err error, label i18n.Key) tea.Cm
 
 // 切换或删除账号可能已停止旧直播，但后续本地操作仍可能失败。
 func (m *Model) applyOldRoom(value app.AccountOutcome) {
-	if value.OldRoom != nil {
-		m.room = value.OldRoom
-		if !m.room.Live {
-			m.stream = nil
-			m.reveal = false
-		}
+	if room := value.PreviousRoom(m.room); room != nil {
+		m.adoptRoom(room)
 		m.obsState = m.obsClient.Snapshot()
 	}
 }
 func (m *Model) adoptAccount(value app.AccountOutcome) tea.Cmd {
 	a := value
-	m.account = &a.Account
-	registerAccountSecrets(a.Account)
 	logger.Info("account switched", "uid", a.Account.UID, "previous_room_stopped", a.OldRoom != nil)
 	m.session.Release(m.client)
 	m.client = a.Client
-	m.syncChat()
+	m.setAccount(&a.Account)
 	m.room = nil
 	m.stream = nil
 	m.reveal = false
@@ -189,15 +170,4 @@ func (m *Model) adoptAccount(value app.AccountOutcome) tea.Cmd {
 	m.qrGeneration++
 	m.log(i18n.T(i18n.TUILogAccountSwitched) + a.Account.Name + " / " + a.Account.UID)
 	return m.refresh()
-}
-
-// registerAccountSecrets 把账号凭据登记到日志脱敏表，防止其意外出现在日志中。
-func registerAccountSecrets(a domain.Account) {
-	values := make([]string, 0, len(a.Cookies))
-	for name, v := range a.Cookies {
-		if name != "DedeUserID" && v != "" {
-			values = append(values, v)
-		}
-	}
-	journal.AddSecrets(values...)
 }

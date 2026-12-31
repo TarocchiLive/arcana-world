@@ -4,7 +4,6 @@ import (
 	"errors"
 	"path/filepath"
 	"testing"
-	"time"
 
 	bolt "go.etcd.io/bbolt"
 )
@@ -43,43 +42,6 @@ func downgradeHistory(t *testing.T, h *History) {
 	}
 }
 
-func TestHistoryMigrationPreservesReceivesAndPagination(t *testing.T) {
-	dir := t.TempDir()
-	h := openHistory(t, dir)
-	raw := giftV2Fixture(giftV2Item(1), giftV2Item(2))
-	appendEvent(t, h, 1, raw, true)
-	for range 2 {
-		appendEvent(t, h, 1, chat(""), true)
-	}
-	received := time.Now().UTC().Add(-time.Hour)
-	unknown := []byte(`{"cmd":"WATCHED_CHANGE","data":{"num":42}}`)
-	if _, err := h.append(1, unknown, projection{event: Event{RoomID: 1, Kind: "unknown", Time: received}}); err != nil {
-		t.Fatal(err)
-	}
-	downgradeHistory(t, h)
-	if err := h.Close(); err != nil {
-		t.Fatal(err)
-	}
-	h = openHistory(t, dir)
-	appendEvent(t, h, 1, raw, false)
-	if err := h.db.View(func(tx *bolt.Tx) error {
-		room := tx.Bucket(roomsBucket).Bucket(key(1))
-		if room.Bucket(legacyRawBucket) != nil || room.Bucket(rawBucket).Stats().KeyN != 4 {
-			return errors.New("migration did not coalesce only the batch payload")
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	events := page(t, h, 1, 0, 1)
-	if len(events) != 1 || events[0].Sequence != 5 || events[0].Kind != "watched" || events[0].Count != 42 || !events[0].Time.Equal(received) {
-		t.Fatalf("migrated unknown: %+v", events)
-	}
-	events = page(t, h, 1, 5, 10)
-	if len(events) != 4 || events[0].Sequence != 4 || events[1].Sequence != 3 || events[2].Count != 2 || events[3].Count != 1 {
-		t.Fatalf("migrated page: %+v", events)
-	}
-}
 func TestHistoryMigrationRollbackAndFutureVersion(t *testing.T) {
 	dir := t.TempDir()
 	h := openHistory(t, dir)

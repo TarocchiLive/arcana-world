@@ -7,7 +7,7 @@ import (
 
 	"arcana-world/internal/i18n"
 	"arcana-world/internal/journal"
-	"arcana-world/internal/tts"
+	"arcana-world/internal/tts/provider"
 
 	"github.com/zalando/go-keyring"
 )
@@ -23,12 +23,12 @@ func (s *Store) TTSSecrets(providerID string) (map[string]string, error) {
 	if s.closed {
 		return nil, errors.New(i18n.T(i18n.StoreCleared))
 	}
-	provider, ok := tts.ProviderByID(providerID)
+	p, ok := provider.ByID(providerID)
 	if !ok {
 		return nil, fmt.Errorf(i18n.T(i18n.OutputProviderUnsupported), providerID)
 	}
 	values := make(map[string]string)
-	for _, field := range provider.Fields {
+	for _, field := range p.Fields {
 		if !field.Secret {
 			continue
 		}
@@ -53,12 +53,12 @@ func (s *Store) SetTTSSecret(providerID, fieldID, value string) error {
 	if s.closed {
 		return errors.New(i18n.T(i18n.StoreCleared))
 	}
-	provider, ok := tts.ProviderByID(providerID)
+	p, ok := provider.ByID(providerID)
 	if !ok {
 		return fmt.Errorf(i18n.T(i18n.OutputProviderUnsupported), providerID)
 	}
 	known := false
-	for _, field := range provider.Fields {
+	for _, field := range p.Fields {
 		if field.ID == fieldID && field.Secret {
 			known = true
 			break
@@ -69,7 +69,7 @@ func (s *Store) SetTTSSecret(providerID, fieldID, value string) error {
 	}
 	value = strings.TrimSpace(value)
 	journal.AddSecrets(value)
-	settings := tts.DefaultSettings()
+	settings := provider.DefaultSettings()
 	settings.Provider = providerID
 	if _, err := settings.WithValue(fieldID, value).Normalize(); err != nil {
 		return err

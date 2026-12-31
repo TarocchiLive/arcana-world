@@ -43,7 +43,6 @@
   "lumen.endpoint": "Server URL",
   "lumen.connection": "Connection",
   "lumen.stream": "Stream",
-  "lumen.voice": "Voice",
   "lumen.volume": "Volume",
   "lumen.proxy": "Proxy",
   "lumen.tts_hint": "Select events to choose what to speak; voices and languages depend on the selected provider."

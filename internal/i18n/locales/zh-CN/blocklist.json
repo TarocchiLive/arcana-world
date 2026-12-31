@@ -4,7 +4,7 @@
   "blocklist.rules": "昵称、弹幕内容、礼物名或其他事件文字包含屏蔽词时不显示或不播报，不区分大小写和全角／半角。弹幕历史仍完整保存，移除屏蔽词后重新显示。",
   "blocklist.count": "%s · %d 个",
   "blocklist.global": "全局屏蔽词",
-  "blocklist.global_help": "弹幕列表、网页、浮层都不显示，也不播报。",
+  "blocklist.global_help": "弹幕列表和浮层都不显示，也不播报。",
   "blocklist.tts": "播报屏蔽词",
   "blocklist.tts_help": "只跳过语音播报，弹幕照常显示。",
   "blocklist.add": "＋ 添加屏蔽词…",

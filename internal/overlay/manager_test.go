@@ -5,175 +5,66 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
-	"sync"
+	"strings"
 	"testing"
 	"time"
+
+	"arcana-world/internal/ipc"
+	"arcana-world/internal/ipc/wire"
+	"arcana-world/internal/overlay/style"
 )
 
-// 子进程运行真实 Unix socket 宿主；只替换图形循环，避免单元测试依赖桌面。
+// 让子进程完成握手后停止读取，模拟卡死的浮窗。
 func TestMain(m *testing.M) {
-	if len(os.Args) == 3 && os.Args[1] == "-socket" && os.Getenv("ARCANA_OVERLAY_TEST_MODE") != "" {
-		if err := testHost(os.Args[2]); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		os.Exit(0)
+	if len(os.Args) == 2 && os.Args[1] == "--managed" && os.Getenv("ARCANA_OVERLAY_TEST_MODE") == "stalled" {
+		fmt.Fprintln(os.Stderr, stalledHost())
+		os.Exit(1)
 	}
 	os.Exit(m.Run())
 }
-func testHost(socket string) error {
-	marker := func() {
-		if path := os.Getenv("ARCANA_OVERLAY_TEST_MARKER"); path != "" {
-			_ = os.WriteFile(path, []byte("entered"), 0600)
-		}
+
+func stalledHost() error {
+	write := func(frame *wire.OverlayFrame) error { return ipc.Write(os.Stdout, ipc.OverlayLimit, frame) }
+	hello := ipc.Hello("overlay-gpui", snapshotCapability, dropCapability)
+	if err := write(&wire.OverlayFrame{Body: &wire.OverlayFrame_Hello{Hello: hello}}); err != nil {
+		return err
 	}
-	return Serve(context.Background(), socket, BackendNative, func(ctx context.Context, _ Config, updates <-chan Config, ready func()) error {
-		marker()
-		if os.Getenv("ARCANA_OVERLAY_TEST_MODE") == "stall-ready" {
-			<-ctx.Done()
-			return nil
-		}
-		ready()
-		for {
-			select {
-			case <-ctx.Done():
-				return nil
-			case cfg, ok := <-updates:
-				if !ok || cfg.Text == "stop" {
-					return nil
-				}
-			}
-		}
-	})
+	var frame wire.OverlayFrame
+	if err := ipc.Read(os.Stdin, ipc.OverlayLimit, &frame); err != nil {
+		return err
+	}
+	if err := write(&wire.OverlayFrame{Body: &wire.OverlayFrame_Ready{Ready: true}}); err != nil {
+		return err
+	}
+	time.Sleep(10 * time.Second)
+	return errors.New("stalled renderer was not terminated")
 }
-func helperOptions(t *testing.T, mode string) Options {
-	t.Helper()
-	t.Setenv("ARCANA_OVERLAY_TEST_MODE", mode)
+
+func TestManagerReapsChildThatStopsReading(t *testing.T) {
+	t.Setenv("ARCANA_OVERLAY_TEST_MODE", "stalled")
 	t.Setenv("GORACE", "atexit_sleep_ms=0")
 	executable, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	root, err := privateSocketDir("")
+	options := Options{Executable: executable, Config: DefaultConfig(), StartupTimeout: 5 * time.Second, ShutdownTimeout: 500 * time.Millisecond}
+	options.Config.Backend = style.BackendGPUI
+	m, err := Start(t.Context(), options)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.RemoveAll(root) })
-	return Options{Executable: executable, Config: DefaultConfig(), StartupTimeout: 5 * time.Second, ShutdownTimeout: 500 * time.Millisecond, RuntimeDir: root}
-}
-func assertRuntimeClean(t *testing.T, root string) {
-	t.Helper()
-	entries, err := os.ReadDir(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(entries) != 0 {
-		t.Fatalf("socket directory remains after child exit: %v", entries)
-	}
-}
-func TestManagerNormalNativeStopAndConcurrentClose(t *testing.T) {
-	options := helperOptions(t, "stop")
-	manager, err := Start(context.Background(), options)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = manager.Close() })
-	if err = manager.SetText("stop"); err != nil {
+	defer m.Close()
+	cfg := m.Snapshot()
+	cfg.Text, cfg.TextRoles, cfg.ChatMessages = strings.Repeat("x", MaxTextBytes), "", nil
+	if err := m.SetConfig(cfg); err != nil {
 		t.Fatal(err)
 	}
 	select {
-	case <-manager.Done():
+	case <-m.Done():
+		if !errors.Is(m.Err(), context.DeadlineExceeded) {
+			t.Fatalf("blocked write did not time out: %v", m.Err())
+		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("normal native exit did not stop manager")
-	}
-	if err = manager.Err(); err != nil {
-		t.Fatalf("normal native exit reported as failure: %v", err)
-	}
-	var workers sync.WaitGroup
-	for range 8 {
-		workers.Add(1)
-		go func() {
-			defer workers.Done()
-			if err := manager.Close(); err != nil {
-				t.Error(err)
-			}
-		}()
-	}
-	workers.Wait()
-	if err = manager.SetText("after close"); err == nil {
-		t.Fatal("accepted update after close")
-	}
-	assertRuntimeClean(t, options.RuntimeDir)
-}
-func TestManagerCancellationBeforeNativeReady(t *testing.T) {
-	options := helperOptions(t, "stall-ready")
-	marker := filepath.Join(t.TempDir(), "host-entered")
-	t.Setenv("ARCANA_OVERLAY_TEST_MARKER", marker)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	finished := make(chan error, 1)
-	go func() {
-		manager, err := Start(ctx, options)
-		if manager != nil {
-			_ = manager.Close()
-		}
-		finished <- err
-	}()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		if _, err := os.Stat(marker); err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("host did not enter native initialization")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	cancel()
-	select {
-	case err := <-finished:
-		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("cancellation became transport error: %v", err)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("startup cancellation did not reap child")
-	}
-	assertRuntimeClean(t, options.RuntimeDir)
-}
-
-func TestManagerRejectsWrongBackendBeforeRendering(t *testing.T) {
-	options := helperOptions(t, "stop")
-	options.Config.Backend = BackendQt
-	marker := filepath.Join(t.TempDir(), "host-entered")
-	t.Setenv("ARCANA_OVERLAY_TEST_MARKER", marker)
-	manager, err := Start(context.Background(), options)
-	if manager != nil {
-		_ = manager.Close()
-		t.Fatal("started an incompatible host")
-	}
-	if err == nil {
-		t.Fatal("wrong backend was not rejected")
-	}
-	if _, statErr := os.Stat(marker); !errors.Is(statErr, os.ErrNotExist) {
-		t.Fatalf("wrong backend entered rendering: %v", statErr)
-	}
-	assertRuntimeClean(t, options.RuntimeDir)
-}
-
-func TestManagerBackendIsImmutable(t *testing.T) {
-	options := helperOptions(t, "stop")
-	manager, err := Start(context.Background(), options)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer manager.Close()
-	next := manager.Snapshot()
-	next.Backend = BackendQt
-	if err := manager.SetConfig(next); err == nil {
-		t.Fatal("accepted a backend change on a running host")
-	}
-	if manager.Snapshot().Backend != BackendNative {
-		t.Fatal("rejected change modified the current backend")
+		t.Fatal("blocked writer prevented reaping the stalled child")
 	}
 }

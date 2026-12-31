@@ -1,12 +1,11 @@
 package tui
 
 import (
-	"errors"
 	"slices"
 
 	"arcana-world/internal/i18n"
 	"arcana-world/internal/presentation"
-	"arcana-world/internal/tts"
+	"arcana-world/internal/tts/provider"
 	tea "charm.land/bubbletea/v2"
 )
 
@@ -17,7 +16,7 @@ func (m *Model) outputMenu() []menuItem {
 			{i18n.T(i18n.TUIOverlayBackend) + ": " + overlayBackendLabel(m.config.Overlay.Backend), "overlay-backend"},
 			{i18n.T(i18n.OutputDisplays), "overlay-displays"},
 			{i18n.T(i18n.TUIOverlaySettings), "overlay-settings"},
-			{toggleLabel(i18n.T(i18n.TUIOverlayPreview), m.overlay != nil && m.overlay.preview), "overlay-preview"},
+			{toggleLabel(i18n.T(i18n.TUIOverlayPreview), m.outputs.preview), "overlay-preview"},
 			{i18n.T(i18n.OutputEvents), "output-events"},
 		}
 	}
@@ -86,22 +85,22 @@ func (m *Model) toggleOutputEvent(id string) tea.Cmd {
 	} else {
 		cfg.OverlayDisabledEvents = disabled
 	}
-	return m.saveConfig(cfg, false)
+	return m.saveConfig(cfg)
 }
 
-func (m *Model) ttsProvider() tts.Provider {
-	provider, _ := tts.ProviderByID(m.config.TTS.Provider)
-	return provider
+func (m *Model) ttsProvider() provider.Provider {
+	p, _ := provider.ByID(m.config.TTS.Provider)
+	return p
 }
 
 func (m *Model) pickTTSProvider() tea.Cmd {
 	m.choices = nil
 	selected := 0
-	for _, provider := range tts.Providers() {
-		if provider.ID == m.config.TTS.Provider {
+	for _, p := range provider.All() {
+		if p.ID == m.config.TTS.Provider {
 			selected = len(m.choices)
 		}
-		m.choices = append(m.choices, choice{i18n.T(provider.Name), provider.ID})
+		m.choices = append(m.choices, choice{i18n.T(p.Name), p.ID})
 	}
 	cmd := m.pick("tts-provider", i18n.T(i18n.TTSProvider))
 	m.selected = selected
@@ -160,38 +159,24 @@ func (m *Model) editTTSField(id string) tea.Cmd {
 }
 
 func (m *Model) saveTTSField(id, value string) tea.Cmd {
-	cmd, err := m.setTTSField(id, value)
-	if err != nil {
-		m.warnStatus(clean(err.Error()))
-		return cmd
-	}
-	// 只有终端自己的编辑框保存成功后才关闭；网页提交不影响终端当前界面。
-	m.mode = ""
-	m.input.SetValue("")
-	m.input.Blur()
-	return cmd
-}
-
-func (m *Model) setTTSField(id, value string) (tea.Cmd, error) {
-	secret := false
-	known := false
 	for _, field := range m.ttsProvider().Fields {
-		if field.ID == id {
-			known, secret = true, field.Secret
-			break
+		if field.ID != id {
+			continue
 		}
+		cfg := m.config
+		settings, err := cfg.TTS.WithValue(id, value).Normalize()
+		if err != nil {
+			m.warnStatus(clean(err.Error()))
+			return nil
+		}
+		m.mode = ""
+		m.input.SetValue("")
+		m.input.Blur()
+		if field.Secret {
+			return m.saveTTSSecret(id, settings.Values()[id])
+		}
+		cfg.TTS = settings
+		return m.saveConfig(cfg)
 	}
-	if !known {
-		return nil, errors.New(i18n.T(i18n.WebRequestInvalid))
-	}
-	cfg := m.config
-	settings, err := cfg.TTS.WithValue(id, value).Normalize()
-	if err != nil {
-		return nil, err
-	}
-	if secret {
-		return m.saveTTSSecret(id, settings.Values()[id]), nil
-	}
-	cfg.TTS = settings
-	return m.saveConfig(cfg, false), nil
+	return nil
 }

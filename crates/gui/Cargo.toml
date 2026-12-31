@@ -1,0 +1,35 @@
+[package]
+name = "arcana-gui"
+build = "../icons/windows.rs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "arcana-world-gui"
+path = "src/main.rs"
+
+[features]
+driver = ["gpui-kit/driver"]
+
+[dependencies]
+arcana-bridge.workspace = true
+jiff = "1.1"
+# GPUI Kit 在调试构建中也要内嵌图标，避免运行时依赖 Cargo 源码目录。
+rust-embed = { version = "8", features = ["debug-embed"] }
+
+# 硬件 Vulkan 可用时不再同时加载 EGL 和软件渲染栈；仍保留 GL 回退。
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui-kit = { workspace = true, features = ["gpui-fast", "x11", "component", "assets"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+open = "5.4.5"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSApplication", "NSEvent", "NSGraphicsContext", "NSImage", "NSResponder", "NSRunningApplication", "std"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSData", "std"] }
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+gpui-kit = { workspace = true, features = ["gpui-pre", "component", "assets"] }

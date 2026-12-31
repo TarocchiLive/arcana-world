@@ -107,6 +107,14 @@ func replaceAttr(groups []string, a slog.Attr) slog.Attr {
 	return a
 }
 
+// Redact 过滤输出到界面的消息，与日志共享同一份敏感值登记表。
+func Redact(text string) string {
+	if list := secrets.Load(); list != nil {
+		return redact(text, *list)
+	}
+	return text
+}
+
 func redact(text string, list []string) string {
 	for _, secret := range list {
 		if strings.Contains(text, secret) {

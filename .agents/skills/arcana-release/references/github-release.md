@@ -21,7 +21,7 @@ git ls-remote origin "refs/tags/$TAG" "refs/tags/$TAG^{}"
 
 ## 检查构建矩阵和产物
 
-每次从 `.github/workflows/release.yml` 的当前矩阵和打包逻辑推导预期资产。不要只检查资产数量。
+按 `.github/workflows/build.yml` 中的构建矩阵和 `scripts/ci-desktop.sh` 的打包逻辑推导预期资产，并核对 `.github/workflows/release.yml` 生成的校验文件。
 
 当前矩阵为：
 
@@ -31,9 +31,9 @@ git ls-remote origin "refs/tags/$TAG" "refs/tags/$TAG^{}"
 | Linux | amd64、arm64 | `.tar.xz` |
 | Windows | amd64、arm64 | `.zip` |
 
-命名为 `arcana-world-<goos>-<goarch>`，macOS 的 `goos` 是 `darwin`。当前共五个发行包，另有 `checksums.txt`；以后工作流改变时，以实际矩阵为准。
+每个平台与架构组合只发布一个 `arcana-world-<goos>-<goarch>` 压缩包，macOS 的 `goos` 是 `darwin`。另附 `checksums.txt`。GitHub 构建来源证明不计入下载附件。
 
-发行包应包含主程序、`libexec/arcana-world-overlay-native`、`libexec/arcana-world-tts` 和 `LICENSE`；完整包另含 Qt helper。Linux、Windows 使用 `libexec/arcana-world-overlay-qt`，Windows 可执行文件带 `.exe`。macOS 使用 `libexec/Arcana World Elegant Overlay.app/Contents/MacOS/arcana-world-overlay-qt`；Qt 运行库位于应用包的 `Contents/Frameworks`，平台插件位于 `Contents/PlugIns/platforms`，`qt.conf` 位于 `Contents/Resources`，发行包根目录另附双语 `看我.txt`。当前工作流还会提交 GitHub 构建来源证明，不要将其误算成必须存在的额外下载附件。
+包内应有主程序、`LICENSE` 和 `libexec/` 下的 `arcana-world-gui`、`arcana-world-overlay`、`arcana-world-tts`、`arcana-world-overlay-gpui`。Windows 可执行文件带 `.exe`；macOS 精美浮层位于 `libexec/Arcana World Elegant Overlay.app/Contents/MacOS/`。Linux 另附 `extensions/gnome`，Windows 和 macOS 根目录另附双语 `看我.txt`。
 
 ## 检查 Release 状态与正文
 
@@ -81,7 +81,7 @@ gh release download "$TAG" --repo "$REPO" \
 
    添加和移除隔离标记的命令均须退出码为 0，且没有错误输出。仅对独立解压的验证目录执行这些命令；升级包也重复此流程。`gh release download` 是否附带隔离标记取决于实际环境，不应假定它能重现浏览器下载行为。手工设置扩展属性只覆盖这一模拟场景，不能据此声称已完成真实浏览器下载或 Gatekeeper 验证。
 
-   检查主程序版本等于目标版本、TTS helper 帮助正常。在不注入开发环境库路径的情况下，通过主程序分别启动原生浮层、精美浮层及语音播报，检查浮层中文显示、内容更新和正常退出，并实际听到语音。macOS 还需检查浮层初始不显示 Dock 图标；精美浮层运行中切换「在 Dock 中显示」立即生效，显示名称与 `Info.plist` 中的 `CFBundleDisplayName` 一致。只在系统设置中允许主程序运行时，语音 helper 仍可能被拦截。
+   检查主程序版本等于目标版本、语音程序以 `--managed </dev/null >/dev/null` 启动后正常退出。在不注入开发环境库路径的情况下，通过主程序分别启动原生浮层、精美浮层及语音播报，检查浮层中文显示、内容更新和正常退出，并实际听到语音。macOS 还需检查浮层初始不显示 Dock 图标；精美浮层运行中切换「在 Dock 中显示」立即生效，显示名称与 `Info.plist` 中的 `CFBundleDisplayName` 一致。只在系统设置中允许主程序运行时，语音 helper 仍可能被拦截。
 4. 不能运行本机不支持的平台包，也不能把这一项冒烟验证写成全部平台的运行验证。
 5. 保留必要结果记录，移除不再需要的下载、解压和临时脚本。不要删除用户原有文件。
 

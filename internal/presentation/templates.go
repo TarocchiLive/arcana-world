@@ -11,9 +11,11 @@ import (
 	"strings"
 	"sync"
 	"text/template"
+	"unicode"
 
 	"arcana-world/internal/danmaku"
 	"arcana-world/internal/i18n"
+	"arcana-world/internal/overlay"
 	"gopkg.in/yaml.v3"
 )
 
@@ -22,8 +24,8 @@ const maxTemplateSource = 16 << 10
 const maxRenderedBytes = 16 << 10
 
 type outputTemplates struct {
-	defaults map[string]*template.Template
-	custom   map[string]*template.Template
+	defaults map[string]outputTemplate
+	custom   map[string]outputTemplate
 	path     string
 }
 
@@ -46,8 +48,8 @@ func DefaultTemplates(english bool) *TemplateSet {
 	}
 	defaultOnce[i].Do(func() {
 		s := &TemplateSet{english: english}
-		s.overlay.defaults = make(map[string]*template.Template, len(specs))
-		s.tts.defaults = make(map[string]*template.Template, len(specs))
+		s.overlay.defaults = make(map[string]outputTemplate, len(specs))
+		s.tts.defaults = make(map[string]outputTemplate, len(specs))
 		for _, spec := range specs {
 			overlay, tts := spec.OverlayTemplate, spec.TTSTemplate
 			if english {
@@ -57,8 +59,8 @@ func DefaultTemplates(english bool) *TemplateSet {
 				}
 				overlay, tts = value.overlay, value.tts
 			}
-			s.overlay.defaults[spec.ID] = template.Must(compileTemplate(spec.ID, overlay))
-			s.tts.defaults[spec.ID] = template.Must(compileTemplate(spec.ID, tts))
+			s.overlay.defaults[spec.ID] = withOverlayMetadata(template.Must(compileTemplate(spec.ID, overlay)))
+			s.tts.defaults[spec.ID] = outputTemplate{Template: template.Must(compileTemplate(spec.ID, tts))}
 		}
 		defaultSets[i] = s
 	})
@@ -159,7 +161,7 @@ func (s *TemplateSet) load(out *outputTemplates) error {
 	if root.Kind != yaml.MappingNode || root.Tag != "!!map" || root.Anchor != "" {
 		return fmt.Errorf(localized(s.english, "第 %d 行：需要事件与字符串的映射", "line %d: expected an event-to-string mapping"), root.Line)
 	}
-	custom := make(map[string]*template.Template, len(root.Content)/2)
+	custom := make(map[string]outputTemplate, len(root.Content)/2)
 	seen := make(map[string]bool, len(root.Content)/2)
 	for i := 0; i < len(root.Content); i += 2 {
 		key, value := root.Content[i], root.Content[i+1]
@@ -190,7 +192,15 @@ func (s *TemplateSet) load(out *outputTemplates) error {
 		if err := validateExecution(t, id, s.english); err != nil {
 			return fail(localized(s.english, "模板试运行失败：", "template validation failed: ") + err.Error())
 		}
-		custom[id] = t
+		if out == &s.overlay {
+			// 自动生成的原样模板也使用卡片正文，避免重复显示昵称和金额。
+			if t.Tree.Root.String() == out.defaults[id].Tree.Root.String() {
+				continue
+			}
+			custom[id] = withOverlayMetadata(t)
+		} else {
+			custom[id] = outputTemplate{Template: t}
+		}
 	}
 	out.custom = custom
 	return nil
@@ -219,52 +229,117 @@ func (s *TemplateSet) generated(out *outputTemplates) string {
 	return b.String()
 }
 
-// RenderOverlay 与 RenderTTS 在执行失败后丢弃部分输出，并回退整个对应文件。
-func (s *TemplateSet) RenderOverlay(e danmaku.Event) (string, error) {
-	if s == nil {
-		s = DefaultTemplates(i18n.Language() == "en")
-	}
-	return s.render(e, &s.overlay, 2048)
-}
-
+// RenderTTS 在执行失败后丢弃部分输出，并回退整个模板文件。
 func (s *TemplateSet) RenderTTS(e danmaku.Event) (string, error) {
 	if s == nil {
 		s = DefaultTemplates(i18n.Language() == "en")
 	}
-	return s.render(e, &s.tts, 500)
-}
-
-func (s *TemplateSet) render(e danmaku.Event, out *outputTemplates, limit int) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	id := ID(e)
-	base := out.defaults[id]
-	if base == nil {
+	selected, base := s.tts.selectTemplate(ID(e))
+	if base.Template == nil {
 		return "", nil
-	}
-	selected := out.custom[id]
-	if selected == nil {
-		selected = base
 	}
 	data := eventData{Event: &e, english: s.english}
 	var b boundedOutput
-	err := selected.Execute(&b, data)
-	if err == nil {
-		return clean(b.String(), limit), nil
+	if err := selected.execute(&b, data); err != nil {
+		if selected == base {
+			return "", s.problem(s.tts.path, err)
+		}
+		s.tts.custom = nil
+		b.Reset()
+		if retry := base.execute(&b, data); retry != nil {
+			return "", s.problem(s.tts.path, errors.Join(err, retry))
+		}
+		return clean(b.String(), 500), s.problem(s.tts.path, err)
 	}
-	if selected == base {
-		return "", s.problem(out.path, err)
-	}
-	out.custom = nil
-	b.Reset()
-	fallbackErr := base.Execute(&b, data)
-	if fallbackErr != nil {
-		return "", s.problem(out.path, errors.Join(err, fallbackErr))
-	}
-	return clean(b.String(), limit), s.problem(out.path, err)
+	return clean(b.String(), 500), nil
 }
 
-type boundedOutput struct{ strings.Builder }
+func (out *outputTemplates) selectTemplate(id string) (selected, base outputTemplate) {
+	base = out.defaults[id]
+	selected = out.custom[id]
+	if selected.Template == nil {
+		selected = base
+	}
+	return selected, base
+}
+
+func (s *TemplateSet) renderOverlay(data eventData, row *overlay.Message, pictures bool) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	selected, base := s.overlay.selectTemplate(ID(*data.Event))
+	b := boundedOutput{trackName: row.Sender != nil && row.Sender.Name != "", pictures: pictures}
+	data.overlayOutput = &b
+	// 盲盒与普通礼物共享平台命令，不能套用「赠送了奖品」的普通礼物模板。
+	if _, box := row.Event.(overlay.MysteryBox); selected == base || box {
+		if text := data.cardBody(row.Event, pictures); text != "" {
+			b.WriteString(text)
+			return b.overlayText(row), nil
+		}
+	}
+	if err := selected.execute(&b, data); err != nil {
+		// 调用方按整屏回退，避免混用两种模板。
+		s.overlay.custom = nil
+		return "", s.problem(s.overlay.path, err)
+	}
+	return b.overlayText(row), nil
+}
+
+type boundedOutput struct {
+	strings.Builder
+	name      [2]int
+	emotes    []overlay.Emote
+	trackName bool
+	pictures  bool
+	emptyBody bool
+}
+
+func (b *boundedOutput) overlayText(row *overlay.Message) string {
+	raw := b.String()
+	text, retained := plainText(clean(raw, 2048), 200)
+	if retained == 0 {
+		return text
+	}
+	visible := text[:retained]
+	row.NameStart, row.NameEnd = cleanedSpan(raw, visible, b.name[0], b.name[1])
+	row.Emotes = b.emotes[:0]
+	for _, emote := range b.emotes {
+		emote.Start, emote.End = cleanedSpan(raw, visible, emote.Start, emote.End)
+		if emote.End > emote.Start {
+			row.Emotes = append(row.Emotes, emote)
+		}
+	}
+	return text
+}
+
+func cleanedSpan(raw, text string, start, end int) (int, int) {
+	if start == end {
+		return 0, 0
+	}
+	value := raw[start:end]
+	leading := strings.TrimLeftFunc(raw[:end], unicode.IsSpace)
+	if strings.HasPrefix(text, leading) && strings.HasSuffix(leading, value) {
+		return len(leading) - len(value), len(leading)
+	}
+	if len(leading) > len(text) && strings.HasPrefix(leading, text) {
+		return 0, 0
+	}
+	// 清洗改动了前缀时，确认区间两端仍对应原输出，不能误匹配更早的同名文本。
+	prefix := PlainText(clean(raw[:end], 2048), 200)
+	if !strings.HasSuffix(prefix, value) {
+		value = PlainText(value, maxRenderedBytes)
+	}
+	if value == "" || !strings.HasSuffix(prefix, value) || !strings.HasPrefix(text, prefix) {
+		return 0, 0
+	}
+	before := PlainText(clean(raw[:start], 2048), 200)
+	start, end = len(prefix)-len(value), len(prefix)
+	if len(before) > start || !strings.HasPrefix(text, before) || strings.TrimSpace(text[len(before):start]) != "" {
+		return 0, 0
+	}
+	return start, end
+}
 
 func (b *boundedOutput) Write(p []byte) (int, error) {
 	if len(p) > maxRenderedBytes-b.Len() {

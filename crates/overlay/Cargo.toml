@@ -1,0 +1,46 @@
+[package]
+name = "arcana-overlay"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "arcana-world-overlay-gpui"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+arcana-bridge.workspace = true
+async-channel.workspace = true
+ctrlc = { version = "3", features = ["termination"] }
+futures-lite = "2"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+jiff = "1.1"
+tokio = { version = "1", features = ["rt", "time"] }
+raw-window-handle = "0.6"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
+unicode-linebreak = "0.1"
+unicode-segmentation = "1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui-kit = { workspace = true, features = ["gpui-fast", "x11"] }
+wayland-client = "0.31"
+x11rb = { version = "0.13", features = ["randr", "shape"] }
+wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
+zbus = "5"
+uuid = { version = "1", features = ["v4", "v5"] }
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+gpui-kit = { workspace = true, features = ["gpui-pre"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Devices_Display", "Win32_Graphics_Gdi", "Win32_UI_HiDpi", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.5"
+objc2-app-kit = "0.3.2"
+objc2-foundation = "0.3.2"

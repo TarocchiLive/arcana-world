@@ -6,9 +6,7 @@ import (
 	"compress/zlib"
 	"encoding/binary"
 	"errors"
-	"net/url"
 	"testing"
-	"time"
 
 	"github.com/andybalholm/brotli"
 )
@@ -35,6 +33,7 @@ func compressDanmakuTest(t *testing.T, version uint16, data []byte) []byte {
 	}
 	return danmakuPacket(5, version, b.Bytes())
 }
+
 func TestDanmakuPackets(t *testing.T) {
 	first := danmakuPacket(5, 0, []byte(`{"cmd":"one"}`))
 	second := danmakuPacket(5, 1, []byte(`{"cmd":"two"}`))
@@ -57,6 +56,7 @@ func TestDanmakuPackets(t *testing.T) {
 		t.Fatalf("consumer error changed: %v", err)
 	}
 }
+
 func TestDanmakuPacketBounds(t *testing.T) {
 	valid := danmakuPacket(5, 0, []byte(`{}`))
 	for _, size := range []uint32{0, 15, uint32(len(valid) + 1), danmakuMaxPacket + 1} {
@@ -87,25 +87,5 @@ func TestDanmakuPacketBounds(t *testing.T) {
 	count = 0
 	if err := danmakuDecode(data, 0, &budget, func(uint32, []byte) error { count++; return nil }); err == nil || count != 1 {
 		t.Fatalf("cumulative budget: count=%d err=%v", count, err)
-	}
-}
-func TestDanmakuWBI(t *testing.T) {
-	key, err := danmakuWBIKey("https://i0.hdslb.com/bfs/wbi/7cd084941338484aae1ad9425b84077c.png", "https://i0.hdslb.com/bfs/wbi/4932caff0ff746eab6f01bf08b70ac45.png")
-	if err != nil || key != "ea1db124af3c7062474693fa704f4ff8" {
-		t.Fatalf("key %q err %v", key, err)
-	}
-	query := url.Values{"foo": {"114"}, "bar": {"514"}, "baz": {"1919810"}}
-	got := danmakuWBISign(query, key, time.Unix(1702204169, 0))
-	// 使用 Python urllib.parse.urlencode + hashlib.md5 独立计算。
-	if got.Get("w_rid") != "6149fdadf571698ca7e6a567265cd0ee" {
-		t.Fatalf("signature %s", got.Get("w_rid"))
-	}
-	if query.Get("wts") != "" {
-		t.Fatal("mutated input")
-	}
-	special := url.Values{"foo": {"a!'()* b~"}}
-	got = danmakuWBISign(special, key, time.Unix(1, 0))
-	if got.Get("foo") != "a b~" || special.Get("foo") != "a!'()* b~" {
-		t.Fatal("filter mutated input or failed")
 	}
 }

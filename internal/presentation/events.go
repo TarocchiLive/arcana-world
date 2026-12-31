@@ -70,31 +70,10 @@ func Enabled(disabled []string, e danmaku.Event) bool {
 	return true
 }
 
-// OverlayRole 无需检查渲染文本即可识别购买类别。
-func OverlayRole(e danmaku.Event) byte {
-	if e.Kind == "sc" {
-		return 's'
-	}
-	var guard string
-	if e.Kind == "guard" {
-		guard = e.Gift
-	} else if id := ID(e); id == "USER_TOAST_MSG" || id == "LIVE_OPEN_PLATFORM_GUARD" {
-		guard = (eventData{Event: &e}).Guard()
-	}
-	switch guard {
-	case "舰长":
-		return 'c'
-	case "提督":
-		return 'a'
-	case "总督":
-		return 'g'
-	}
-	return 'n'
-}
-
 type eventData struct {
 	*danmaku.Event
-	english bool
+	english       bool
+	overlayOutput *boundedOutput
 }
 
 func (d eventData) Time() time.Time { return d.Event.Time.Local() }
@@ -133,7 +112,12 @@ func (d eventData) Text() string {
 	if d.Deleted {
 		return localized(d.english, "内容已删除", "Content deleted")
 	}
-	return fallback(clean(d.Event.Text, 1600), localized(d.english, "未提供内容", "No content provided"))
+	text := clean(d.Event.Text, 1600)
+	if text == "" && d.overlayOutput != nil {
+		// 空正文的本地化占位文字不能被当作平台表情。
+		d.overlayOutput.emptyBody = true
+	}
+	return fallback(text, localized(d.english, "未提供内容", "No content provided"))
 }
 func (d eventData) Gift() string {
 	name := localized(d.english, "礼物", "gift")

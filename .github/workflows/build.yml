@@ -1,0 +1,78 @@
+name: Build archives
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Release tag; leave empty for CI builds
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, goos: linux, goarch: amd64 }
+          - { os: ubuntu-24.04-arm, goos: linux, goarch: arm64 }
+          - { os: macos-15, goos: darwin, goarch: arm64 }
+          - { os: windows-latest, goos: windows, goarch: amd64 }
+          - { os: windows-11-arm, goos: windows, goarch: arm64 }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      GOOS: ${{ matrix.goos }}
+      GOARCH: ${{ matrix.goarch }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Check core
+        if: inputs.version == ''
+        run: |
+          if [[ "$GOOS" == linux ]]; then
+            make check
+          else
+            CGO_ENABLED=0 go test ./...
+          fi
+      - uses: ./.github/actions/setup-desktop
+      - name: Check Rust
+        if: inputs.version == '' && matrix.goos == 'linux' && matrix.goarch == 'amd64'
+        run: rustup component add rustfmt clippy && make check-rust
+      - name: Build and package Arcana World
+        run: bash scripts/ci-desktop.sh
+      - name: Check native overlay without device access
+        if: inputs.version == ''
+        run: |
+          overlay_cgo=1
+          overlay_tags=
+          case "$GOOS" in
+            linux) overlay_tags=wayland ;;
+            windows) overlay_cgo=0 ;;
+          esac
+          CGO_ENABLED="$overlay_cgo" go test -tags "$overlay_tags" ./internal/overlay/...
+      # 发版时由发布任务汇总生成一份校验文件，避免各平台上传同名文件。
+      - name: Generate verification checksums
+        if: inputs.version == ''
+        working-directory: dist
+        run: |
+          if [[ "$GOOS" == darwin ]]; then
+            shasum -a 256 -- arcana-world-* > checksums.txt
+          else
+            sha256sum -- arcana-world-* > checksums.txt
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.version && format('release-{0}', matrix.goos) || format('desktop-{0}', runner.os) }}-${{ matrix.goarch }}
+          path: dist/*
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: ${{ inputs.version && 1 || 0 }}

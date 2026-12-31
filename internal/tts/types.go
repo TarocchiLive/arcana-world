@@ -21,18 +21,13 @@ var (
 	ErrInvalidText = errors.New("tts: invalid text")
 )
 
-type Synthesizer interface {
+type cloudSynthesizer interface {
 	Synthesize(context.Context, string) ([]byte, error)
-	Close() error
-}
-type Player interface {
-	Play(context.Context, []byte) error
 	Close() error
 }
 type Options struct {
 	QueueCapacity int
-	Synthesizer   Synthesizer
-	Player        Player
+	Voice         *Voice
 }
 type Phase string
 

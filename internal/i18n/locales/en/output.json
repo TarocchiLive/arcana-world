@@ -13,8 +13,7 @@
   "output.tts.stop": "Stop playback and clear the queue",
   "output.tts.preview": "Preview the current voice",
   "output.voice.menu": "TTS voice",
-  "output.voice.picker": "Select a TTS voice",
-  "output.voice.details": "\nTTS voice: %s\n",
+
   "output.volume.menu": "TTS volume (0–100)",
   "output.volume.invalid": "Volume must be an integer from 0 to 100",
   "output.overlay.description": "\nOpen Select events to choose what to display; saved separately from TTS. The interface language selects the template file. Customize it in the external YAML file, then save and restart to apply changes. Use Sample preview to adjust appearance without live messages.\n",

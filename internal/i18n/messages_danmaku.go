@@ -19,7 +19,6 @@ const (
 	DanmakuPage                Key = "danmaku.page"
 	DanmakuToggle              Key = "danmaku.toggle"
 	DanmakuEmpty               Key = "danmaku.empty"
-	DanmakuNoRoom              Key = "danmaku.no_room"
 	DanmakuWaiting             Key = "danmaku.waiting"
 	DanmakuDisabled            Key = "danmaku.disabled"
 	DanmakuConnecting          Key = "danmaku.connecting"

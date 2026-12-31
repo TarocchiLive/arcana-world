@@ -2,6 +2,7 @@ package tui
 
 import (
 	"arcana-world/internal/app"
+	"arcana-world/internal/bili"
 	"arcana-world/internal/domain"
 	"arcana-world/internal/i18n"
 	tea "charm.land/bubbletea/v2"
@@ -12,17 +13,27 @@ func refreshOperation() operation[domain.Room] {
 	return operation[domain.Room]{label: i18n.TUIOperationRefreshRoom, discardOnCancel: true, handle: (*Model).handleRefreshResult}
 }
 
-func (m *Model) handleRefreshResult(value domain.Room, err error, label i18n.Key) tea.Cmd {
-	if cmd, failed := m.resultError(label, err); failed {
-		return cmd
-	}
-	room := value
-	m.room = &room
-	if !room.Live {
+func (m *Model) adoptRoom(room *domain.Room) {
+	m.setChatTarget(room.ID)
+	if !room.Live || (m.room != nil && m.room.ID != room.ID) {
 		m.stream = nil
 		m.reveal = false
 	}
-	m.log(i18n.T(i18n.TUILogRoomRefreshed))
+	m.room = room
+}
+
+func (m *Model) handleRefreshResult(room domain.Room, err error, label i18n.Key) tea.Cmd {
+	if room.ID == 0 {
+		cmd, _ := m.resultError(label, err)
+		return cmd
+	}
+	// 标签单独查询，失败也不能丢掉已确认的直播状态。
+	m.adoptRoom(&room)
+	if err != nil {
+		m.warn(i18n.T(i18n.RoomTagsUnavailable))
+	} else {
+		m.log(i18n.T(i18n.TUILogRoomRefreshed))
+	}
 	return m.finishResult()
 }
 
@@ -31,17 +42,19 @@ func startOperation() operation[app.StartOutcome] {
 }
 
 func (m *Model) handleStartResult(value app.StartOutcome, err error, label i18n.Key) tea.Cmd {
+	if m.room != nil {
+		if stream, started := value.ApplyStart(m.room, err); started {
+			m.stream, m.reveal = stream, false
+		}
+	}
 	if cmd, failed := m.resultError(label, err); failed {
 		return cmd
 	}
 	outcome := value
 	s := outcome.Stream
-	m.stream = &s
-	m.reveal = false
 	roomID, areaID := int64(0), int64(0)
 	if m.room != nil {
 		roomID, areaID = m.room.ID, m.room.AreaID
-		m.room.Live = true
 	}
 	logger.Info("live start applied", "room", roomID, "area", areaID, "protocol", s.Protocol, "obs_configured", outcome.OBSConfigured, "obs_started", outcome.OBSStarted)
 	m.log(i18n.T(i18n.TUILogLiveStarted))
@@ -84,35 +97,35 @@ func (m *Model) handleStopResult(value app.StopOutcome, err error, label i18n.Ke
 	return m.finishResult()
 }
 
-func areasOperation() operation[areaCatalog] {
-	return operation[areaCatalog]{label: i18n.TUIOperationFetchCategories, discardOnCancel: true, handle: (*Model).handleAreasResult}
+func areasOperation() operation[app.AreaCatalog] {
+	return operation[app.AreaCatalog]{label: i18n.TUIOperationFetchCategories, discardOnCancel: true, handle: (*Model).handleAreasResult}
 }
 
-func (m *Model) handleAreasResult(value areaCatalog, err error, label i18n.Key) tea.Cmd {
+func (m *Model) handleAreasResult(value app.AreaCatalog, err error, label i18n.Key) tea.Cmd {
 	if cmd, failed := m.resultError(label, err); failed {
 		return cmd
 	}
 	catalog := value
-	m.selection = newAreaSelection(catalog.all, catalog.recent, m.room.AreaID)
+	m.selection = newAreaSelection(catalog.All, catalog.Recent, m.room.AreaID)
 	m.mode = "selection"
 	m.view.GotoTop()
 	m.progressStatus(i18n.T(i18n.TUIStatusCategorySelectHint))
-	if catalog.historyErr != nil {
-		logger.Warn("recent categories load failed", "room", m.room.ID, "err", catalog.historyErr)
-		m.warn(i18n.T(i18n.TUILogRecentCategoriesFailed) + catalog.historyErr.Error())
+	if catalog.HistoryErr != nil {
+		logger.Warn("recent categories load failed", "room", m.room.ID, "err", catalog.HistoryErr)
+		m.warn(i18n.T(i18n.TUILogRecentCategoriesFailed) + catalog.HistoryErr.Error())
 	}
 	return m.selection.Init()
 }
 
-func delayOperation() operation[int] {
-	return operation[int]{label: i18n.TUIOperationReadDelay, discardOnCancel: true, handle: (*Model).handleDelayResult}
+func delayOperation() operation[bili.StreamDelay] {
+	return operation[bili.StreamDelay]{label: i18n.TUIOperationReadDelay, discardOnCancel: true, handle: (*Model).handleDelayResult}
 }
 
-func (m *Model) handleDelayResult(value int, err error, label i18n.Key) tea.Cmd {
+func (m *Model) handleDelayResult(delay bili.StreamDelay, err error, label i18n.Key) tea.Cmd {
 	if cmd, failed := m.resultError(label, err); failed {
 		return cmd
 	}
-	return m.form("delay", i18n.T(i18n.TUIFormDelay), fmt.Sprint(value), false)
+	return m.form("delay", fmt.Sprintf(i18n.T(i18n.TUIFormDelay), delay.Min, delay.Max), fmt.Sprint(delay.Seconds), false)
 }
 
 func areaOperation() operation[*domain.Area] {
@@ -150,17 +163,19 @@ func (m *Model) handleAnnouncementResult(value *string, err error, label i18n.Ke
 	return m.completeOperation(label, err)
 }
 
-func tagsOperation() operation[*[]domain.RoomTag] {
-	return operation[*[]domain.RoomTag]{label: i18n.RoomTagsOperation, discardOnCancel: false, handle: (*Model).handleTagsResult}
+func tagsOperation() operation[[]domain.RoomTag] {
+	return operation[[]domain.RoomTag]{label: i18n.RoomTagsOperation, handle: (*Model).handleTagsResult}
 }
 
-// handleTagsResult 以重新读取的列表更新界面（部分失败时也是），并刷新仍打开的标签弹层。
-func (m *Model) handleTagsResult(value *[]domain.RoomTag, err error, label i18n.Key) tea.Cmd {
-	if value != nil && m.room != nil {
-		m.room.Tags = *value
-	}
+// 更新可能部分生效，回读失败时不能继续编辑旧列表。
+func (m *Model) handleTagsResult(tags []domain.RoomTag, err error, label i18n.Key) tea.Cmd {
+	m.room.Tags = tags
 	if m.mode == "pick" && m.editKind == tagsKind {
-		m.showTags()
+		if tags == nil {
+			m.mode = ""
+		} else {
+			m.showTags()
+		}
 	}
 	return m.completeOperation(label, err)
 }

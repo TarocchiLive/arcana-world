@@ -1,23 +1,42 @@
-.PHONY: build webui overlay overlay-qt tts desktop desktop-native run check clean
+.DEFAULT_GOAL := all
+.PHONY: all gui overlay tts tts-graphs check check-rust proto overlay-demo clean
 
-GOOS ?= $(shell go env GOOS)
-GOARCH ?= $(shell go env GOARCH)
-VERSION ?=
 OUT_DIR ?= bin
-BUILD = GOOS="$(GOOS)" GOARCH="$(GOARCH)" VERSION="$(VERSION)" OUT_DIR="$(OUT_DIR)" bash scripts/build.sh
 
-# 默认构建保留独立且不依赖 CGO 的主程序；Windows 同时提供显式 WebUI 启动器。
-build webui overlay overlay-qt tts desktop desktop-native:
-	$(BUILD) $@
-
-run:
-	go run ./cmd/arcana-world
+all gui overlay tts:
+	bash scripts/build.sh $@
 
 check:
 	go test -race ./...
 	go vet ./...
 	go vet -tags ttssmoke ./internal/tts
+	CGO_ENABLED=1 go vet -tags nativegui ./cmd/arcana-world ./internal/desktop ./internal/tray
+	@demo=$$(mktemp -d) && trap 'rm -rf "$$demo"' EXIT && \
+		CGO_ENABLED=0 go run crates/overlay/preview.go "$$demo" && \
+		{ diff -r "$$demo" crates/overlay/demo || \
+		{ echo 'crates/overlay/demo is stale; run make overlay-demo' >&2; exit 1; }; }
+
+proto:
+	protoc -I protocol --go_out=paths=source_relative:internal/ipc/wire \
+		--prost_opt=boxed=.native.OverlayFrame.body.config \
+		--prost_opt=boxed=.native.HostFrame.body.launch \
+		--prost_opt=boxed=.native.HostFrame.body.reply \
+		--prost_opt=boxed=.native.Push.body.job \
+		--prost_opt=boxed=.native.Push.body.outputs \
+		--prost_out=crates/bridge/src protocol/*.proto
+
+overlay-demo:
+	CGO_ENABLED=0 go run crates/overlay/preview.go crates/overlay/demo
+
+tts-graphs:
+	python3 scripts/fetch-tts-graphs.py
+
+check-rust: tts-graphs
+	cargo fmt --all -- --check
+	cargo clippy --locked --workspace --all-targets -- -D warnings
 
 clean:
-	rm -f "$(OUT_DIR)/arcana-world" "$(OUT_DIR)/arcana-world.exe" "$(OUT_DIR)/arcana-world-webui.exe"
-	rm -rf "$(OUT_DIR)/libexec" "$(OUT_DIR)/.overlay-qt-build" "$(OUT_DIR)"/.tts-native-*
+	rm -f "$(OUT_DIR)/arcana-world" "$(OUT_DIR)/arcana-world.exe"
+	rm -f "$(OUT_DIR)/share/applications/org.tarocchilive.arcana-world.desktop" \
+		"$(OUT_DIR)/share/icons/hicolor/256x256/apps/org.tarocchilive.arcana-world.png"
+	rm -rf "$(OUT_DIR)/libexec"

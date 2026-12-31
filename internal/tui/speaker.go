@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"arcana-world/internal/app"
 	"arcana-world/internal/bili"
 	"arcana-world/internal/danmaku"
 	"arcana-world/internal/i18n"
@@ -54,15 +55,9 @@ func (m *Model) floatingModal() bool {
 }
 
 func (m *Model) openChatSpeaker(event danmaku.Event) tea.Cmd {
-	uid, err := strconv.ParseInt(event.UID, 10, 64)
-	if err != nil || uid <= 0 || event.Mystery || m.busy || m.client == nil || m.account == nil || m.room == nil || event.RoomID != m.room.ID || (m.mode != "" && m.mode != "chat-history") {
+	uid := app.SpeakerUID(event)
+	if uid == 0 || m.busy || m.client == nil || m.account == nil || m.room == nil || event.RoomID != m.room.ID || (m.mode != "" && m.mode != "chat-history") {
 		return nil
-	}
-	// 只接受十进制 UID，主页地址不拼接任意事件字符串。
-	for _, r := range event.UID {
-		if r < '0' || r > '9' {
-			return nil
-		}
 	}
 	s := &chatSpeaker{client: m.client, account: m.config.ActiveUID, roomID: m.room.ID, uid: uid, event: event, parentMode: m.mode, parentView: m.view}
 	m.speaker = s
@@ -75,23 +70,9 @@ func (m *Model) openChatSpeaker(event danmaku.Event) tea.Cmd {
 	s.cancel = cancel
 	return func() tea.Msg {
 		defer cancel()
-		face := event.Face
-		if face == "" {
-			users, err := s.client.SearchRoomUsers(ctx, strconv.FormatInt(uid, 10))
-			if err == nil {
-				for _, user := range users {
-					if user.UID == uid {
-						face = user.Face
-						break
-					}
-				}
-			}
-		}
 		var avatar *termimage.Thumbnail
-		if face != "" {
-			if img, err := s.client.FetchCover(ctx, face); err == nil {
-				avatar, _ = termimage.NewThumbnail(img)
-			}
+		if img, err := app.ViewerAvatar(ctx, s.client, bili.RoomUser{UID: uid, Face: event.Face}); err == nil {
+			avatar, _ = termimage.NewThumbnail(img)
 		}
 		return speakerAvatarMsg{s, avatar}
 	}
@@ -248,7 +229,12 @@ func (m *Model) applyChatSpeaker() tea.Cmd {
 	if !m.speakerValid(s) || !s.pending || m.confirmAction != "speaker-apply" || m.selected != 1 || s.action < 0 || s.action > 2 || m.busy {
 		return m.closeChatSpeaker()
 	}
-	action, hours := s.action, s.hours
+	action := s.action
+	group := [...]app.ModerationGroup{app.Mutes, app.Blocks, app.Admins}[action]
+	var hours int64
+	if group == app.Mutes {
+		hours = s.hours
+	}
 	s.pending = false
 	m.mode = "speaker"
 	op := operation[struct{}]{label: speakerActionLabel(action), handle: func(m *Model, _ struct{}, err error, label i18n.Key) tea.Cmd {
@@ -264,15 +250,6 @@ func (m *Model) applyChatSpeaker() tea.Cmd {
 		return m.returnChatSpeaker()
 	}}
 	return work(m, op, func(ctx context.Context) (struct{}, error) {
-		var err error
-		switch action {
-		case 0:
-			err = s.client.MuteRoomUser(ctx, s.roomID, s.uid, hours)
-		case 1:
-			err = s.client.AddRoomBlock(ctx, s.roomID, s.uid)
-		case 2:
-			err = s.client.AddRoomAdmin(ctx, s.roomID, s.uid)
-		}
-		return struct{}{}, err
+		return struct{}{}, group.Apply(ctx, s.client, s.roomID, s.uid, false, hours)
 	})
 }
