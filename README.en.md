@@ -35,7 +35,7 @@ Arcana World is a high-performance Bilibili streaming and chat client built with
 
 Download the archive for your platform from the [latest release](https://github.com/TarocchiLive/arcana-world/releases/latest). Extract it and run `./arcana-world` (`.\arcana-world.exe` on Windows). The first launch opens the terminal interface. Add `--gui` to open the graphical interface.
 
-[Install and update](https://tarocchilive.github.io/arcana-world/guide/install) · [First stream](https://tarocchilive.github.io/arcana-world/guide/start-tui) · [Command-line options](https://tarocchilive.github.io/arcana-world/reference/cli)
+[Install and update](https://tarocchilive.github.io/arcana-world/guide/install) · [First stream](https://tarocchilive.github.io/arcana-world/guide/start) · [Command-line options](https://tarocchilive.github.io/arcana-world/reference/cli)
 
 ## Build from source
 

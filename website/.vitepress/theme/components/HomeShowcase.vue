@@ -5,13 +5,13 @@ import { withBase } from 'vitepress';
 // 首页界面预览：按标签切换截图。
 const t = {
 	title: '界面预览',
-	lead: '在原生窗口或终端管理直播间，游戏时用桌面浮层查看消息。',
+	lead: '在一个窗口里准备直播间、连接 OBS，游戏时用桌面浮层看弹幕。',
 	tabs: [
-		{ label: '原生窗口', image: '/screenshots/gui-studio.webp', caption: '在直播台准备房间、连接 OBS，顶栏随时可以开播或停播。' },
-		{ label: '终端界面', image: '/images/arcana-world-01.webp', caption: '数字键切换页面，开播和停播在「直播」页操作。' },
-		{ label: '弹幕与管理', image: '/images/arcana-world-03.webp', caption: '点击观众昵称可禁言、拉黑或设为房管。' },
-		{ label: '封面预览', image: '/images/arcana-world-04.webp', caption: '在支持图片显示的终端中查看直播封面。' },
-		{ label: '弹幕浮层', image: '/images/arcana-world-05.webp', caption: '默认使用精美浮层，也可切换到纯文字的原生浮层。' },
+		{ label: '直播台', image: '/screenshots/gui-studio.webp', caption: '右侧清单列出开播前还差什么，顶栏随时可以开播或停播。' },
+		{ label: '弹幕浮层', image: '/images/arcana-world-05.webp', caption: '浮在其他窗口上方，鼠标点击可穿透。' },
+		{ label: '浮层设置', image: '/screenshots/gui-overlay-page.webp', caption: '调整位置、文字和配色，用示例预览查看效果。' },
+		{ label: '语音播报', image: '/screenshots/gui-voice.webp', caption: '选择语音，试听后打开开关。' },
+		{ label: '终端界面', image: '/images/arcana-world-01.webp', caption: '也可以全程用键盘在终端里操作。' },
 	],
 };
 

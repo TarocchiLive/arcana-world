@@ -36,7 +36,7 @@ Arcana World 是基于 Golang 和 Rust 的高性能跨平台 bilibili 直播姬 
 
 从[最新版本](https://github.com/TarocchiLive/arcana-world/releases/latest)下载对应平台的压缩包，解压后运行 `./arcana-world`（Windows 用 `.\arcana-world.exe`）。首次启动进入终端界面，加 `--gui` 打开图形界面。
 
-[安装与升级](https://tarocchilive.github.io/arcana-world/guide/install) · [首次开播](https://tarocchilive.github.io/arcana-world/guide/start-tui) · [命令行参数](https://tarocchilive.github.io/arcana-world/reference/cli)
+[安装与升级](https://tarocchilive.github.io/arcana-world/guide/install) · [首次开播](https://tarocchilive.github.io/arcana-world/guide/start) · [命令行参数](https://tarocchilive.github.io/arcana-world/reference/cli)
 
 ## 从源码构建
 

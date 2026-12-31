@@ -16,23 +16,20 @@ hero:
       text: 下载
       link: https://github.com/TarocchiLive/arcana-world/releases/latest
     - theme: alt
-      text: 原生窗口上手
-      link: /guide/start-gui
-    - theme: alt
-      text: 终端上手
-      link: /guide/start-tui
+      text: 第一次开播
+      link: /guide/start
 
 features:
   - icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
     title: 一键开播
     details: 开播时自动将推流地址写入 OBS 并开始推流，无需手动复制推流码。
-    link: /guide/start-tui
-    linkText: 快速上手
+    link: /guide/start
+    linkText: 第一次开播
   - icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
     title: 弹幕收发与管理
-    details: 查看、发送弹幕和浏览历史；点击观众昵称即可禁言、拉黑或设为房管。
+    details: 收发弹幕，点击观众昵称即可禁言、拉黑或设为房管，用屏蔽词过滤消息。
     link: /features/chat
-    linkText: 弹幕与观众管理
+    linkText: 弹幕、观众与屏蔽词
   - icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
     title: 桌面弹幕浮层
     details: 置顶显示弹幕和礼物卡片，鼠标点击可穿透。可让每条消息独立计时、到时渐隐。
@@ -44,10 +41,10 @@ features:
     link: /features/tts
     linkText: 语音播报
   - icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
-    title: 终端与原生窗口
-    details: 两个界面共用账号和设置。原生窗口可切到轻量模式，收起主窗口后继续直播。
-    link: /guide/introduction#interfaces
-    linkText: 选择界面
+    title: 收起窗口继续播
+    details: 轻量模式关闭主窗口，直播、浮层和语音继续运行。习惯键盘操作时，还可以用终端界面。
+    link: /guide/live
+    linkText: 停播、退出与轻量模式
   - icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
     title: 开放的弹幕数据
     details: 通过本机 WebSocket 广播实时事件，可接入 OBS 浏览器源或自定义脚本。

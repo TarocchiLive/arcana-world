@@ -1,14 +1,14 @@
 ---
-description: "通过编辑 YAML 模板文件，自定义浮层显示的文字和语音播报的措辞。"
+description: "编辑模板文件，改变浮层显示的文字和语音播报的读法。"
 ---
 
-# 自定义浮层与播报文字
+# 自定义文字
 
-编辑模板可让[浮层](/features/overlay)只显示弹幕正文，或让[语音播报](/features/tts)在收到礼物时致谢。模板不影响弹幕列表和浮层头像。
+编辑模板，让[浮层](/features/overlay)只显示弹幕正文，或让[语音播报](/features/tts)在收到礼物时说谢谢。模板不影响弹幕页和浮层头像。
 
 ## 模板文件位置 {#files}
 
-模板位于配置目录的 `templates` 文件夹中，Arcana World 首次启动时自动生成：
+模板在[数据目录](/reference/data)的 `templates` 文件夹中，首次使用浮层或语音播报时自动生成：
 
 - macOS、Linux：`~/.arcana/world/templates/`
 - Windows：`%USERPROFILE%\.arcana\world\templates\`
@@ -18,15 +18,13 @@ description: "通过编辑 YAML 模板文件，自定义浮层显示的文字和
 | 浮层 | `overlay.zh-CN.yaml` | `overlay.en.yaml` |
 | 语音播报 | `tts.zh-CN.yaml` | `tts.en.yaml` |
 
-使用 `--config-dir` 时，模板位于指定[数据目录](/reference/data)的 `templates/` 下。
-
 ## 修改与生效 {#edit}
 
 1. 用文本编辑器打开当前界面语言对应的模板。
 2. 找到 `chat`（弹幕）、`gift`（礼物）等事件，修改冒号右侧引号内的内容。单引号包裹的文字中，用 `''` 表示一个单引号。
 3. 保存后重启 Arcana World。打开浮层的「示例预览」可查看模板效果。语音试听使用固定文字，播报模板需开启播报并收到对应事件后才能听到。
 
-只改想调整的事件即可。未填写或留空的事件沿用默认格式。要隐藏某类消息，请改用[浮层事件选择](/features/overlay#enable)或[语音事件选择](/features/tts#events)。
+只改想调整的事件即可。未填写或留空的事件沿用默认格式。要隐藏某类消息，请改用[浮层](/features/overlay#events)或[语音](/features/tts#events)的事件选择。
 
 ## 示例 {#examples}
 
@@ -74,9 +72,9 @@ chat: '{{.Time.Format "15:04"}} {{.User}}：{{.Text}}'
 
 ## 模板错误处理 {#fallback}
 
-模板有误时，应用会提示出错的文件，可定位时还会给出事件和行号。此时**整份文件**暂时改用内置的默认格式（浮层与播报互不影响），按提示修正并重启后即恢复。
+模板有误时，程序会提示出错的文件，能定位时还会给出事件和行号。此时**整份文件**暂时改用默认格式，浮层与播报互不影响。按提示修正并重启后恢复。
 
-如需恢复默认模板，删除该模板文件并重启，应用会重新生成默认文件。
+想恢复默认模板，删除模板文件后重启，程序会重新生成。
 
 :::: details 进阶：更多字段与语法
 ::: v-pre

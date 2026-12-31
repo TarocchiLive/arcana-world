@@ -10,10 +10,7 @@ const t = {
 		{ title: '连接 OBS', text: '在 OBS 中开启 WebSocket 服务器，回到应用填写密码并连接。' },
 		{ title: '开播', text: '开启自动推流后，确认开播即可将推流地址写入 OBS 并开始推流。' },
 	],
-	starts: [
-		{ text: '原生窗口快速上手', link: '/guide/start-gui', theme: 'brand' },
-		{ text: '终端界面快速上手', link: '/guide/start-tui', theme: 'alt' },
-	],
+	start: { text: '查看完整步骤', link: '/guide/start' },
 	platformsTitle: '支持的平台',
 	platforms: [
 		{ name: 'Windows', detail: 'x64 · ARM64', how: '压缩包或 Scoop' },
@@ -36,7 +33,7 @@ const t = {
 			</li>
 		</ol>
 		<div class="cta">
-			<a v-for="s in t.starts" :key="s.link" class="button" :class="s.theme" :href="withBase(s.link)">{{ s.text }}</a>
+			<a class="button brand" :href="withBase(t.start.link)">{{ t.start.text }}</a>
 		</div>
 
 		<h2 class="section-title platforms-title">{{ t.platformsTitle }}</h2>

@@ -1,4 +1,7 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { defineConfig, type DefaultTheme } from 'vitepress';
+import { tabsMarkdownPlugin } from 'vitepress-plugin-tabs';
 
 // 发布到 https://tarocchilive.github.io/arcana-world/。
 const base = '/arcana-world/';
@@ -7,13 +10,12 @@ const repoURL = 'https://github.com/TarocchiLive/arcana-world';
 // 侧边栏分组：[路径, 标题]。
 const groups: { text: string; items: [string, string][] }[] = [
 	{
-		text: '入门',
+		text: '开始使用',
 		items: [
-			['guide/introduction', '了解 Arcana World'],
 			['guide/install', '安装与升级'],
-			['guide/start-gui', '快速上手：原生窗口'],
-			['guide/start-tui', '快速上手：终端界面'],
-			['guide/terminal', '终端入门'],
+			['guide/start', '第一次开播'],
+			['guide/live', '停播、退出与轻量模式'],
+			['guide/terminal', '终端界面'],
 		],
 	},
 	{
@@ -21,27 +23,55 @@ const groups: { text: string; items: [string, string][] }[] = [
 		items: [
 			['features/room', '直播间设置'],
 			['features/obs', 'OBS 与推流'],
-			['features/chat', '弹幕与观众管理'],
-			['features/blocklist', '屏蔽词'],
+			['features/chat', '弹幕、观众与屏蔽词'],
 			['features/overlay', '弹幕浮层'],
+			['features/overlay-gnome', 'GNOME 上的浮层'],
 			['features/tts', '语音播报'],
-			['features/templates', '自定义浮层与播报文字'],
-			['features/websocket', 'WebSocket 弹幕广播'],
+			['features/templates', '自定义文字'],
+			['features/websocket', 'WebSocket 广播'],
 		],
 	},
 	{
 		text: '参考',
 		items: [
 			['reference/cli', '命令行参数'],
-			['reference/data', '数据目录与重置'],
+			['reference/data', '数据与重置'],
 			['reference/troubleshooting', '常见问题'],
 		],
 	},
 	{
-		text: '开发',
-		items: [['development/', '参与开发']],
+		text: '参与',
+		items: [['development/', '参与项目']],
 	},
 ];
+
+// GitHub Pages 没有服务端跳转，为已删除的页面写出静态跳转页。
+const redirects: Record<string, string> = {
+	'guide/introduction': '',
+	'guide/start-gui': 'guide/start',
+	'guide/start-tui': 'guide/start',
+	'features/blocklist': 'features/chat#blocklist',
+};
+
+function writeRedirects(outDir: string) {
+	for (const [from, to] of Object.entries(redirects)) {
+		const target = base + to;
+		const file = join(outDir, `${from}.html`);
+		mkdirSync(dirname(file), { recursive: true });
+		writeFileSync(
+			file,
+			`<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>页面已移动</title>
+<meta http-equiv="refresh" content="0; url=${target}">
+<link rel="canonical" href="https://tarocchilive.github.io${target}">
+<p>页面已移动到<a href="${target}">新地址</a>。</p>
+</html>
+`,
+		);
+	}
+}
 
 const sidebar: DefaultTheme.SidebarItem[] = groups.map((group) => ({
 	text: group.text,
@@ -49,9 +79,9 @@ const sidebar: DefaultTheme.SidebarItem[] = groups.map((group) => ({
 }));
 
 const nav: DefaultTheme.NavItem[] = [
-	{ text: '指南', link: '/guide/introduction', activeMatch: '^/guide/' },
-	{ text: '功能', link: '/features/overlay', activeMatch: '^/features/' },
-	{ text: '参考', link: '/reference/troubleshooting', activeMatch: '^/reference/' },
+	{ text: '开始使用', link: '/guide/install', activeMatch: '^/guide/' },
+	{ text: '功能', link: '/features/room', activeMatch: '^/features/' },
+	{ text: '常见问题', link: '/reference/troubleshooting', activeMatch: '^/reference/' },
 	{ text: '下载', link: `${repoURL}/releases/latest` },
 ];
 
@@ -61,6 +91,8 @@ export default defineConfig({
 	outDir: 'dist',
 	cleanUrls: true,
 	lastUpdated: true,
+	markdown: { config: (md) => void md.use(tabsMarkdownPlugin) },
+	buildEnd: ({ outDir }) => writeRedirects(outDir),
 	title: 'Arcana World',
 	head: [
 		['link', { rel: 'icon', type: 'image/webp', href: `${base}images/arcana-world-icon.webp` }],
