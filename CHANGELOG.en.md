@@ -4,6 +4,20 @@
 
 Versions are listed newest first.
 
+## [v0.5.0-alpha.2]: 2026-12-31 (pre-release)
+
+On Windows, double-click to open the graphical interface; no terminal needed.
+
+### What's changed
+
+- Windows packages now include `arcana-world-gui.exe`. Double-click it to open the graphical interface without a terminal window.
+- If the graphical interface cannot start, a dialog shows the reason, such as an archive that was not fully extracted.
+
+### Upgrade notes
+
+- Extract the whole package into a new folder instead of replacing only the main program.
+- When upgrading from 0.4, read the [v0.5.0-alpha.1 upgrade notes](https://github.com/TarocchiLive/arcana-world/releases/tag/v0.5.0-alpha.1) first; local voice models must be reinstalled.
+
 ## [v0.5.0-alpha.1]!: 2026-12-31 (pre-release)
 
 The graphical interface is now a native desktop window instead of a WebUI in the browser, and it can shrink to the system tray while you stay live. Elegant overlay and local speech have also been rebuilt. This is a pre-release; back up your data directory before trying it.
@@ -629,3 +643,4 @@ See [v0.2.0-rc.1](https://github.com/TarocchiLive/arcana-world/releases/tag/v0.2
 [v0.4.7]: https://github.com/TarocchiLive/arcana-world/releases/tag/v0.4.7
 [v0.4.8]: https://github.com/TarocchiLive/arcana-world/releases/tag/v0.4.8
 [v0.5.0-alpha.1]: https://github.com/TarocchiLive/arcana-world/releases/tag/v0.5.0-alpha.1
+[v0.5.0-alpha.2]: https://github.com/TarocchiLive/arcana-world/releases/tag/v0.5.0-alpha.2
