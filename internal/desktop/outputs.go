@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"arcana-world/internal/app"
 	"arcana-world/internal/helperpath"
 	"arcana-world/internal/i18n"
 	"arcana-world/internal/ipc/wire"
+	"arcana-world/internal/journal"
 	"arcana-world/internal/overlay"
 	"arcana-world/internal/presentation"
 	"arcana-world/internal/tts"
@@ -21,7 +23,7 @@ import (
 
 type outputState struct {
 	voiceEnabled bool // 仅本次会话，和终端一致。
-	progress     func(uint64, models.Progress)
+	voiceHeld    bool // 试听、安装或校验期间停止实时播报。
 }
 
 func (b *backend) outputsSnapshot() *wire.Outputs {
@@ -123,22 +125,83 @@ func voiceDraft(current tts.Settings, v *wire.Voice) (tts.Settings, error) {
 	return app.VoiceSettings(current, v.Provider, int(v.Volume), changes)
 }
 
-func (b *backend) runModel(ctx context.Context, id uint64, provider string, install bool, out *wire.Reply) error {
-	appDir, err := helperpath.ApplicationDir()
+func (b *backend) prepareVoice(ctx context.Context, r *wire.Request, out *wire.Reply) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if b.voiceHeld {
+		return errors.New(i18n.T(i18n.NativeVoiceJobRunning))
+	}
+	job, err := b.voiceJob(r)
 	if err != nil {
 		return err
 	}
-	err = app.VoiceModel(ctx, appDir, b.store.Config().Proxy, provider, install, func(p models.Progress) {
-		b.progress(id, p)
-	})
-	out.State.Outputs = b.outputsSnapshot()
-	if err == nil {
-		out.Notice = i18n.T(i18n.TTSModelVerifyDone)
-		if install {
-			out.Notice = i18n.T(i18n.TTSModelDone)
+	if err := b.feed.StopVoice(); err != nil {
+		// 旧进程清理失败也已移除播报器，按已保存的设置恢复实时输出。
+		return errors.Join(err, b.syncFeed())
+	}
+	b.voiceHeld, b.prepared = true, job
+	out.State.Job = job.snapshot()
+	return nil
+}
+
+func (b *backend) voiceJob(r *wire.Request) (*backgroundJob, error) {
+	cfg := b.store.Config()
+	job := &backgroundJob{id: r.Id, budget: 45 * time.Minute}
+	var task *app.VoiceJob
+	var err error
+	switch c := r.Command.(type) {
+	case *wire.Request_PreviewVoice:
+		if b.options.TTS != nil && !*b.options.TTS {
+			return nil, errors.New(i18n.T(i18n.NativeVoiceDisabled))
+		}
+		job.kind, job.provider, job.budget = wire.JobKind_PREVIEW_VOICE, cfg.TTS.Provider, 3*time.Minute
+		task, err = app.NewPreviewJob(b.store, cfg.TTS, cfg.Proxy)
+	case *wire.Request_InstallVoiceModel:
+		job.kind, job.provider = wire.JobKind_INSTALL_MODEL, c.InstallVoiceModel
+		job.progress = app.VoiceModelProgress(models.Progress{})
+		task, err = newModelJob(cfg.Proxy, job.provider, true)
+	case *wire.Request_VerifyVoiceModel:
+		job.kind, job.provider = wire.JobKind_VERIFY_MODEL, c.VerifyVoiceModel
+		job.progress = app.VoiceModelProgress(models.Progress{Stage: "verifying"})
+		task, err = newModelJob(cfg.Proxy, job.provider, false)
+	}
+	if err != nil {
+		return nil, err
+	}
+	job.run = task.Run
+	return job, nil
+}
+
+func newModelJob(proxy, provider string, install bool) (*app.VoiceJob, error) {
+	appDir, err := helperpath.ApplicationDir()
+	if err != nil {
+		return nil, err
+	}
+	return app.NewModelJob(appDir, proxy, provider, install)
+}
+
+// 语音任务结束后恢复播报。只重配输出，不触碰账号、监听器和弹幕流。
+func (b *backend) finishVoice(job *backgroundJob) *wire.Push {
+	b.voiceHeld = false
+	b.feed.Preview = b.feed.Previewing()
+	done := job.completed()
+	var notice string
+	if job.err == nil {
+		switch job.kind {
+		case wire.JobKind_INSTALL_MODEL:
+			notice = i18n.T(i18n.TTSModelDone)
+		case wire.JobKind_VERIFY_MODEL:
+			notice = i18n.T(i18n.TTSModelVerifyDone)
 		}
 	}
-	return err
+	if err := b.syncOutput(b.store.Config()); err != nil {
+		notice = strings.TrimSpace(notice + " " + err.Error())
+	}
+	if job.kind != wire.JobKind_PREVIEW_VOICE {
+		done.Outputs = b.outputsSnapshot()
+	}
+	return &wire.Push{Notice: presentation.PlainText(journal.Redact(notice), 512), Body: &wire.Push_Job{Job: done}}
 }
 
 func (b *backend) outputCommand(ctx context.Context, req *wire.Request, out *wire.Reply) error {
@@ -183,22 +246,12 @@ func (b *backend) outputCommand(ctx context.Context, req *wire.Request, out *wir
 			entries[i] = &wire.Display{Id: d.ID, Label: presentation.PlainText(d.Name, 256), Selected: d.Selected}
 		}
 		out.Result = &wire.Reply_Displays{Displays: &wire.Displays{Entries: entries}}
-	case *wire.Request_PreviewVoice:
-		if b.options.TTS != nil && !*b.options.TTS {
-			return errors.New(i18n.T(i18n.NativeVoiceDisabled))
-		}
-		cfg := b.store.Config()
-		return app.PreviewVoice(ctx, b.store, cfg.TTS, cfg.Proxy)
 	case *wire.Request_StopVoice:
-		// 正在试听时窗口发送取消；其他时间中断当前播报，继续接收新事件。
+		// 只中断当前播报，继续接收新事件；试听由窗口取消对应任务。
 		if err := b.feed.ClearVoiceQueue(); err != nil {
 			return err
 		}
 		out.Notice = fmt.Sprintf(i18n.T(i18n.TUILogOperationSucceeded), i18n.T(i18n.OutputTTSStop))
-	case *wire.Request_InstallVoiceModel:
-		return b.runModel(ctx, req.Id, c.InstallVoiceModel, true, out)
-	case *wire.Request_VerifyVoiceModel:
-		return b.runModel(ctx, req.Id, c.VerifyVoiceModel, false, out)
 	case *wire.Request_SaveVoiceKey:
 		key := c.SaveVoiceKey
 		provider, ok := tts.ProviderByID(key.Provider)

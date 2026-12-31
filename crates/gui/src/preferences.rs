@@ -79,16 +79,6 @@ impl Shell {
                     draft.finish(failed, state.settings.take(), window, cx);
                 }
             }
-            Action::CheckUpdate => {
-                let job = state.job.take().unwrap_or_default();
-                let update = job.update.unwrap_or_default();
-                let text = [&reply.error, &job.error, &update.text]
-                    .into_iter()
-                    .find(|text| !text.is_empty())
-                    .cloned()
-                    .unwrap_or_default();
-                preferences.update.restore(update.url, text);
-            }
             _ => {}
         }
     }
@@ -207,7 +197,7 @@ impl Shell {
                     )))
                     .child(
                         button("settings-check-update", crate::tr("立即检查", "Check now"))
-                            .disabled(busy)
+                            .disabled(busy || self.update_job.is_some())
                             .on_click(cx.listener(|shell, _, _, cx| {
                                 shell.request(Command::CheckUpdate, cx);
                             })),

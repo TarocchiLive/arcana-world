@@ -37,7 +37,7 @@ mod preferences;
 mod studio;
 mod ui;
 
-use arcana_bridge::{Client, Identity, Obs, Room};
+use arcana_bridge::{Client, Identity, Job, Obs, Room};
 use commands::Action;
 use desktop::Desktop;
 use gpui_kit::{
@@ -194,6 +194,9 @@ struct Shell {
     pending: Option<(u64, Action)>,
     busy_delay: Option<Task<()>>,
     canceling: bool,
+    // 宿主的后台任务，不占用单飞锁。
+    voice_job: Option<Job>,
+    update_job: Option<u64>,
     generation: u64,
     identity: Identity,
     room: Option<Room>,
@@ -233,6 +236,8 @@ impl Shell {
             pending: None,
             busy_delay: None,
             canceling: false,
+            voice_job: None,
+            update_job: None,
             generation: cx.global::<Desktop>().generation,
             identity: Identity::default(),
             room: None,
@@ -253,7 +258,10 @@ impl Shell {
     }
 
     fn can_quit(&self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if !cx.global::<Desktop>().controlled_live && self.pending.is_none() {
+        if !cx.global::<Desktop>().controlled_live
+            && self.pending.is_none()
+            && self.voice_job.is_none()
+        {
             return true;
         }
         if !window.has_active_dialog(cx) {

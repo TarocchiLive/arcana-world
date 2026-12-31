@@ -147,7 +147,7 @@ pub(super) fn action_label(action: Action) -> &'static str {
         Action::SaveBlocklist => tr("保存屏蔽词", "Save block words"),
         Action::ChooseDisplays => tr("选择显示器", "Choose displays"),
         Action::PreviewVoice => tr("试听语音", "Preview voice"),
-        Action::StopVoice => tr("停止试听", "Stop preview"),
+        Action::StopVoice => tr("停止播放", "Stop playback"),
         Action::InstallVoiceModel => tr("安装语音模型", "Install voice model"),
         Action::VerifyVoiceModel => tr("校验语音模型", "Verify voice model"),
         Action::SaveVoiceKey => tr("保存语音密钥", "Save voice key"),
@@ -237,14 +237,7 @@ impl Shell {
                     Action::Login | Action::PollLogin | Action::LoginLink
                 )
             );
-            if dismiss || (action == Action::StopVoice && active == Action::PreviewVoice) {
-                if !self.cancel_pending(id, cx) {
-                    return false;
-                }
-                if !dismiss {
-                    return true;
-                }
-            } else {
+            if !dismiss {
                 if action != Action::PollLogin {
                     self.notice(
                         tr(
@@ -254,6 +247,9 @@ impl Shell {
                         cx,
                     );
                 }
+                return false;
+            }
+            if !self.cancel_pending(id, cx) {
                 return false;
             }
         }

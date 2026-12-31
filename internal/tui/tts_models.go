@@ -138,7 +138,12 @@ func (m *Model) performTTSModel(action string) tea.Cmd {
 				// 旧进程的关闭错误由 syncTTS 展示，不应让模型任务失败。
 			}
 		}
-		job.err = app.VoiceModel(ctx, appDir, proxy, job.provider, action != "tts-model-verify", func(p models.Progress) {
+		task, err := app.NewModelJob(appDir, proxy, job.provider, action != "tts-model-verify")
+		if err != nil {
+			job.err = err
+			return
+		}
+		job.err = task.Run(ctx, func(p models.Progress) {
 			job.mu.Lock()
 			job.progress = p
 			job.mu.Unlock()

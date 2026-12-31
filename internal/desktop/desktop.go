@@ -3,6 +3,7 @@
 package desktop
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"time"
@@ -94,6 +95,11 @@ func (d *desktop) run(events <-chan tray.Event) error {
 			}
 		}
 		var requests <-chan *wire.Request
+		var finished <-chan *backgroundJob
+		if d.active == nil && (d.window == nil || d.window.phase == visible || d.window.phase == detached) {
+			// 交接窗口时不插入收尾，任务结果留到新窗口取得快照之后。
+			finished = d.finished
+		}
 		enabled := d.phase == lite || d.phase == recovering
 		if p := d.window; p != nil {
 			requests = p.requests
@@ -138,12 +144,15 @@ func (d *desktop) run(events <-chan tray.Event) error {
 				logger.Warn("invalid window command", "err", err)
 				d.window.stop()
 			}
-		case frame := <-d.replies:
-			if push := frame.GetPush(); push != nil {
+		case out := <-d.replies:
+			if push := out.frame.GetPush(); push != nil {
+				if out.done {
+					d.advance()
+				}
 				d.notify(push)
 				continue
 			}
-			reply := frame.GetReply()
+			reply := out.frame.GetReply()
 			if reply.GetQuit() {
 				return nil
 			}
@@ -152,9 +161,17 @@ func (d *desktop) run(events <-chan tray.Event) error {
 			if d.window == nil {
 				d.saveDrop()
 			}
-		case push := <-d.progress:
-			if d.active.GetId() == push.GetJob().Id {
-				d.notify(push)
+		case update := <-d.progress:
+			if job := d.jobs[update.Id]; job != nil {
+				job.progress = update.Progress
+				d.notify(&wire.Push{Body: &wire.Push_Job{Job: update}})
+			}
+		case job := <-finished:
+			delete(d.jobs, job.id)
+			if job.kind == wire.JobKind_CHECK_UPDATE {
+				d.notify(&wire.Push{Notice: job.update.GetText(), Body: &wire.Push_Job{Job: job.completed()}})
+			} else {
+				d.execute(nil, func(context.Context) *wire.HostFrame { return pushFrame(d.b.finishVoice(job)) })
 			}
 		case <-d.obsChanged:
 			if d.window != nil {
@@ -192,7 +209,7 @@ func (d *desktop) request(r *wire.Request) error {
 		p.phase = detached
 		return nil
 	case *wire.Request_ReleaseWindow:
-		if p.phase != visible || d.active != nil {
+		if p.phase != visible || d.queued != nil || d.active != nil && d.active.request != nil {
 			return errors.New("concurrent window release")
 		}
 		// 每次交接重新探测；回执先于允许释放窗口的快照。
@@ -208,6 +225,9 @@ func (d *desktop) request(r *wire.Request) error {
 			p.phase = visible
 		}
 		return nil
+	case *wire.Request_Cancel:
+		d.cancel(c.Cancel)
+		return nil
 	}
 	if err := d.submit(r); err != nil {
 		return err
@@ -219,13 +239,31 @@ func (d *desktop) request(r *wire.Request) error {
 	return nil
 }
 
+func (d *desktop) cancel(id uint64) {
+	if a := d.active; a != nil && a.request.GetId() == id {
+		a.cancel()
+	} else if d.queued.GetId() == id {
+		d.queued = nil
+		d.answer(id, i18n.T(i18n.TUIStatusOperationCanceled))
+	} else if job := d.jobs[id]; job != nil {
+		job.cancel()
+	}
+}
+
 func (d *desktop) abortProbe() {
 	p := d.window
 	id := p.probe.Id
 	d.probeTimeout = nil
 	d.intent = stay
 	p.phase, p.probe = visible, nil
-	p.send(d.ctx, replyFrame(&wire.Reply{Id: id, Generation: d.generation, State: &wire.State{ExitControlsLive: d.controlled}}))
+	d.answer(id, "")
+}
+
+// 未执行的命令由事件循环直接回执。
+func (d *desktop) answer(id uint64, message string) {
+	d.window.send(d.ctx, replyFrame(&wire.Reply{
+		Id: id, Generation: d.generation, Error: message, State: &wire.State{ExitControlsLive: d.controlled},
+	}))
 }
 
 func (d *desktop) trayEvent(event tray.Event) {
@@ -250,7 +288,10 @@ func (d *desktop) trayEvent(event tray.Event) {
 			if available {
 				r := p.probe
 				p.phase, p.probe = releasing, nil
-				d.start(r)
+				if err := d.submit(r); err != nil {
+					logger.Warn("window release", "err", err)
+					p.stop()
+				}
 			} else {
 				d.abortProbe()
 			}
@@ -276,7 +317,7 @@ func (d *desktop) trayEvent(event tray.Event) {
 }
 
 func (d *desktop) confirm(reply *wire.Reply) {
-	state := reply.State
+	state, request := reply.State, d.active.request
 	if d.generation != reply.Generation || state.RoomCleared {
 		d.live = -1
 		d.lastDrop = nil
@@ -289,13 +330,18 @@ func (d *desktop) confirm(reply *wire.Reply) {
 		}
 	}
 	if d.window != nil {
-		switch d.active.Command.(type) {
+		switch request.GetCommand().(type) {
 		case *wire.Request_Initialize, *wire.Request_RestoreWindow:
-			if commandIs[*wire.Request_Initialize](d.active) || reply.Error == "" {
+			if commandIs[*wire.Request_Initialize](request) || reply.Error == "" {
 				d.window.phase, d.phase = visible, windowed
 				d.recovery.Reset()
 				// 启动帧已消费，不能让旧的解锁快照覆盖窗口内后续保存的设置。
 				d.state = new(wire.WindowState)
+				for _, job := range d.jobs {
+					if job.kind != wire.JobKind_CHECK_UPDATE {
+						state.Job = job.snapshot()
+					}
+				}
 			}
 		case *wire.Request_ReleaseWindow:
 			if d.window.phase == releasing {
@@ -309,11 +355,10 @@ func (d *desktop) confirm(reply *wire.Reply) {
 		if d.window.phase == awaitingSnapshot {
 			d.windowDeadline = time.After(windowTimeout)
 		}
-		if commandIs[*wire.Request_UnlockOverlay](d.active) && d.lastDrop.GetUnlockId() == reply.Id && reply.Error == "" {
+		if commandIs[*wire.Request_UnlockOverlay](request) && d.lastDrop.GetUnlockId() == reply.Id && reply.Error == "" {
 			d.window.send(d.ctx, pushFrame(&wire.Push{Body: &wire.Push_OverlayMoved{OverlayMoved: d.lastDrop}}))
 		}
 	} else {
-		d.recordUpdate(state.Job.GetUpdate())
 		d.record(reply.Error, true)
 		d.record(reply.Notice, false)
 	}
@@ -335,8 +380,8 @@ func (d *desktop) closed() error {
 		}
 		// 崩溃或开窗失败不是退出指令，尤其不能自动停播。
 		d.b.chatView.set(0)
-		if d.active != nil {
-			d.cancel()
+		if d.active != nil && d.active.request != nil {
+			d.active.cancel()
 		}
 		d.queued = nil
 		d.openFailed(err)
@@ -373,15 +418,18 @@ func (d *desktop) notify(p *wire.Push) {
 	if moved := p.GetOverlayMoved(); moved != nil {
 		d.lastDrop = moved
 		// 浮层可能早于解锁回执报告松手；窗口必须先登记该次解锁号。
-		if commandIs[*wire.Request_UnlockOverlay](d.active) && d.active.Id == moved.UnlockId {
+		if d.active != nil && commandIs[*wire.Request_UnlockOverlay](d.active.request) && d.active.request.Id == moved.UnlockId {
 			return
 		}
 	}
 	if d.window != nil && d.window.phase != detached {
 		d.window.send(d.ctx, pushFrame(p))
 	} else {
+		job := p.GetJob()
+		d.record(job.GetError(), true)
+		d.recordUpdate(job.GetUpdate())
 		d.recordUpdate(p.GetUpdate())
-		d.record(p.Notice, true)
+		d.record(p.Notice, job == nil)
 		if d.window == nil {
 			d.saveDrop()
 		}
@@ -398,7 +446,8 @@ func (d *desktop) saveDrop() {
 	s.UnlockId, s.Outputs = 0, nil
 	outputs.Overlay.X, outputs.Overlay.Y = moved.X, moved.Y
 	d.sequence++
-	d.start(&wire.Request{Id: d.sequence, Generation: d.generation, Command: &wire.Request_SaveOutputs{SaveOutputs: outputs}})
+	r := &wire.Request{Id: d.sequence, Generation: d.generation, Command: &wire.Request_SaveOutputs{SaveOutputs: outputs}}
+	d.execute(nil, func(ctx context.Context) *wire.HostFrame { return replyFrame(d.b.handle(ctx, r)) })
 }
 
 // 窗口不在时由宿主保留操作记录和更新结果，恢复时随启动帧交回。

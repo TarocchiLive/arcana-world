@@ -24,4 +24,5 @@ const (
 	NativePublicFields     Key = "native.public_fields"
 	NativeInvalidEvent     Key = "native.invalid_event"
 	NativeLocalVoice       Key = "native.local_voice"
+	NativeVoiceJobRunning  Key = "native.voice_job_running"
 )

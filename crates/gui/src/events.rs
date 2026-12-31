@@ -1,5 +1,5 @@
 use crate::{Action, Desktop, Page, Shell};
-use arcana_bridge::{Push, Reply, push, reply, request::Command};
+use arcana_bridge::{Job, JobKind, Push, Reply, push, reply, request::Command};
 use gpui_kit::{Context, SharedString, Window};
 
 impl Shell {
@@ -93,6 +93,9 @@ impl Shell {
         self.apply_room(action, &mut reply, &mut state, changed, window, cx);
         self.apply_preferences(action, &mut reply, &mut state, window, cx);
         self.apply_outputs(action, &mut reply, &mut state, window, cx);
+        if let Some(job) = state.job.take() {
+            self.track_job(job);
+        }
         if self.pending.is_none() {
             if (action == Action::Initialize
                 || (changed && matches!(action, Action::SaveSettings | Action::ResetSettings)))
@@ -119,14 +122,14 @@ impl Shell {
             Some(push::Body::Thumbnail(thumbnail)) => self.apply_thumbnail(thumbnail, cx),
             Some(push::Body::OverlayMoved(moved)) => self.overlay_moved(moved, cx),
             Some(push::Body::OverlayPreview(preview)) => self.overlay_preview(preview, cx),
-            Some(push::Body::Job(job))
-                if !self.canceling
-                    && !job.progress.is_empty()
-                    && self.pending.is_some_and(|(id, _)| id == job.id) =>
-            {
-                self.busy_delay = None;
-                self.status = job.progress.into();
-                cx.notify();
+            Some(push::Body::Job(job)) => {
+                if job.done {
+                    self.finish_job(*job, push.notice, window, cx);
+                } else {
+                    self.track_job(*job);
+                    cx.notify();
+                }
+                return;
             }
             Some(push::Body::Update(update)) => {
                 self.preferences.update.restore(update.url, update.text);
@@ -137,6 +140,49 @@ impl Shell {
         if !push.notice.is_empty() {
             self.notice(push.notice, cx);
         }
+    }
+
+    fn track_job(&mut self, job: Job) {
+        if job.kind() == JobKind::CheckUpdate {
+            self.update_job = Some(job.id);
+        } else {
+            self.voice_job = Some(job);
+        }
+    }
+
+    // 恢复后的窗口可能不知道任务编号；同类任务同时只有一个，按种类清除。
+    fn finish_job(
+        &mut self,
+        job: Job,
+        notice: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if job.kind() == JobKind::CheckUpdate {
+            self.update_job = None;
+            let update = job.update.unwrap_or_default();
+            let text = if job.error.is_empty() {
+                update.text
+            } else {
+                job.error.clone()
+            };
+            self.preferences.update.restore(update.url, text);
+        } else {
+            self.voice_job = None;
+        }
+        if let Some(data) = job.outputs {
+            self.outputs.replace(data, false, window, cx);
+        }
+        if job.error.is_empty() {
+            if !notice.is_empty() {
+                self.feedback(notice.into(), false, cx);
+            }
+        } else if notice.is_empty() {
+            self.notice(job.error, cx);
+        } else {
+            self.notice(format!("{} · {notice}", job.error), cx);
+        }
+        cx.notify();
     }
 
     pub(super) fn notice(&mut self, message: impl Into<SharedString>, cx: &mut Context<Self>) {

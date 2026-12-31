@@ -82,6 +82,32 @@ impl Outputs {
         self.dropped = None;
     }
 
+    // saved 表示数据来自保存回执，已提交的文本输入据此确认。
+    pub(super) fn replace(
+        &mut self,
+        data: api::Outputs,
+        saved: bool,
+        window: &mut Window,
+        cx: &mut Context<Shell>,
+    ) {
+        if self.data.voice.as_ref().map(|s| &s.provider) != data.voice.as_ref().map(|s| &s.provider)
+        {
+            // 供应商回执可能晚于切页，旧供应商的字段下标和密钥不能复用。
+            self.form.forget_provider();
+        }
+        if saved {
+            self.form.accept_text(&self.data, &data, window, cx);
+        }
+        if self.data.overlay.is_some()
+            && let Some(new) = &data.overlay
+            && !same_unlock_geometry(&self.data, &data)
+        {
+            self.clear_unlock();
+            self.form.refresh_offsets(new);
+        }
+        self.data = data;
+    }
+
     // 只提交已确认的字段；未按保存的字体、供应商参数和密钥一律不随其他操作发出。
     fn draft(&self) -> api::Outputs {
         let voice = self.data.voice.as_ref().unwrap();
@@ -299,23 +325,8 @@ impl Shell {
             ) {
                 outputs.form = Form::default();
                 outputs.queued.clear();
-            } else if outputs.data.voice.as_ref().map(|s| &s.provider)
-                != data.voice.as_ref().map(|s| &s.provider)
-            {
-                // 供应商回执可能晚于切页，旧供应商的字段下标和密钥不能复用。
-                outputs.form.forget_provider();
             }
-            if action == Action::SaveOutputs {
-                outputs.form.accept_text(&outputs.data, &data, window, cx);
-            }
-            if outputs.data.overlay.is_some()
-                && let Some(new) = &data.overlay
-                && !same_unlock_geometry(&outputs.data, &data)
-            {
-                outputs.clear_unlock();
-                outputs.form.refresh_offsets(new);
-            }
-            outputs.data = data;
+            outputs.replace(data, action == Action::SaveOutputs, window, cx);
         }
         if action == Action::SaveOutputs {
             let refresh = outputs.refresh_controls && outputs.queued.is_empty();
@@ -326,7 +337,7 @@ impl Shell {
                 outputs.refresh_controls = false;
             }
         }
-        // 离开时即使正在试听、安装模型，或尚未收到开启预览的回执，也要恢复真实内容。
+        // 离开时即使有命令在途，或尚未收到开启预览的回执，也要恢复真实内容。
         self.flush_outputs(cx);
     }
 
@@ -433,17 +444,13 @@ impl Shell {
         let body = match (speech, tab) {
             (false, OVERLAY_EVENTS) | (true, VOICE_EVENTS) => state.events(speech, window, cx),
             (true, VOICE) => {
-                state
-                    .form
-                    .voice(voice, state.data.voice_locked && !voice.enabled, window, cx)
+                let playable =
+                    self.voice_job.is_none() && (voice.enabled || !state.data.voice_locked);
+                state.form.voice(voice, playable, window, cx)
             }
-            (true, PROVIDER) => state.form.provider(
-                voice,
-                self.pending.map(|(_, action)| action),
-                &self.status,
-                window,
-                cx,
-            ),
+            (true, PROVIDER) => state
+                .form
+                .provider(voice, self.voice_job.as_ref(), window, cx),
             (false, _) => state.form.overlay(tab, overlay, window, cx),
             _ => unreachable!(),
         };

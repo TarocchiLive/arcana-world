@@ -162,17 +162,40 @@ func NewVoice(s *store.Store, settings tts.Settings, proxy string) (*tts.Voice, 
 	return tts.NewVoice(settings, appDir, proxy)
 }
 
-// PreviewVoice 等待一次真实播放完成；取消会同时中止合成、播放并回收辅助进程。
-func PreviewVoice(ctx context.Context, s *store.Store, settings tts.Settings, proxy string) (err error) {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
+// VoiceJob 是与播报互斥的一次性任务：试听、安装或校验模型。
+// 运行前必须先停止实时播报。未运行的任务不占用辅助进程，可直接丢弃。
+type VoiceJob struct {
+	run func(context.Context, func(models.Progress)) error
+}
+
+// NewPreviewJob 在创建时读取密钥，运行时等待一次真实播放完成；
+// 取消会同时中止合成、播放并回收辅助进程。
+func NewPreviewJob(s *store.Store, settings tts.Settings, proxy string) (*VoiceJob, error) {
 	voice, err := NewVoice(s, settings, proxy)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer func() { err = errors.Join(err, voice.Close()) }()
-	return voice.Speak(ctx, VoicePreviewText(settings.Provider))
+	return &VoiceJob{run: func(ctx context.Context, _ func(models.Progress)) error {
+		return errors.Join(voice.Speak(ctx, VoicePreviewText(settings.Provider)), voice.Close())
+	}}, nil
+}
+
+func NewModelJob(appDir, proxy, provider string, install bool) (*VoiceJob, error) {
+	if _, ok := models.SpecFor(provider); !ok {
+		return nil, errors.New(i18n.T(i18n.NativeLocalVoice))
+	}
+	if install {
+		return &VoiceJob{run: func(ctx context.Context, progress func(models.Progress)) error {
+			return models.Install(ctx, appDir, proxy, provider, progress)
+		}}, nil
+	}
+	return &VoiceJob{run: func(ctx context.Context, _ func(models.Progress)) error {
+		return models.Verify(ctx, models.DefaultDir(appDir, provider), provider)
+	}}, nil
+}
+
+func (j *VoiceJob) Run(ctx context.Context, progress func(models.Progress)) error {
+	return j.run(ctx, progress)
 }
 
 func VoicePreviewText(provider string) string {
@@ -202,14 +225,4 @@ func VoiceModelProgress(p models.Progress) string {
 	default:
 		return i18n.T(i18n.TTSModelBusy)
 	}
-}
-
-func VoiceModel(ctx context.Context, appDir, proxy, provider string, install bool, progress func(models.Progress)) error {
-	if _, ok := models.SpecFor(provider); !ok {
-		return errors.New(i18n.T(i18n.NativeLocalVoice))
-	}
-	if install {
-		return models.Install(ctx, appDir, proxy, provider, progress)
-	}
-	return models.Verify(ctx, models.DefaultDir(appDir, provider), provider)
 }

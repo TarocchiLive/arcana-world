@@ -37,7 +37,7 @@ impl Form {
     pub(super) fn voice(
         &mut self,
         data: &api::Voice,
-        locked_off: bool,
+        playable: bool,
         window: &mut Window,
         cx: &mut Context<Shell>,
     ) -> Div {
@@ -77,7 +77,7 @@ impl Form {
                     .flex_wrap()
                     .child(
                         button("outputs-voice-play", tr("试听语音", "Preview voice"))
-                            .disabled(locked_off)
+                            .disabled(!playable)
                             .on_click(cx.listener(|shell, _, _, cx| {
                                 shell.request(Command::PreviewVoice, cx)
                             })),
@@ -88,9 +88,12 @@ impl Form {
                             tr("停止播放并清空队列", "Stop playback and clear queue"),
                         )
                         .ghost()
-                        .on_click(
-                            cx.listener(|shell, _, _, cx| shell.request(Command::StopVoice, cx)),
-                        ),
+                        .on_click(cx.listener(|shell, _, _, cx| match &shell.voice_job {
+                            Some(job) if job.kind() == api::JobKind::PreviewVoice => {
+                                shell.cancel_voice_job(cx);
+                            }
+                            _ => shell.request(Command::StopVoice, cx),
+                        })),
                     ),
             )
     }
@@ -98,8 +101,7 @@ impl Form {
     pub(super) fn provider(
         &mut self,
         data: &api::Voice,
-        pending: Option<Action>,
-        status: &SharedString,
+        job: Option<&api::Job>,
         window: &mut Window,
         cx: &mut Context<Shell>,
     ) -> Div {
@@ -152,8 +154,22 @@ impl Form {
             grid = grid.child(control);
         }
         column().child(grid).when(provider.model, |body| {
-            body.child(model_controls(provider, pending, status, cx))
+            body.child(model_controls(provider, job, cx))
         })
+    }
+}
+
+impl Shell {
+    // 取消不占用单飞锁，结果随任务完成推送返回。
+    fn cancel_voice_job(&mut self, cx: &mut Context<Self>) {
+        let Some(job) = &self.voice_job else { return };
+        let request = api::Request {
+            command: Some(Command::Cancel(job.id)),
+            ..Default::default()
+        };
+        if let Err(error) = crate::Desktop::submit(request, cx) {
+            self.submit_error(error, cx);
+        }
     }
 }
 
@@ -177,43 +193,42 @@ pub(super) fn clear_key(shell: &Shell, window: &mut Window, cx: &mut Context<She
 
 fn model_controls(
     provider: &api::Provider,
-    pending: Option<Action>,
-    progress: &SharedString,
+    job: Option<&api::Job>,
     cx: &mut Context<Shell>,
 ) -> Div {
     let body = column()
         .gap_2()
         .child(selectable_detail(provider.model_status.clone()));
-    if matches!(
-        pending,
-        Some(Action::InstallVoiceModel | Action::VerifyVoiceModel)
-    ) {
-        let cancel = if pending == Some(Action::VerifyVoiceModel) {
-            tr("取消校验", "Cancel verification")
-        } else {
-            tr("取消安装", "Cancel installation")
+    if let Some(job) = job.filter(|job| job.provider == provider.id) {
+        let cancel = match job.kind() {
+            api::JobKind::InstallModel => Some(tr("取消安装", "Cancel installation")),
+            api::JobKind::VerifyModel => Some(tr("取消校验", "Cancel verification")),
+            _ => None,
         };
-        return body.child(
-            row().flex_wrap().child(muted(progress.clone())).child(
-                button("outputs-model-cancel", cancel)
-                    .ghost()
-                    .on_click(cx.listener(|shell, _, _, cx| shell.cancel(cx))),
-            ),
-        );
+        if let Some(cancel) = cancel {
+            return body.child(
+                row().flex_wrap().child(muted(job.progress.clone())).child(
+                    button("outputs-model-cancel", cancel)
+                        .ghost()
+                        .on_click(cx.listener(|shell, _, _, cx| shell.cancel_voice_job(cx))),
+                ),
+            );
+        }
     }
+    let busy = job.is_some();
     let id = provider.id.clone();
     let name = provider.label.clone();
     let size = (provider.archive_size + 500_000) / 1_000_000;
     let verify = id.clone();
     body.child(row().flex_wrap()
-        .child(button("outputs-model-install", tr("安装模型", "Install model")).ghost()
+        .child(button("outputs-model-install", tr("安装模型", "Install model")).ghost().disabled(busy)
             .on_click(cx.listener(move |_, _, window, cx| {
                 confirm(Command::InstallVoiceModel(id.clone()), tr("安装语音模型？", "Install voice model?"),
                     tr_format!("{name} 将优先使用本地权重和资源包，下载缺失的文件（最多约 {size} MB）。校验通过后替换现有模型。",
                         "Use local weights and assets for {name} and download missing files (up to {size} MB). Replace the current model after verification."),
                     window, cx);
             })))
-        .child(button("outputs-model-verify", tr("校验模型", "Verify model")).ghost()
+        .child(button("outputs-model-verify", tr("校验模型", "Verify model")).ghost().disabled(busy)
             .on_click(cx.listener(move |shell, _, _, cx| {
                 shell.submit(Command::VerifyVoiceModel(verify.clone()), cx);
             }))))

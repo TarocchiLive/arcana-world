@@ -13,6 +13,7 @@ import (
 	"arcana-world/internal/app"
 	"arcana-world/internal/bili"
 	"arcana-world/internal/broadcast"
+	"arcana-world/internal/config"
 	"arcana-world/internal/danmaku"
 	"arcana-world/internal/domain"
 	"arcana-world/internal/i18n"
@@ -21,6 +22,7 @@ import (
 	"arcana-world/internal/obs"
 	"arcana-world/internal/presentation"
 	"arcana-world/internal/store"
+	"arcana-world/internal/tts/models"
 )
 
 var logger = journal.Logger("desktop")
@@ -57,6 +59,7 @@ type backend struct {
 	chat           *chatStream
 	chatView       chatSubscription
 	viewers        viewerSelection
+	prepared       *backgroundJob // 命令回执发出后由事件循环启动。
 }
 
 func newBackend(ctx context.Context, s *store.Store, options app.DesktopOptions) (*backend, error) {
@@ -74,7 +77,7 @@ func newBackend(ctx context.Context, s *store.Store, options app.DesktopOptions)
 	return b, nil
 }
 
-// 由接收循环直接更新，不排在安装模型等耗时命令后面。通知可合并，编号始终取最新值。
+// 由接收循环直接更新，不排在业务命令后面。通知可合并，编号始终取最新值。
 type chatSubscription struct {
 	id   atomic.Uint64
 	wake chan struct{}
@@ -126,6 +129,17 @@ func commandIs[T any](r *wire.Request) bool {
 	return ok
 }
 
+func errorText(err error) string {
+	switch {
+	case errors.Is(err, context.Canceled):
+		return i18n.T(i18n.TUIStatusOperationCanceled)
+	case errors.Is(err, context.DeadlineExceeded):
+		return i18n.T(i18n.NativeTimeout)
+	default:
+		return presentation.PlainText(journal.Redact(err.Error()), 512)
+	}
+}
+
 func (b *backend) handle(ctx context.Context, r *wire.Request) *wire.Reply {
 	state := &wire.State{}
 	out := &wire.Reply{Id: r.Id, State: state}
@@ -149,18 +163,13 @@ func (b *backend) handle(ctx context.Context, r *wire.Request) *wire.Reply {
 	if err != nil {
 		action := strings.TrimPrefix(fmt.Sprintf("%T", r.Command), "*wire.Request_")
 		logger.Warn("native command failed", "action", action, "id", r.Id, "err", err)
-		switch {
-		case errors.Is(err, context.Canceled):
-			out.Error = i18n.T(i18n.TUIStatusOperationCanceled)
+		out.Error = errorText(err)
+		if errors.Is(err, context.Canceled) {
 			switch r.Command.(type) {
 			case *wire.Request_SaveRoom, *wire.Request_SetArea, *wire.Request_UploadCover, *wire.Request_StartLive, *wire.Request_StopLive,
 				*wire.Request_SwitchAccount, *wire.Request_ConfirmLogin, *wire.Request_DeleteAccount, *wire.Request_SendChat, *wire.Request_Moderate:
 				out.Error = i18n.T(i18n.TUIStatusRemoteCancelWarning)
 			}
-		case errors.Is(err, context.DeadlineExceeded):
-			out.Error = i18n.T(i18n.NativeTimeout)
-		default:
-			out.Error = presentation.PlainText(journal.Redact(err.Error()), 512)
 		}
 	}
 	out.Notice = presentation.PlainText(journal.Redact(out.Notice), 512)
@@ -204,16 +213,8 @@ func (b *backend) dispatch(ctx context.Context, r *wire.Request, out *wire.Reply
 		out.Result = &wire.Reply_Quit{Quit: true}
 		return nil
 	case *wire.Request_CheckUpdate:
-		update, err := b.options.CheckUpdate(ctx, b.store.Config().Proxy)
-		if err != nil {
-			return err
-		}
-		found := &wire.Update{Text: fmt.Sprintf(i18n.T(i18n.TUIUpdateLatest), b.options.Version, update.Latest)}
-		if update.Newer {
-			found.Url, found.Text = update.URL, formatUpdate(update)
-		}
-		out.Notice = found.Text
-		state.Job = &wire.Job{Id: r.Id, Kind: wire.JobKind_CHECK_UPDATE, Done: true, Update: found}
+		b.prepared = b.updateJob(r.Id)
+		state.Job = b.prepared.snapshot()
 		return nil
 	case *wire.Request_ConnectObs, *wire.Request_DisconnectObs:
 		return b.connectOBS(ctx, commandIs[*wire.Request_ConnectObs](r), out)
@@ -249,6 +250,23 @@ func (b *backend) dispatch(ctx context.Context, r *wire.Request, out *wire.Reply
 		}
 	}
 	return err
+}
+
+func (b *backend) updateJob(id uint64) *backgroundJob {
+	job := &backgroundJob{id: id, kind: wire.JobKind_CHECK_UPDATE, budget: commandBudget}
+	check, version, proxy := b.options.CheckUpdate, b.options.Version, b.store.Config().Proxy
+	job.run = func(ctx context.Context, _ func(models.Progress)) error {
+		update, err := check(ctx, proxy)
+		if err != nil {
+			return err
+		}
+		job.update = &wire.Update{Text: fmt.Sprintf(i18n.T(i18n.TUIUpdateLatest), version, update.Latest)}
+		if update.Newer {
+			job.update.Url, job.update.Text = update.URL, formatUpdate(update)
+		}
+		return nil
+	}
+	return job
 }
 
 func (b *backend) windowSnapshot(out *wire.State) {
@@ -305,7 +323,9 @@ func (b *backend) applyOutput(ctx context.Context, r *wire.Request, out *wire.Re
 	switch r.Command.(type) {
 	case *wire.Request_ChooseDisplays, *wire.Request_StopVoice:
 		return b.outputCommand(ctx, r, out)
-	case *wire.Request_PreviewVoice, *wire.Request_VerifyVoiceModel, *wire.Request_InstallVoiceModel, *wire.Request_SaveVoiceKey:
+	case *wire.Request_PreviewVoice, *wire.Request_VerifyVoiceModel, *wire.Request_InstallVoiceModel:
+		return b.prepareVoice(ctx, r, out)
+	case *wire.Request_SaveVoiceKey:
 		if err := b.feed.StopVoice(); err != nil {
 			// 旧进程清理失败也已移除播报器，按已保存的设置恢复实时输出。
 			return errors.Join(err, b.syncFeed())
@@ -341,8 +361,12 @@ func (b *backend) syncFeed() error {
 		b.syncBroadcast(cfg.Blocklist)
 	}
 	b.syncChat(cfg)
+	return b.syncOutput(cfg)
+}
+
+func (b *backend) syncOutput(cfg config.Config) error {
 	if b.options.Overlay != nil {
 		cfg.Overlay.Enabled = *b.options.Overlay
 	}
-	return b.feed.Configure(b.ctx, b.store, cfg, b.room, b.listener, b.history, b.voiceEnabled, b.options.OverlayExecutable)
+	return b.feed.Configure(b.ctx, b.store, cfg, b.room, b.listener, b.history, b.voiceEnabled && !b.voiceHeld, b.options.OverlayExecutable)
 }
