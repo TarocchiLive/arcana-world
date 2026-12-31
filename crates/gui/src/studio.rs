@@ -418,10 +418,7 @@ impl Shell {
                 if self.obs.connected {
                     crate::tr("已连接", "Connected")
                 } else {
-                    crate::tr(
-                        "可选，自动推流时需要",
-                        "Optional, needed for auto streaming",
-                    )
+                    crate::tr("未连接，推流前需要连接", "Required for streaming")
                 }
                 .into(),
                 self.obs.connected,
@@ -456,7 +453,7 @@ impl Shell {
                     .map(|(i, (label, detail, done, fix))| {
                         let color: Hsla = if done {
                             rgb(0x19805f).into()
-                        } else if i < 3 {
+                        } else if i < 4 {
                             rgb(0xb17208).into()
                         } else {
                             cx.theme().border
