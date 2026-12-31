@@ -71,7 +71,7 @@ type ChatFilter struct {
 }
 
 func NewChatFilter(cfg *config.Config) ChatFilter {
-	return ChatFilter{Limit: cfg.DanmakuLimit, other: cfg.DanmakuShowOther, words: cfg.Blocklist.Global, blocked: cfg.Blocklist.DisplayMatcher()}
+	return ChatFilter{Limit: cfg.DanmakuLimit, other: cfg.DanmakuShowOther, words: cfg.Blocklist.Global, blocked: presentation.DisplayMatcher(cfg.Blocklist)}
 }
 
 func (f ChatFilter) Matches(cfg *config.Config) bool {

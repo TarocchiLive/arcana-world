@@ -3,7 +3,7 @@
 package native
 
 import (
-	"arcana-world/internal/overlay"
+	"arcana-world/internal/overlay/style"
 	"fmt"
 	"math"
 	"runtime"
@@ -208,7 +208,7 @@ func (state *winState) render() error {
 	}
 	// 独立的白色掩码也能为黑色字形提供覆盖率。
 	// 彩色绘制阶段提供的 RGB 已乘以字形覆盖率。
-	backgroundRGB, err := overlay.ParseColor(state.cfg.Colors.Background)
+	backgroundRGB, err := style.ParseColor(state.cfg.Colors.Background)
 	if err != nil {
 		return err
 	}

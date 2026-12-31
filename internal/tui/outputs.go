@@ -11,9 +11,9 @@ import (
 	"arcana-world/internal/app"
 	"arcana-world/internal/danmaku"
 	"arcana-world/internal/i18n"
-	"arcana-world/internal/overlay"
-	"arcana-world/internal/tts"
+	"arcana-world/internal/overlay/style"
 	"arcana-world/internal/tts/models"
+	"arcana-world/internal/tts/provider"
 	tea "charm.land/bubbletea/v2"
 )
 
@@ -81,15 +81,13 @@ func sameRoom(a, b *app.OutputRequest) bool {
 	return a.Room.ID == b.Room.ID && a.Room.Title == b.Room.Title && a.Room.Live == b.Room.Live
 }
 
-func sameOverlay(a, b overlay.Settings) bool {
-	if (a.Displays == nil) != (b.Displays == nil) || !slices.Equal(a.Displays, b.Displays) {
-		return false
-	}
-	a.Displays, b.Displays = nil, nil
-	return a.Enabled == b.Enabled && a.Content == b.Content && a.Config("") == b.Config("")
+func sameOverlay(a, b style.Settings) bool {
+	return a.Enabled == b.Enabled && a.Content == b.Content && a.Appearance == b.Appearance &&
+		a.MessageExpiryEnabled == b.MessageExpiryEnabled && a.MessageLifetimeSeconds == b.MessageLifetimeSeconds &&
+		(a.Displays == nil) == (b.Displays == nil) && slices.Equal(a.Displays, b.Displays)
 }
 
-func sameVoice(a, b tts.Settings) bool {
+func sameVoice(a, b provider.Settings) bool {
 	return a.Provider == b.Provider && maps.EqualFunc(a.Providers, b.Providers, maps.Equal[map[string]string, map[string]string])
 }
 

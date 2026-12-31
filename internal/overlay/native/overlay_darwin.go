@@ -17,6 +17,7 @@ import (
 	"unsafe"
 
 	"arcana-world/internal/overlay"
+	"arcana-world/internal/overlay/style"
 )
 
 func darwinConfig(cfg overlay.Config, apply func(C.AWOverlayConfig) C.int) C.int {
@@ -36,11 +37,11 @@ func darwinConfig(cfg overlay.Config, apply func(C.AWOverlayConfig) C.int) C.int
 	text, family := C.CString(cfg.Text), C.CString(cfg.Font.Family)
 	defer C.free(unsafe.Pointer(text))
 	defer C.free(unsafe.Pointer(family))
-	textRGB, err := overlay.ParseColor(cfg.Colors.Text)
+	textRGB, err := style.ParseColor(cfg.Colors.Text)
 	if err != nil {
 		return 0
 	}
-	backgroundRGB, err := overlay.ParseColor(cfg.Colors.Background)
+	backgroundRGB, err := style.ParseColor(cfg.Colors.Background)
 	if err != nil {
 		return 0
 	}

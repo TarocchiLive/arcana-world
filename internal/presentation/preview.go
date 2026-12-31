@@ -13,6 +13,7 @@ import (
 	"arcana-world/internal/danmaku"
 	"arcana-world/internal/i18n"
 	"arcana-world/internal/overlay"
+	"arcana-world/internal/overlay/style"
 )
 
 //go:embed preview.json
@@ -56,7 +57,7 @@ func (p *ChatPreview) Next() time.Time { return p.next }
 
 func previewTiming(cfg *overlay.Config, limit int) (int, time.Duration) {
 	interval := 1500 * time.Millisecond
-	if cfg.Backend != overlay.BackendGPUI {
+	if cfg.Backend != style.BackendGPUI {
 		return limit, interval
 	}
 	q := cfg.Elegant
@@ -78,7 +79,7 @@ func (p *ChatPreview) Apply(cfg *overlay.Config, now time.Time, templates *Templ
 		templates = DefaultTemplates(i18n.Language() == "en")
 	}
 	events := previewEvents()
-	limit, interval := previewTiming(cfg, min(len(events), overlay.MaxChatMessages))
+	limit, interval := previewTiming(cfg, min(len(events), style.MaxChatMessages))
 	if !now.Before(p.next) {
 		// 与历史查询一样最新在前，先腾出一个位置，旧消息保留各自的到达时间。
 		event := events[p.step]
@@ -92,7 +93,7 @@ func (p *ChatPreview) Apply(cfg *overlay.Config, now time.Time, templates *Templ
 		cfg.CopyChatContent(p.frame)
 		return nil
 	}
-	frame, err := templates.OverlayLines(p.history, limit, cfg.Backend == overlay.BackendGPUI)
+	frame, err := templates.OverlayLines(p.history, limit, cfg.Backend == style.BackendGPUI)
 	frame.Backend = cfg.Backend
 	p.frame, p.templates = frame, templates
 	cfg.CopyChatContent(frame)

@@ -6,7 +6,7 @@ import (
 
 	"arcana-world/internal/bili/media"
 	"arcana-world/internal/danmaku"
-	"arcana-world/internal/ipc/wire"
+	"arcana-world/internal/overlay"
 )
 
 // B 站卡片按下方金额档位配色，零档用于免费或未知金额。
@@ -39,31 +39,23 @@ func yuan(whole, milli int64) cardAmount {
 func price(milli int64) cardAmount { return yuan(milli/1000, milli%1000) }
 
 // 每条事件只投影一次。卡片必须有明确的购买信息；不完整的广播按通知显示。
-func (d eventData) overlayEvent(row *wire.OverlayMessage, pictures bool) byte {
+func (d eventData) overlayEvent(pictures bool) (overlay.Event, byte) {
 	id := ID(*d.Event)
 	switch id {
 	case "chat":
-		row.Event = &wire.OverlayMessage_Chat{Chat: &wire.OverlayChat{}}
-		return 'n'
-	case "enter", "follow", "like":
-		action := wire.OverlayInteraction_ENTER
-		switch id {
-		case "follow":
-			action = wire.OverlayInteraction_FOLLOW
-		case "like":
-			action = wire.OverlayInteraction_LIKE
-		}
-		row.Event = &wire.OverlayMessage_Interaction{Interaction: &wire.OverlayInteraction{Action: action}}
-		return 'n'
+		return overlay.Chat{}, 'n'
+	case "enter":
+		return overlay.Interaction{Action: overlay.InteractionEnter}, 'n'
+	case "follow":
+		return overlay.Interaction{Action: overlay.InteractionFollow}, 'n'
+	case "like":
+		return overlay.Interaction{Action: overlay.InteractionLike}, 'n'
 	case "sc":
 		amount := yuan(d.Amount, 0)
-		row.Event = &wire.OverlayMessage_PaidMessage{PaidMessage: &wire.OverlayPaidMessage{
-			Label: localized(d.english, "醒目留言", "Super Chat"), Price: amount.text,
-		}}
-		return amount.role
+		return overlay.PaidMessage{Label: localized(d.english, "醒目留言", "Super Chat"), Price: amount.text}, amount.role
 	case "gift", "LIVE_OPEN_PLATFORM_SEND_GIFT":
 		if d.Purchase != nil {
-			return d.overlayGift(row, d.Purchase, pictures)
+			return d.overlayGift(d.Purchase, pictures)
 		}
 		if id == "gift" {
 			// 旧历史可能只保留了原始币种和总额。
@@ -71,23 +63,22 @@ func (d eventData) overlayEvent(row *wire.OverlayMessage, pictures bool) byte {
 			if d.CoinType == "gold" {
 				legacy.Price = d.Amount
 			}
-			return d.overlayGift(row, &legacy, pictures)
+			return d.overlayGift(&legacy, pictures)
 		}
 	case "guard", "USER_TOAST_MSG", "LIVE_OPEN_PLATFORM_GUARD":
 		if d.Purchase != nil {
-			return d.overlayMembership(row, d.Purchase, pictures)
+			return d.overlayMembership(d.Purchase, pictures)
 		}
 		if d.Kind == "guard" && d.Event.Gift != "" {
-			return d.overlayMembership(row, &danmaku.Purchase{Tier: d.Event.Gift}, pictures)
+			return d.overlayMembership(&danmaku.Purchase{Tier: d.Event.Gift}, pictures)
 		}
 	}
-	row.Event = &wire.OverlayMessage_Notice{Notice: &wire.OverlayNotice{Label: localized(d.english, "通知", "Notice")}}
-	return 'n'
+	return overlay.Notice{Label: localized(d.english, "通知", "Notice")}, 'n'
 }
 
-func (d eventData) overlayMembership(row *wire.OverlayMessage, p *danmaku.Purchase, pictures bool) byte {
+func (d eventData) overlayMembership(p *danmaku.Purchase, pictures bool) (overlay.Event, byte) {
 	amount := price(p.Price)
-	m := &wire.OverlayMembership{
+	m := overlay.Membership{
 		Label: localized(d.english, "大航海", "Membership"), Price: amount.text,
 		Tier: PlainText(p.Tier, 80), Duration: PlainText(d.GuardDuration(), 32),
 	}
@@ -96,21 +87,20 @@ func (d eventData) overlayMembership(row *wire.OverlayMessage, p *danmaku.Purcha
 	}
 	switch p.Action {
 	case "purchase":
-		m.Action = wire.OverlayMembership_PURCHASE
+		m.Action = overlay.MembershipPurchase
 	case "renew":
-		m.Action = wire.OverlayMembership_RENEW
+		m.Action = overlay.MembershipRenew
 	case "gift":
-		m.Action = wire.OverlayMembership_GIFT
+		m.Action = overlay.MembershipGift
 	}
 	if pictures {
 		m.Icon = media.MembershipIcon(m.Tier)
 	}
-	row.Event = &wire.OverlayMessage_Membership{Membership: m}
-	return amount.role
+	return m, amount.role
 }
 
-func (d eventData) overlayGift(row *wire.OverlayMessage, p *danmaku.Purchase, pictures bool) byte {
-	item := &wire.OverlayItem{Name: PlainText(p.Name, 80), Count: uint64(max(0, d.Count, p.Count))}
+func (d eventData) overlayGift(p *danmaku.Purchase, pictures bool) (overlay.Event, byte) {
+	item := overlay.Item{Name: PlainText(p.Name, 80), Count: uint64(max(0, d.Count, p.Count))}
 	if item.Name == "" {
 		item.Name = PlainText(d.Gift(), 80)
 	}
@@ -119,28 +109,24 @@ func (d eventData) overlayGift(row *wire.OverlayMessage, p *danmaku.Purchase, pi
 	}
 	if p.Box == nil {
 		amount := price(p.Price)
-		row.Event = &wire.OverlayMessage_Gift{Gift: &wire.OverlayGift{Item: item, Price: amount.text, Label: localized(d.english, "礼物", "Gift")}}
-		return amount.role
+		return overlay.Gift{Item: item, Price: amount.text, Label: localized(d.english, "礼物", "Gift")}, amount.role
 	}
 	amount := price(p.RewardValue)
 	label := localized(d.english, "盲盒", "Mystery box")
-	box := &wire.OverlayItem{Name: fallback(PlainText(p.Box.Name, 80), label), Count: uint64(max(0, p.Box.Count))}
+	box := overlay.Item{Name: fallback(PlainText(p.Box.Name, 80), label), Count: uint64(max(0, p.Box.Count))}
 	if pictures {
 		box.Icon = media.GiftIcon(p.Box.Icon, p.Box.ID)
 	}
-	row.Event = &wire.OverlayMessage_MysteryBox{MysteryBox: &wire.OverlayMysteryBox{
-		Box: box, Reward: item, RewardValue: amount.text, Label: label,
-	}}
-	return amount.role
+	return overlay.MysteryBox{Box: box, Reward: item, RewardValue: amount.text, Label: label}, amount.role
 }
 
 // 等级名称只在适配层解释。协议与两个渲染后端只需要知道调色板槽位。
-func customRole(row *wire.OverlayMessage) byte {
-	switch e := row.Event.(type) {
-	case *wire.OverlayMessage_PaidMessage:
+func customRole(event overlay.Event) byte {
+	switch e := event.(type) {
+	case overlay.PaidMessage:
 		return 's'
-	case *wire.OverlayMessage_Membership:
-		switch e.Membership.Tier {
+	case overlay.Membership:
+		switch e.Tier {
 		case "舰长", "Captain":
 			return 'c'
 		case "提督", "Admiral":
@@ -152,7 +138,7 @@ func customRole(row *wire.OverlayMessage) byte {
 	return 0
 }
 
-func itemText(item *wire.OverlayItem) string {
+func itemText(item overlay.Item) string {
 	if item.Count == 0 {
 		return item.Name
 	}
@@ -160,43 +146,41 @@ func itemText(item *wire.OverlayItem) string {
 }
 
 // 卡片头部已包含发言者和金额，正文只保留动作与内容。原生浮层按相同结构合成单行。
-func (d eventData) cardBody(row *wire.OverlayMessage, pictures bool) string {
-	switch e := row.Event.(type) {
-	case *wire.OverlayMessage_PaidMessage:
+func (d eventData) cardBody(event overlay.Event, pictures bool) string {
+	switch e := event.(type) {
+	case overlay.PaidMessage:
 		return d.MarkBody(d.Text())
-	case *wire.OverlayMessage_Gift:
+	case overlay.Gift:
 		if pictures {
-			return localized(d.english, "送来了", "Sent ") + e.Gift.Item.Name
+			return localized(d.english, "送来了", "Sent ") + e.Item.Name
 		}
-		return localized(d.english, "赠送了 ", "Sent ") + itemText(e.Gift.Item)
-	case *wire.OverlayMessage_MysteryBox:
-		b := e.MysteryBox
-		source := b.Box.Name
-		if b.Box.Count > 1 {
-			source = itemText(b.Box)
+		return localized(d.english, "赠送了 ", "Sent ") + itemText(e.Item)
+	case overlay.MysteryBox:
+		source := e.Box.Name
+		if e.Box.Count > 1 {
+			source = itemText(e.Box)
 		}
-		reward := b.Reward.Name
+		reward := e.Reward.Name
 		if !pictures {
-			reward = itemText(b.Reward)
+			reward = itemText(e.Reward)
 		}
 		if d.english {
 			return "Unboxed " + reward + " from " + source
 		}
 		return "从 " + source + " 中开出了 " + reward
-	case *wire.OverlayMessage_Membership:
-		m := e.Membership
+	case overlay.Membership:
 		action := ""
-		switch m.Action {
-		case wire.OverlayMembership_PURCHASE:
+		switch e.Action {
+		case overlay.MembershipPurchase:
 			action = localized(d.english, "开通了 ", "Purchased ")
-		case wire.OverlayMembership_RENEW:
+		case overlay.MembershipRenew:
 			action = localized(d.english, "续费了 ", "Renewed ")
-		case wire.OverlayMembership_GIFT:
+		case overlay.MembershipGift:
 			action = localized(d.english, "获赠 ", "Received ")
 		}
-		s := action + m.Tier
-		if m.Duration != "" {
-			s += " · " + m.Duration
+		s := action + e.Tier
+		if e.Duration != "" {
+			s += " · " + e.Duration
 		}
 		return s
 	}

@@ -3,9 +3,8 @@ package config
 
 import (
 	"arcana-world/internal/domain"
-	"arcana-world/internal/overlay"
-	"arcana-world/internal/presentation"
-	"arcana-world/internal/tts"
+	"arcana-world/internal/overlay/style"
+	"arcana-world/internal/tts/provider"
 )
 
 // Config 保存应用偏好和账号索引，不包含登录凭据。
@@ -31,17 +30,17 @@ type Config struct {
 	ExitOBSStopDisabled  bool `json:"exit_obs_stop_disabled"`
 	ExitLiveStopDisabled bool `json:"exit_live_stop_disabled"`
 	// 默认启用；使用禁用字段使旧配置无需迁移即可自动监听。
-	DanmakuDisabled  bool             `json:"danmaku_disabled"`
-	DanmakuLimit     int              `json:"danmaku_limit"`
-	DanmakuShowOther bool             `json:"danmaku_show_other"`
-	WebSocketEnabled bool             `json:"websocket_enabled"`
-	WebSocketAddr    string           `json:"websocket_addr"`
-	RecentTitles     []string         `json:"recent_titles"`
-	RecentAreas      []domain.Area    `json:"recent_areas"`
-	Overlay          overlay.Settings `json:"overlay"`
+	DanmakuDisabled  bool           `json:"danmaku_disabled"`
+	DanmakuLimit     int            `json:"danmaku_limit"`
+	DanmakuShowOther bool           `json:"danmaku_show_other"`
+	WebSocketEnabled bool           `json:"websocket_enabled"`
+	WebSocketAddr    string         `json:"websocket_addr"`
+	RecentTitles     []string       `json:"recent_titles"`
+	RecentAreas      []domain.Area  `json:"recent_areas"`
+	Overlay          style.Settings `json:"overlay"`
 	// 空列表表示手动开启全部事件，省略字段则使用默认过滤项。
-	OverlayDisabledEvents []string     `json:"overlay_disabled_events"`
-	TTS                   tts.Settings `json:"tts"`
+	OverlayDisabledEvents []string          `json:"overlay_disabled_events"`
+	TTS                   provider.Settings `json:"tts"`
 	// 屏蔽词属于用户整理的内容，重置设置时保留。
-	Blocklist presentation.Blocklist `json:"blocklist"`
+	Blocklist domain.Blocklist `json:"blocklist"`
 }

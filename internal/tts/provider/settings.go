@@ -1,4 +1,4 @@
-package tts
+package provider
 
 import (
 	"encoding/json"
@@ -98,7 +98,7 @@ func (s Settings) Values() map[string]string {
 	for key, value := range values {
 		values[key] = strings.TrimSpace(value)
 	}
-	if provider, ok := providerByID(id); ok {
+	if provider, ok := byID(id); ok {
 		for _, field := range provider.Fields {
 			if values[field.ID] == "" {
 				values[field.ID] = field.Default
@@ -129,7 +129,7 @@ func (s Settings) Identity() string {
 	return string(value)
 }
 
-func validateVolume(volume int) error {
+func ValidateVolume(volume int) error {
 	if volume < 0 || volume > 100 {
 		return errors.New(i18n.T(i18n.OutputVolumeInvalid))
 	}
@@ -137,10 +137,10 @@ func validateVolume(volume int) error {
 }
 
 func (s Settings) Normalize() (Settings, error) {
-	if err := validateVolume(s.Volume); err != nil {
+	if err := ValidateVolume(s.Volume); err != nil {
 		return Settings{}, err
 	}
-	provider, ok := providerByID(s.providerID())
+	provider, ok := byID(s.providerID())
 	if !ok {
 		return Settings{}, fmt.Errorf(i18n.T(i18n.OutputProviderUnsupported), s.providerID())
 	}

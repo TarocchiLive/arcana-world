@@ -10,11 +10,12 @@ import (
 
 	"arcana-world/internal/ipc"
 	"arcana-world/internal/ipc/wire"
+	"arcana-world/internal/overlay/style"
 )
 
 // Serve 独占输入管道，在当前 OS 线程上运行原生窗口。父进程关闭输入即请求停止。
 func Serve(ctx context.Context, input io.ReadCloser, output io.Writer, run func(context.Context, Config, <-chan Config, func()) error) error {
-	hello := ipc.Hello(component(BackendNative), snapshotCapability)
+	hello := ipc.Hello(component(style.BackendNative), snapshotCapability)
 	if err := ipc.Write(output, ipc.OverlayLimit, &wire.OverlayFrame{Body: &wire.OverlayFrame_Hello{Hello: hello}}); err != nil {
 		_ = input.Close()
 		return err

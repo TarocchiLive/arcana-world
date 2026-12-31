@@ -5,7 +5,7 @@ import (
 
 	"arcana-world/internal/i18n"
 	"arcana-world/internal/presentation"
-	"arcana-world/internal/tts"
+	"arcana-world/internal/tts/provider"
 	tea "charm.land/bubbletea/v2"
 )
 
@@ -88,19 +88,19 @@ func (m *Model) toggleOutputEvent(id string) tea.Cmd {
 	return m.saveConfig(cfg)
 }
 
-func (m *Model) ttsProvider() tts.Provider {
-	provider, _ := tts.ProviderByID(m.config.TTS.Provider)
-	return provider
+func (m *Model) ttsProvider() provider.Provider {
+	p, _ := provider.ByID(m.config.TTS.Provider)
+	return p
 }
 
 func (m *Model) pickTTSProvider() tea.Cmd {
 	m.choices = nil
 	selected := 0
-	for _, provider := range tts.Providers() {
-		if provider.ID == m.config.TTS.Provider {
+	for _, p := range provider.All() {
+		if p.ID == m.config.TTS.Provider {
 			selected = len(m.choices)
 		}
-		m.choices = append(m.choices, choice{i18n.T(provider.Name), provider.ID})
+		m.choices = append(m.choices, choice{i18n.T(p.Name), p.ID})
 	}
 	cmd := m.pick("tts-provider", i18n.T(i18n.TTSProvider))
 	m.selected = selected

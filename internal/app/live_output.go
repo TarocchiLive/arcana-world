@@ -108,7 +108,7 @@ type liveVoice struct {
 	identity, proxy string
 	volume          int
 	disabled        []string
-	words           presentation.Blocklist
+	words           domain.Blocklist
 	muted           presentation.BlockMatcher
 	cursor          VoiceCursor
 	applied         outputRevision
@@ -362,7 +362,7 @@ func (f *LiveOutput) configureVoice(ctx context.Context, s *store.Store, c *conf
 	if reused, err := f.voice.reuse(c, identity); reused || err != nil {
 		// 轮询已暂停，可以直接替换筛选条件，不必重载模型或丢弃队列。
 		if v := f.voice; reused && !v.sameFilter(c) {
-			v.disabled, v.words, v.muted = c.TTS.DisabledEvents, c.Blocklist, c.Blocklist.TTSMatcher()
+			v.disabled, v.words, v.muted = c.TTS.DisabledEvents, c.Blocklist, presentation.TTSMatcher(c.Blocklist)
 		}
 		return err
 	}
@@ -377,7 +377,7 @@ func (f *LiveOutput) configureVoice(ctx context.Context, s *store.Store, c *conf
 	}
 	f.voice = &liveVoice{
 		manager: manager, identity: identity, proxy: c.Proxy, volume: c.TTS.Volume,
-		disabled: c.TTS.DisabledEvents, words: c.Blocklist, muted: c.Blocklist.TTSMatcher(),
+		disabled: c.TTS.DisabledEvents, words: c.Blocklist, muted: presentation.TTSMatcher(c.Blocklist),
 	}
 	if snap, ok := f.source.current(); ok {
 		previous = errors.Join(previous, f.voice.begin(ctx, f.source, snap))

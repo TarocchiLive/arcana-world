@@ -9,6 +9,7 @@ import (
 
 	"arcana-world/internal/broadcast"
 	"arcana-world/internal/danmaku"
+	"arcana-world/internal/domain"
 	"arcana-world/internal/i18n"
 	"arcana-world/internal/presentation"
 )
@@ -43,12 +44,12 @@ func ListenBroadcast(addr, token string) (*broadcast.Server, error) {
 }
 
 // SetBroadcast 在完成过滤后才允许把实时帧交给广播服务。
-func SetBroadcast(listener *danmaku.Listener, server *broadcast.Server, words presentation.Blocklist) {
+func SetBroadcast(listener *danmaku.Listener, server *broadcast.Server, words domain.Blocklist) {
 	if server == nil {
 		listener.SetBroadcast(nil)
 		return
 	}
-	blocked := words.DisplayMatcher()
+	blocked := presentation.DisplayMatcher(words)
 	listener.SetBroadcast(func(room int64, raw json.RawMessage) func() {
 		if !server.Connected() {
 			return nil

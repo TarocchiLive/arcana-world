@@ -4,6 +4,7 @@ package native
 
 import (
 	"arcana-world/internal/overlay"
+	"arcana-world/internal/overlay/style"
 	"context"
 	"fmt"
 	"runtime"
@@ -28,7 +29,7 @@ type winState struct {
 	textMethods                                      winTextMethods
 	textLayout                                       *winCOMObject
 	layoutSource                                     string
-	layoutFont                                       overlay.Font
+	layoutFont                                       style.Font
 	layoutFontHeight, layoutWidth                    int32
 	layoutLines                                      []winLineMetrics
 	coverage                                         []byte
@@ -39,13 +40,13 @@ type winState struct {
 	coverageRect                                     winRect
 	coverageSize                                     winSize
 	colorBrushes                                     map[uint32]*winCOMObject
-	brushColors                                      overlay.Colors
+	brushColors                                      style.Colors
 	pixels                                           []byte
 	size                                             winSize
 	position                                         winPoint
 	textRect                                         winRect
 	fontHeight                                       int32
-	fontConfig                                       overlay.Font
+	fontConfig                                       style.Font
 	encodedSource                                    string
 	textBuffer                                       []uint16
 	painted                                          bool

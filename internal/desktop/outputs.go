@@ -15,10 +15,10 @@ import (
 	"arcana-world/internal/i18n"
 	"arcana-world/internal/ipc/wire"
 	"arcana-world/internal/journal"
-	"arcana-world/internal/overlay"
+	"arcana-world/internal/overlay/style"
 	"arcana-world/internal/presentation"
-	"arcana-world/internal/tts"
 	"arcana-world/internal/tts/models"
+	"arcana-world/internal/tts/provider"
 )
 
 type outputState struct {
@@ -30,7 +30,7 @@ type outputState struct {
 func (b *backend) outputsSnapshot() *wire.Outputs {
 	cfg := b.store.Config()
 	o := &wire.Outputs{
-		Overlay: encodeOverlay(cfg.Overlay), DefaultOverlay: encodeOverlay(overlay.DefaultSettings()),
+		Overlay: encodeOverlay(cfg.Overlay), DefaultOverlay: encodeOverlay(style.DefaultSettings()),
 		Voice:         &wire.Voice{Enabled: b.voiceEnabled, Provider: cfg.TTS.Provider, Volume: int32(cfg.TTS.Volume)},
 		OverlayLocked: b.options.Overlay != nil, VoiceLocked: b.options.TTS != nil,
 	}
@@ -53,12 +53,12 @@ func (b *backend) outputsSnapshot() *wire.Outputs {
 			o.VoiceDisabled = append(o.VoiceDisabled, event.ID)
 		}
 	}
-	providers := tts.Providers()
+	providers := provider.All()
 	o.Voice.Providers = make([]*wire.Provider, len(providers))
-	for i, provider := range providers {
-		p := encodeProvider(cfg.TTS, provider)
+	for i, item := range providers {
+		p := encodeProvider(cfg.TTS, item)
 		o.Voice.Providers[i] = p
-		if !p.Model || provider.ID != cfg.TTS.Provider {
+		if !p.Model || item.ID != cfg.TTS.Provider {
 			continue
 		}
 		spec, _ := models.SpecFor(p.Id)
@@ -74,15 +74,15 @@ func (b *backend) outputsSnapshot() *wire.Outputs {
 	return o
 }
 
-func encodeProvider(settings tts.Settings, provider tts.Provider) *wire.Provider {
-	p := &wire.Provider{Id: provider.ID, Label: i18n.T(provider.Name), Model: provider.Model}
+func encodeProvider(settings provider.Settings, item provider.Provider) *wire.Provider {
+	p := &wire.Provider{Id: item.ID, Label: i18n.T(item.Name), Model: item.Model}
 	// 下拉菜单只需要名称。切换成功后再随回执发送当前供应商的参数和音色。
-	if settings.Provider != provider.ID {
+	if settings.Provider != item.ID {
 		return p
 	}
 	values := settings.Values()
-	p.Fields = make([]*wire.Parameter, len(provider.Fields))
-	for i, field := range provider.Fields {
+	p.Fields = make([]*wire.Parameter, len(item.Fields))
+	for i, field := range item.Fields {
 		param := &wire.Parameter{Id: field.ID, Label: i18n.T(field.Label), Secret: field.Secret}
 		p.Fields[i] = param
 		// 只投影注册表中的公开字段，旧配置即使夹带密钥也绝不回显。
@@ -102,26 +102,26 @@ func encodeProvider(settings tts.Settings, provider tts.Provider) *wire.Provider
 	return p
 }
 
-func voiceDraft(current tts.Settings, v *wire.Voice) (tts.Settings, error) {
+func voiceDraft(current provider.Settings, v *wire.Voice) (provider.Settings, error) {
 	changes := make(map[string]map[string]string, len(v.Providers))
-	for _, provider := range v.Providers {
-		if provider == nil || changes[provider.Id] != nil {
-			return tts.Settings{}, errors.New(i18n.T(i18n.NativeInvalidProvider))
+	for _, p := range v.Providers {
+		if p == nil || changes[p.Id] != nil {
+			return provider.Settings{}, errors.New(i18n.T(i18n.NativeInvalidProvider))
 		}
-		fields := make(map[string]string, len(provider.Fields))
-		for _, field := range provider.Fields {
+		fields := make(map[string]string, len(p.Fields))
+		for _, field := range p.Fields {
 			if field == nil || field.Secret && field.Value != "" {
-				return tts.Settings{}, errors.New(i18n.T(i18n.NativeInvalidVoice))
+				return provider.Settings{}, errors.New(i18n.T(i18n.NativeInvalidVoice))
 			}
 			if field.Secret {
 				continue
 			}
 			if _, duplicate := fields[field.Id]; duplicate {
-				return tts.Settings{}, errors.New(i18n.T(i18n.NativeInvalidVoice))
+				return provider.Settings{}, errors.New(i18n.T(i18n.NativeInvalidVoice))
 			}
 			fields[field.Id] = field.Value
 		}
-		changes[provider.Id] = fields
+		changes[p.Id] = fields
 	}
 	return app.VoiceSettings(current, v.Provider, int(v.Volume), changes)
 }
@@ -255,16 +255,16 @@ func (b *backend) outputCommand(ctx context.Context, req *wire.Request, out *wir
 		out.Notice = fmt.Sprintf(i18n.T(i18n.TUILogOperationSucceeded), i18n.T(i18n.OutputTTSStop))
 	case *wire.Request_SaveVoiceKey:
 		key := c.SaveVoiceKey
-		provider, ok := tts.ProviderByID(key.Provider)
+		p, ok := provider.ByID(key.Provider)
 		if !ok {
 			return errors.New(i18n.T(i18n.NativeUnsupportedVoice))
 		}
-		for _, field := range provider.Fields {
+		for _, field := range p.Fields {
 			if field.Secret {
 				if strings.TrimSpace(key.Secret) == "" && key.Secret != "" {
 					return errors.New(i18n.T(i18n.NativeEmptyKey))
 				}
-				if err := b.store.SetTTSSecret(provider.ID, field.ID, key.Secret); err != nil {
+				if err := b.store.SetTTSSecret(p.ID, field.ID, key.Secret); err != nil {
 					return err
 				}
 				out.Notice = i18n.T(i18n.NativeKeySaved)

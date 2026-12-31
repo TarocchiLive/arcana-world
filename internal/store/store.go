@@ -18,8 +18,8 @@ import (
 
 	"arcana-world/internal/domain"
 	"arcana-world/internal/journal"
-	"arcana-world/internal/overlay"
-	"arcana-world/internal/tts"
+	"arcana-world/internal/overlay/style"
+	"arcana-world/internal/tts/provider"
 
 	"github.com/zalando/go-keyring"
 )
@@ -108,8 +108,8 @@ func DefaultConfig() config.Config {
 	return config.Config{
 		Protocol: "rtmp", OBSURL: "ws://127.0.0.1:4455", OBSAutoConnect: true, OBSAutoStream: true,
 		DanmakuLimit: 30, WebSocketAddr: "127.0.0.1:7391",
-		Overlay: overlay.DefaultSettings(), OverlayDisabledEvents: []string{"like"},
-		TTS: tts.DefaultSettings(),
+		Overlay: style.DefaultSettings(), OverlayDisabledEvents: []string{"like"},
+		TTS: provider.DefaultSettings(),
 	}
 }
 

@@ -21,6 +21,7 @@ import (
 	"arcana-world/internal/i18n"
 	"arcana-world/internal/overlay"
 	"arcana-world/internal/overlay/native"
+	"arcana-world/internal/overlay/style"
 	"arcana-world/internal/presentation"
 )
 
@@ -44,7 +45,7 @@ func main() {
 func run() error {
 	flags := flag.NewFlagSet("arcana-world-overlay", flag.ContinueOnError)
 	cfg := overlay.DefaultConfig()
-	cfg.Backend = overlay.BackendNative
+	cfg.Backend = style.BackendNative
 	flags.StringVar(&cfg.Text, "text", cfg.Text, "text to display")
 	anchor := flags.String("anchor", string(cfg.Position.Anchor), "top-left, top, top-right, left, center, right, bottom-left, bottom, bottom-right")
 	flags.Float64Var(&cfg.Position.X, "x", cfg.Position.X, "horizontal anchor offset in logical points; positive points inward at edges")
@@ -171,7 +172,7 @@ func run() error {
 		return errors.New("-clock, -stdin and -demo are mutually exclusive")
 	}
 	cfg.DisplayID = uint32(*display)
-	cfg.Position.Anchor = overlay.Anchor(*anchor)
+	cfg.Position.Anchor = style.Anchor(*anchor)
 	var err error
 	cfg.Padding, err = parsePadding(*padding)
 	if err != nil {
@@ -259,21 +260,21 @@ func run() error {
 	}
 }
 
-func parsePadding(value string) (overlay.Insets, error) {
+func parsePadding(value string) (style.Insets, error) {
 	parts := strings.Split(value, ",")
 	if len(parts) != 1 && len(parts) != 4 {
-		return overlay.Insets{}, errors.New("-padding requires one value or top,right,bottom,left")
+		return style.Insets{}, errors.New("-padding requires one value or top,right,bottom,left")
 	}
 	var values [4]float64
 	for index, part := range parts {
 		number, err := strconv.ParseFloat(strings.TrimSpace(part), 64)
 		if err != nil {
-			return overlay.Insets{}, fmt.Errorf("-padding: %w", err)
+			return style.Insets{}, fmt.Errorf("-padding: %w", err)
 		}
 		values[index] = number
 	}
 	if len(parts) == 1 {
 		values = [4]float64{values[0], values[0], values[0], values[0]}
 	}
-	return overlay.Insets{Top: values[0], Right: values[1], Bottom: values[2], Left: values[3]}, nil
+	return style.Insets{Top: values[0], Right: values[1], Bottom: values[2], Left: values[3]}, nil
 }

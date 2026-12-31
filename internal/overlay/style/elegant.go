@@ -1,4 +1,4 @@
-package overlay
+package style
 
 import (
 	"bytes"

@@ -7,6 +7,7 @@ import (
 
 	"arcana-world/internal/ipc"
 	"arcana-world/internal/ipc/wire"
+	"arcana-world/internal/overlay/style"
 )
 
 const (
@@ -14,27 +15,17 @@ const (
 	dropCapability     = "drop-v1"
 )
 
-func component(backend Backend) string { return "overlay-" + string(backend) }
+func component(backend style.Backend) string { return "overlay-" + string(backend) }
 
 // WriteDemo 生成随源码提交的内置示例。独立窗口没有宿主可提供图片，因此不写素材标识。
-func WriteDemo(w io.Writer, text, roles string, rows []*wire.OverlayMessage, palette *[8]string) error {
+func WriteDemo(w io.Writer, text, roles string, rows []Message, palette *[8]string) error {
 	cfg := DefaultConfig()
 	cfg.Text, cfg.TextRoles = text, roles
-	for i, row := range rows {
-		row.Line, row.Emotes = int32(i), nil
-		if row.Sender != nil {
-			row.Sender.Avatar = ""
-		}
-		switch event := row.Event.(type) {
-		case *wire.OverlayMessage_Gift:
-			event.Gift.Item.Icon = ""
-		case *wire.OverlayMessage_MysteryBox:
-			event.MysteryBox.Box.Icon, event.MysteryBox.Reward.Icon = "", ""
-		case *wire.OverlayMessage_Membership:
-			event.Membership.Icon = ""
-		}
+	m := &chatMessages{rows: make([]*wire.OverlayMessage, len(rows)), cardPalette: palette}
+	for i := range rows {
+		m.rows[i] = rows[i].wireRow(i, nil, func(string) string { return "" })
 	}
-	cfg.ChatMessages = &chatMessages{rows: rows, cardPalette: palette}
+	cfg.ChatMessages = m
 	return writeConfig(new(ipc.Encoder), w, cfg)
 }
 
@@ -59,7 +50,7 @@ func writeConfig(enc *ipc.Encoder, w io.Writer, cfg Config) error {
 	if cfg.MessageExpiryEnabled {
 		s.MessageLifetimeSeconds = int32(cfg.MessageLifetimeSeconds)
 	}
-	if cfg.Backend == BackendGPUI {
+	if cfg.Backend == style.BackendGPUI {
 		if m := cfg.ChatMessages; m != nil && m.cardPalette != nil {
 			copy(accents[4:], m.cardPalette[:])
 		} else {
@@ -90,22 +81,22 @@ func readNativeConfig(r io.Reader) (Config, error) {
 		return Config{}, err
 	}
 	s := frame.GetConfig()
-	if s == nil || Backend(s.Backend) != BackendNative || len(s.Accents) != 4 {
+	if s == nil || style.Backend(s.Backend) != style.BackendNative || len(s.Accents) != 4 {
 		return Config{}, errors.New("overlay: expected native overlay configuration")
 	}
-	cfg := Config{
-		Backend: BackendNative, Text: s.Text, TextRoles: s.TextRoles,
-		Width: s.Width, Height: s.Height, Position: Position{Anchor: Anchor(s.Anchor), X: s.X, Y: s.Y},
-		Padding: Insets{Top: s.Top, Right: s.Right, Bottom: s.Bottom, Left: s.Left},
-		Font:    Font{Family: s.Family, Size: s.Size, Weight: int(s.Weight), Italic: s.Italic},
+	cfg := Config{Text: s.Text, TextRoles: s.TextRoles, Appearance: style.Appearance{
+		Backend: style.BackendNative,
+		Width:   s.Width, Height: s.Height, Position: style.Position{Anchor: style.Anchor(s.Anchor), X: s.X, Y: s.Y},
+		Padding: style.Insets{Top: s.Top, Right: s.Right, Bottom: s.Bottom, Left: s.Left},
+		Font:    style.Font{Family: s.Family, Size: s.Size, Weight: int(s.Weight), Italic: s.Italic},
 		Outline: s.Outline, TextAlpha: s.TextAlpha, BackgroundAlpha: s.BackgroundAlpha,
 		DisplayID: s.DisplayId, Output: s.Output,
-		Colors: Colors{Background: s.Background, Text: s.Foreground, Captain: s.Accents[0], Admiral: s.Accents[1], Governor: s.Accents[2], SuperChat: s.Accents[3]},
-	}
+		Colors: style.Colors{Background: s.Background, Text: s.Foreground, Captain: s.Accents[0], Admiral: s.Accents[1], Governor: s.Accents[2], SuperChat: s.Accents[3]},
+	}}
 	cfg.MessageExpiryEnabled = s.MessageLifetimeSeconds != 0
 	cfg.MessageLifetimeSeconds = int(s.MessageLifetimeSeconds)
 	if !cfg.MessageExpiryEnabled {
-		cfg.MessageLifetimeSeconds = DefaultConfig().MessageLifetimeSeconds
+		cfg.MessageLifetimeSeconds = style.DefaultMessageLifetime
 	}
 	// Protobuf 不区分空列表和未指定；显式空列表必须保持隐藏，而非回退到默认屏。
 	if s.ExplicitDisplays {

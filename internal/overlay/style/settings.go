@@ -1,4 +1,4 @@
-package overlay
+package style
 
 import (
 	"encoding/json"
@@ -7,38 +7,16 @@ import (
 
 // Settings 保存展示偏好，不包含动态渲染文本。
 type Settings struct {
-	Backend                Backend           `json:"backend"`
-	Elegant                ElegantAppearance `json:"elegant"`
-	Enabled                bool              `json:"enabled"`
-	Content                string            `json:"content"`
-	MessageExpiryEnabled   bool              `json:"message_expiry_enabled"`
-	MessageLifetimeSeconds int               `json:"message_lifetime_seconds"`
-	Position               Position          `json:"position"`
-	Width                  float64           `json:"width"`
-	Height                 float64           `json:"height"`
-	Padding                Insets            `json:"padding"`
-	Font                   Font              `json:"font"`
-	Outline                bool              `json:"outline"`
-	TextAlpha              float64           `json:"text_alpha"`
-	BackgroundAlpha        float64           `json:"background_alpha"`
-	Colors                 Colors            `json:"colors"`
-	DisplayID              uint32            `json:"display_id"`
-	Output                 string            `json:"output"`
-	Displays               []string          `json:"displays"`
+	Appearance
+	Enabled                bool     `json:"enabled"`
+	Content                string   `json:"content"`
+	MessageExpiryEnabled   bool     `json:"message_expiry_enabled"`
+	MessageLifetimeSeconds int      `json:"message_lifetime_seconds"`
+	Displays               []string `json:"displays"`
 }
 
 func DefaultSettings() Settings {
-	cfg := DefaultConfig()
-	return Settings{
-		Backend: cfg.Backend, Elegant: cfg.Elegant,
-		Content: "danmaku", Position: cfg.Position,
-		MessageLifetimeSeconds: cfg.MessageLifetimeSeconds,
-		Width:                  cfg.Width, Height: cfg.Height, Padding: cfg.Padding, Font: cfg.Font,
-		Outline:   cfg.Outline,
-		TextAlpha: cfg.TextAlpha, BackgroundAlpha: cfg.BackgroundAlpha,
-		Colors:    cfg.Colors,
-		DisplayID: cfg.DisplayID, Output: cfg.Output,
-	}
+	return Settings{Appearance: DefaultAppearance(), Content: "danmaku", MessageLifetimeSeconds: DefaultMessageLifetime}
 }
 
 // UnmarshalJSON 在完整默认值上解码，保留显式零值及缺省的嵌套字段。
@@ -115,30 +93,15 @@ func (s Settings) Normalize() (Settings, error) {
 	default:
 		return Settings{}, errors.New("overlay: invalid content mode")
 	}
-	cfg, err := s.Config("").Normalize()
-	if err != nil {
+	if err := ValidateMessageLifetime(s.MessageLifetimeSeconds); err != nil {
 		return Settings{}, err
 	}
-	s.Colors = cfg.Colors
-	s.Backend, s.Elegant = cfg.Backend, cfg.Elegant
+	if err := s.ValidateDisplays(s.Displays); err != nil {
+		return Settings{}, err
+	}
+	var err error
+	if s.Appearance, err = s.Appearance.Normalize(); err != nil {
+		return Settings{}, err
+	}
 	return s, nil
-}
-
-func (s Settings) Config(text string) Config {
-	displays := ""
-	if s.Displays != nil {
-		encoded, _ := json.Marshal(s.Displays)
-		displays = string(encoded)
-	}
-	return Config{
-		Backend: s.Backend, Elegant: s.Elegant,
-		Text: text, Position: s.Position,
-		MessageExpiryEnabled: s.MessageExpiryEnabled, MessageLifetimeSeconds: s.MessageLifetimeSeconds,
-		Width: s.Width, Height: s.Height, Padding: s.Padding, Font: s.Font,
-		Outline:   s.Outline,
-		TextAlpha: s.TextAlpha, BackgroundAlpha: s.BackgroundAlpha,
-		Colors:    s.Colors,
-		DisplayID: s.DisplayID, Output: s.Output,
-		Displays: displays,
-	}
 }

@@ -42,35 +42,20 @@ func (m *chatMessages) asset(source string) string {
 	return key
 }
 
-// SetChatMessages 接管新构建的行及其子消息。卡片色阶由事件来源提供，发布后只读。
-func (cfg *Config) SetChatMessages(rows []*wire.OverlayMessage, customRoles string, palette *[8]string) {
+// SetChatMessages 按行号顺序生成协议快照，发布后只读。卡片色阶由事件来源提供。
+func (cfg *Config) SetChatMessages(rows []Message, customRoles string, palette *[8]string) {
 	if len(rows) == 0 {
 		cfg.ChatMessages = nil
 		return
 	}
-	m := &chatMessages{rows: rows, customRoles: customRoles, cardPalette: palette}
+	m := &chatMessages{rows: make([]*wire.OverlayMessage, len(rows)), customRoles: customRoles, cardPalette: palette}
+	// 图片总数有限，优先分配给最新的消息。
 	remaining := maxEmotesPerSnapshot
-	for i, row := range slices.Backward(rows) {
-		row.Line = int32(i)
-		if row.Sender != nil {
-			row.Sender.Avatar = m.asset(row.Sender.Avatar)
-		}
-		row.Emotes = row.Emotes[:min(len(row.Emotes), MaxEmotesPerLine, remaining)]
-		remaining -= len(row.Emotes)
-		for _, e := range row.Emotes {
-			e.Asset = m.asset(e.Asset)
-		}
-		switch event := row.Event.(type) {
-		case *wire.OverlayMessage_Gift:
-			item := event.Gift.Item
-			item.Icon = m.asset(item.Icon)
-		case *wire.OverlayMessage_MysteryBox:
-			box := event.MysteryBox
-			box.Box.Icon = m.asset(box.Box.Icon)
-			box.Reward.Icon = m.asset(box.Reward.Icon)
-		case *wire.OverlayMessage_Membership:
-			event.Membership.Icon = m.asset(event.Membership.Icon)
-		}
+	for i := range slices.Backward(rows) {
+		emotes := rows[i].Emotes
+		emotes = emotes[:min(len(emotes), MaxEmotesPerLine, remaining)]
+		remaining -= len(emotes)
+		m.rows[i] = rows[i].wireRow(i, emotes, m.asset)
 	}
 	cfg.ChatMessages = m
 }

@@ -17,6 +17,7 @@ import (
 	"arcana-world/internal/ipc"
 	"arcana-world/internal/ipc/wire"
 	"arcana-world/internal/journal"
+	"arcana-world/internal/overlay/style"
 	"arcana-world/internal/process"
 )
 
@@ -65,15 +66,15 @@ type Manager struct {
 	cancel context.CancelFunc
 }
 
-func helperName(backend Backend) string {
-	if backend == BackendGPUI {
+func helperName(backend style.Backend) string {
+	if backend == style.BackendGPUI {
 		return process.Elegant
 	}
 	return process.Overlay
 }
 
 // BundledExecutablePath 按真实安装目录定位辅助程序，但不检查辅助程序是否存在。
-func BundledExecutablePath(executable string, backend Backend) (string, error) {
+func BundledExecutablePath(executable string, backend style.Backend) (string, error) {
 	backend, err := backend.Normalize()
 	if err != nil {
 		return "", err
@@ -94,7 +95,7 @@ func ExplicitExecutablePath(name string) (string, error) {
 	return filepath.EvalSymlinks(path)
 }
 
-func resolveHelper(backend Backend, explicit string) (string, error) {
+func resolveHelper(backend style.Backend, explicit string) (string, error) {
 	var path string
 	var err error
 	if explicit != "" {
@@ -194,7 +195,7 @@ func handshake(child *process.Child, cfg Config) error {
 		return fmt.Errorf("overlay: reading hello: %w", err)
 	}
 	required := []string{snapshotCapability}
-	if cfg.Backend == BackendGPUI {
+	if cfg.Backend == style.BackendGPUI {
 		required = append(required, dropCapability)
 	}
 	if err := ipc.Check(frame.GetHello(), component(cfg.Backend), required...); err != nil {
@@ -218,7 +219,7 @@ func (m *Manager) manage(ctx context.Context, child *process.Child, options Opti
 	backend, moved := options.Config.Backend, options.Moved
 	interval, grace := options.UpdateInterval, options.ShutdownTimeout
 	var assets assetRequests
-	if backend == BackendGPUI {
+	if backend == style.BackendGPUI {
 		assets.init(ctx, options.LoadAsset)
 		assets.current.Store(options.Config.ChatMessages)
 	}
@@ -275,7 +276,7 @@ func (m *Manager) manage(ctx context.Context, child *process.Child, options Opti
 	close(m.done)
 }
 
-func (m *Manager) readEvents(r io.Reader, backend Backend, moved func(uint64, float64, float64), assets *assetRequests) error {
+func (m *Manager) readEvents(r io.Reader, backend style.Backend, moved func(uint64, float64, float64), assets *assetRequests) error {
 	var frame wire.OverlayFrame
 	for {
 		if err := ipc.Read(r, ipc.OverlayLimit, &frame); err != nil {
@@ -283,12 +284,12 @@ func (m *Manager) readEvents(r io.Reader, backend Backend, moved func(uint64, fl
 		}
 		switch body := frame.Body.(type) {
 		case *wire.OverlayFrame_RequestAsset:
-			if backend != BackendGPUI || !assets.request(body.RequestAsset) {
+			if backend != style.BackendGPUI || !assets.request(body.RequestAsset) {
 				return errors.New("overlay: invalid asset request")
 			}
 		case *wire.OverlayFrame_Drop:
 			d := body.Drop
-			if backend != BackendGPUI || d.GetId() == 0 || math.IsNaN(d.X) || math.IsNaN(d.Y) || math.IsInf(d.X, 0) || math.IsInf(d.Y, 0) {
+			if backend != style.BackendGPUI || d.GetId() == 0 || math.IsNaN(d.X) || math.IsNaN(d.Y) || math.IsInf(d.X, 0) || math.IsInf(d.Y, 0) {
 				return errors.New("overlay: invalid drop")
 			}
 			if moved != nil && d.Id == m.Snapshot().UnlockID {
@@ -345,7 +346,7 @@ func (m *Manager) writeUpdates(ctx context.Context, child *process.Child, interv
 		if cfg.equal(last) {
 			continue
 		}
-		if cfg.Backend == BackendGPUI {
+		if cfg.Backend == style.BackendGPUI {
 			assets.current.Store(cfg.ChatMessages)
 		}
 		if err := child.WithTimeout(writeTimeout, func() error { return writeConfig(&enc, child.In, cfg) }); err != nil {

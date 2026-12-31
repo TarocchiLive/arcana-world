@@ -8,94 +8,32 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strings"
-	"unicode/utf8"
 
 	"arcana-world/internal/i18n"
+	"arcana-world/internal/tts/provider"
 )
 
-const (
-	qwenDefaultModel    = "qwen3-tts-flash"
-	qwenDefaultVoice    = "Cherry"
-	qwenDefaultLanguage = "Auto"
-	qwenServicePath     = "/services/aigc/multimodal-generation/generation"
-	qwenResponseLimit   = 64 << 10
-)
-
-// qwenLabel 返回提示中使用的服务名称，随界面语言变化。
-func qwenLabel() string { return i18n.T(i18n.TTSQwenName) }
+const qwenResponseLimit = 64 << 10
 
 type qwen struct {
 	*cloudSession
 	endpoint, key, model, voice, language string
 }
 
-// qwenEndpoint 支持站点根、/api/v1 前缀、自定义 API 前缀及完整接口地址。
-func qwenEndpoint(value string) (string, error) {
-	u, err := url.Parse(value)
-	if err != nil || len(value) > 4096 || u == nil || u.Hostname() == "" ||
-		(u.Scheme != "https" && u.Scheme != "http") || u.User != nil ||
-		u.Opaque != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
-		return "", fmt.Errorf(i18n.T(i18n.TTSBaseURLInvalid), qwenLabel())
-	}
-	path := strings.TrimRight(u.Path, "/")
-	if path == "" {
-		path = "/api/v1"
-	}
-	if !strings.HasSuffix(path, qwenServicePath) {
-		path += qwenServicePath
-	}
-	u.Path, u.RawPath = path, ""
-	return u.String(), nil
-}
-
-func validateQwen(values map[string]string) error {
-	if value := values["base_url"]; value != "" {
-		if _, err := qwenEndpoint(value); err != nil {
-			return err
-		}
-	}
-	if key := values["api_key"]; len(key) > 4096 || strings.IndexFunc(key, func(r rune) bool { return r <= 0x20 || r >= 0x7f }) >= 0 {
-		return fmt.Errorf(i18n.T(i18n.TTSAPIKeyInvalid), qwenLabel())
-	}
-	for _, field := range []struct {
-		id    string
-		label i18n.Key
-	}{{"model", i18n.TTSCloudModel}, {"voice", i18n.OutputVoice}, {"language", i18n.TTSLanguage}} {
-		value := values[field.id]
-		if len(value) > 256 || !utf8.ValidString(value) || strings.TrimSpace(value) != value || strings.IndexFunc(value, func(r rune) bool { return r < 0x20 || r == 0x7f }) >= 0 {
-			return fmt.Errorf(i18n.T(i18n.TTSFieldInvalid), qwenLabel(), i18n.T(field.label))
-		}
-	}
-	return nil
-}
-
 func newQwen(values map[string]string, proxy string) (cloudSynthesizer, error) {
-	if err := validateQwen(values); err != nil {
-		return nil, err
+	label := i18n.T(i18n.TTSQwenName)
+	if values["api_key"] == "" {
+		return nil, fmt.Errorf(i18n.T(i18n.TTSCredentialsRequired), label)
 	}
-	if values["base_url"] == "" || values["api_key"] == "" {
-		return nil, fmt.Errorf(i18n.T(i18n.TTSCredentialsRequired), qwenLabel())
-	}
-	endpoint, err := qwenEndpoint(values["base_url"])
+	endpoint, err := provider.QwenEndpoint(values["base_url"])
 	if err != nil {
 		return nil, err
 	}
-	session, err := newCloudSession(qwenLabel(), proxy)
+	session, err := newCloudSession(label, proxy)
 	if err != nil {
 		return nil, err
 	}
-	model, voice, language := values["model"], values["voice"], values["language"]
-	if model == "" {
-		model = qwenDefaultModel
-	}
-	if voice == "" {
-		voice = qwenDefaultVoice
-	}
-	if language == "" {
-		language = qwenDefaultLanguage
-	}
-	return &qwen{cloudSession: session, endpoint: endpoint, key: values["api_key"], model: model, voice: voice, language: language}, nil
+	return &qwen{cloudSession: session, endpoint: endpoint, key: values["api_key"], model: values["model"], voice: values["voice"], language: values["language"]}, nil
 }
 
 func (q *qwen) Synthesize(ctx context.Context, text string) ([]byte, error) {
@@ -131,7 +69,7 @@ func (q *qwen) request(ctx context.Context, body []byte) ([]byte, error) {
 	req.GetBody = nil
 	req.Header.Set("Authorization", "Bearer "+q.key)
 	req.Header.Set("Content-Type", "application/json")
-	response, err := q.requestHTTP(req, "synthesis", qwenServicePath)
+	response, err := q.requestHTTP(req, "synthesis", provider.QwenPath)
 	if err != nil {
 		return nil, q.failure(ctx, i18n.TTSCloudUnreachable)
 	}

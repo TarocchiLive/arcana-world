@@ -19,6 +19,7 @@ import (
 	"unsafe"
 
 	"arcana-world/internal/overlay"
+	"arcana-world/internal/overlay/style"
 )
 
 //export arcanaWaylandReady
@@ -48,11 +49,11 @@ func waylandConfig(cfg overlay.Config) (C.struct_arcana_wayland_config, func(), 
 		return C.struct_arcana_wayland_config{}, nil, err
 	}
 	cfg.Colors = colors
-	textRGB, err := overlay.ParseColor(colors.Text)
+	textRGB, err := style.ParseColor(colors.Text)
 	if err != nil {
 		return C.struct_arcana_wayland_config{}, nil, err
 	}
-	backgroundRGB, err := overlay.ParseColor(colors.Background)
+	backgroundRGB, err := style.ParseColor(colors.Background)
 	if err != nil {
 		return C.struct_arcana_wayland_config{}, nil, err
 	}

@@ -1,4 +1,5 @@
-package tts
+// Package provider 定义语音供应商的参数、校验和持久化设置，不创建语音进程或网络连接。
+package provider
 
 import (
 	"errors"
@@ -23,7 +24,7 @@ type Field struct {
 	Options []Option
 }
 
-// Provider 将界面描述、轻量校验与实例创建集中在同一个注册项。
+// Provider 将界面描述与轻量校验集中在同一个注册项。
 type Provider struct {
 	ID            string
 	Name          i18n.Key
@@ -31,7 +32,6 @@ type Provider struct {
 	Fields        []Field
 	Model         bool // 需要先安装本地语音模型。
 	Validate      func(map[string]string) error
-	cloud         func(values map[string]string, proxy string) (cloudSynthesizer, error)
 }
 
 var chineseVoices = []Option{
@@ -50,7 +50,7 @@ var chineseVoices = []Option{
 var providers = []Provider{
 	{
 		ID: "edge", Name: i18n.TTSEdge, SettingsTitle: i18n.TTSEdgeSettings,
-		Fields: []Field{{ID: "voice", Label: i18n.OutputVoice, Default: defaultVoice, Options: chineseVoices}},
+		Fields: []Field{{ID: "voice", Label: i18n.OutputVoice, Default: "zh-CN-XiaoxiaoNeural", Options: chineseVoices}},
 		Validate: func(values map[string]string) error {
 			for _, voice := range chineseVoices {
 				if values["voice"] == voice.ID {
@@ -58,9 +58,6 @@ var providers = []Provider{
 				}
 			}
 			return errors.New(i18n.T(i18n.OutputVoiceUnsupported))
-		},
-		cloud: func(values map[string]string, proxy string) (cloudSynthesizer, error) {
-			return newEdge(values["voice"], proxy)
 		},
 	},
 	localProvider("melo", i18n.TTSMelo, i18n.TTSMeloSettings, nil, ""),
@@ -71,23 +68,21 @@ var providers = []Provider{
 		Fields: []Field{
 			{ID: "base_url", Label: i18n.TTSBaseURL, Default: "https://dashscope.aliyuncs.com/api/v1"},
 			{ID: "api_key", Label: i18n.TTSAPIKey, Secret: true},
-			{ID: "model", Label: i18n.TTSCloudModel, Default: qwenDefaultModel},
-			{ID: "voice", Label: i18n.OutputVoice, Default: qwenDefaultVoice},
-			{ID: "language", Label: i18n.TTSLanguage, Default: qwenDefaultLanguage},
+			{ID: "model", Label: i18n.TTSCloudModel, Default: "qwen3-tts-flash"},
+			{ID: "voice", Label: i18n.OutputVoice, Default: "Cherry"},
+			{ID: "language", Label: i18n.TTSLanguage, Default: "Auto"},
 		},
 		Validate: validateQwen,
-		cloud:    newQwen,
 	},
 	{
 		ID: "doubao", Name: i18n.TTSDoubao, SettingsTitle: i18n.TTSDoubaoSettings,
 		Fields: []Field{
 			{ID: "base_url", Label: i18n.TTSBaseURL, Default: "https://openspeech.bytedance.com"},
 			{ID: "api_key", Label: i18n.TTSAPIKey, Secret: true},
-			{ID: "resource_id", Label: i18n.TTSResourceID, Default: doubaoDefaultResource},
-			{ID: "voice", Label: i18n.OutputVoice, Default: doubaoDefaultVoice},
+			{ID: "resource_id", Label: i18n.TTSResourceID, Default: "seed-tts-2.0"},
+			{ID: "voice", Label: i18n.OutputVoice, Default: "zh_female_vv_uranus_bigtts"},
 		},
 		Validate: validateDoubao,
-		cloud:    newDoubao,
 	},
 }
 
@@ -141,8 +136,8 @@ func kokoroVoices() []Option {
 	return voices
 }
 
-// Providers 返回独立的描述，调用方不能修改注册表。
-func Providers() []Provider {
+// All 返回独立的描述，调用方不能修改注册表。
+func All() []Provider {
 	result := make([]Provider, len(providers))
 	for i, provider := range providers {
 		result[i] = cloneProvider(provider)
@@ -158,15 +153,15 @@ func cloneProvider(provider Provider) Provider {
 	return provider
 }
 
-func ProviderByID(id string) (Provider, bool) {
-	provider, ok := providerByID(id)
+func ByID(id string) (Provider, bool) {
+	provider, ok := byID(id)
 	if !ok {
 		return Provider{}, false
 	}
 	return cloneProvider(provider), true
 }
 
-func providerByID(id string) (Provider, bool) {
+func byID(id string) (Provider, bool) {
 	for _, provider := range providers {
 		if provider.ID == id {
 			return provider, true

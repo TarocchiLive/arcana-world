@@ -11,6 +11,7 @@ import (
 
 	"arcana-world/internal/ipc"
 	"arcana-world/internal/ipc/wire"
+	"arcana-world/internal/overlay/style"
 )
 
 // 让子进程完成握手后停止读取，模拟卡死的浮窗。
@@ -47,7 +48,7 @@ func TestManagerReapsChildThatStopsReading(t *testing.T) {
 		t.Fatal(err)
 	}
 	options := Options{Executable: executable, Config: DefaultConfig(), StartupTimeout: 5 * time.Second, ShutdownTimeout: 500 * time.Millisecond}
-	options.Config.Backend = BackendGPUI
+	options.Config.Backend = style.BackendGPUI
 	m, err := Start(t.Context(), options)
 	if err != nil {
 		t.Fatal(err)

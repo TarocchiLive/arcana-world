@@ -16,6 +16,7 @@ import (
 	"arcana-world/internal/bili"
 	"arcana-world/internal/helperpath"
 	"arcana-world/internal/overlay"
+	"arcana-world/internal/overlay/style"
 	"arcana-world/internal/process"
 	"arcana-world/internal/store"
 	"arcana-world/internal/tts/models"
@@ -25,7 +26,7 @@ type doctorReport struct {
 	out            io.Writer
 	failures       int
 	writeErr       error
-	overlayBackend overlay.Backend
+	overlayBackend style.Backend
 }
 
 func (r *doctorReport) line(level, topic, message string, args ...any) {
@@ -48,7 +49,7 @@ func (r *doctorReport) issue(required bool, topic, message string, args ...any) 
 func runDoctor(ctx context.Context, out io.Writer, dir string, options store.Options, overlayExecutable string, overlayOverride, ttsOverride *bool) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	r := &doctorReport{out: out, overlayBackend: overlay.BackendNative}
+	r := &doctorReport{out: out, overlayBackend: style.BackendNative}
 	r.line("OK", "scope", "read-only diagnostics; helpers, audio devices, OBS and Bilibili are not started or contacted")
 	resolved, err := store.ResolveDir(dir)
 	if err != nil {
@@ -245,7 +246,7 @@ func (r *doctorReport) graphics(required bool) {
 		display := os.Getenv("WAYLAND_DISPLAY")
 		if display == "" {
 			switch {
-			case r.overlayBackend == overlay.BackendNative:
+			case r.overlayBackend == style.BackendNative:
 				r.issue(required, "graphics", "WAYLAND_DISPLAY is absent; native overlay requires Wayland, not X11")
 			case strings.EqualFold(os.Getenv("XDG_SESSION_TYPE"), "wayland"):
 				r.issue(required, "graphics", "WAYLAND_DISPLAY is absent in a Wayland session; the Elegant overlay does not fall back to XWayland")
@@ -269,7 +270,7 @@ func (r *doctorReport) graphics(required bool) {
 			r.issue(required, "graphics", "Wayland socket is missing, inaccessible or not a socket")
 			return
 		}
-		if r.overlayBackend == overlay.BackendGPUI {
+		if r.overlayBackend == style.BackendGPUI {
 			r.line("WARN", "graphics", "Wayland socket exists; the Elegant overlay requires layer-shell or the Arcana World Elegant Overlay GNOME Shell extension; compositor and extension support not probed")
 		} else {
 			r.line("WARN", "graphics", "Wayland socket exists; compositor connection and layer-shell protocol support not probed (GNOME/Mutter is unsupported)")

@@ -11,9 +11,9 @@ import (
 	"arcana-world/internal/bili"
 	"arcana-world/internal/broadcast"
 	"arcana-world/internal/config"
+	"arcana-world/internal/domain"
 	"arcana-world/internal/i18n"
 	"arcana-world/internal/ipc/wire"
-	"arcana-world/internal/presentation"
 )
 
 func (b *backend) settingsSnapshot() *wire.Settings {
@@ -78,7 +78,7 @@ func (b *backend) changeSettings(ctx context.Context, r *wire.Request, out *wire
 		}
 		sync = false
 	case *wire.Request_SaveBlocklist:
-		words, err := (presentation.Blocklist{Global: c.SaveBlocklist.Global, TTS: c.SaveBlocklist.Tts}).Normalize()
+		words, err := (domain.Blocklist{Global: c.SaveBlocklist.Global, TTS: c.SaveBlocklist.Tts}).Normalize()
 		if err != nil {
 			return err
 		}

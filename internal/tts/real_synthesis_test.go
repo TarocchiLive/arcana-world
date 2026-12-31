@@ -18,6 +18,7 @@ import (
 	"arcana-world/internal/helperpath"
 	"arcana-world/internal/journal"
 	"arcana-world/internal/tts/models"
+	"arcana-world/internal/tts/provider"
 	"github.com/hajimehoshi/go-mp3"
 )
 
@@ -40,19 +41,19 @@ func TestRealSynthesis(t *testing.T) {
 		t.Fatal(err)
 	}
 	backend := os.Getenv("ARCANA_TTS_SMOKE_BACKEND")
-	for _, provider := range providers {
-		t.Run(provider, func(t *testing.T) {
+	for _, id := range providers {
+		t.Run(id, func(t *testing.T) {
 			logPath := openJournal(t)
-			settings := Settings{Provider: provider, Volume: 80}
+			settings := provider.Settings{Provider: id, Volume: 80}
 			text := "欢迎来到直播间，感谢大家的支持。"
-			if provider == "piper" {
+			if id == "piper" {
 				text = "Thanks for watching the stream."
 			}
-			if _, ok := models.SpecFor(provider); ok {
+			if _, ok := models.SpecFor(id); ok {
 				if backend != "" {
 					settings = settings.WithValue("backend", backend)
 				}
-				installModel(t, appDir, provider)
+				installModel(t, appDir, id)
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 			defer cancel()
@@ -60,11 +61,11 @@ func TestRealSynthesis(t *testing.T) {
 			seconds, peak, err := measure(ctx, settings, appDir, text)
 			if err != nil {
 				dumpJournal(t, logPath)
-				t.Fatalf("%s synthesis failed: %v", provider, err)
+				t.Fatalf("%s synthesis failed: %v", id, err)
 			}
-			t.Logf("%s: %.2fs, peak %d, %s", provider, seconds, peak, time.Since(started).Round(time.Millisecond))
+			t.Logf("%s: %.2fs, peak %d, %s", id, seconds, peak, time.Since(started).Round(time.Millisecond))
 			if seconds < minSpeechSeconds || peak < minSpeechPeak {
-				t.Fatalf("%s audio is empty or silent: %.2fs, peak %d", provider, seconds, peak)
+				t.Fatalf("%s audio is empty or silent: %.2fs, peak %d", id, seconds, peak)
 			}
 		})
 	}
@@ -116,7 +117,7 @@ func installModel(t *testing.T, appDir, provider string) {
 }
 
 // 本地由语音进程对真实浮点采样计算峰值；在线测试在无辅助程序时也能独立运行。
-func measure(ctx context.Context, s Settings, appDir, text string) (seconds float64, peak int, err error) {
+func measure(ctx context.Context, s provider.Settings, appDir, text string) (seconds float64, peak int, err error) {
 	if spec, local := models.SpecFor(s.Provider); local {
 		v, e := NewVoice(s, appDir, "")
 		if e != nil {
@@ -132,11 +133,7 @@ func measure(ctx context.Context, s Settings, appDir, text string) (seconds floa
 		}
 		return float64(result.Samples) / float64(result.SampleRate), int(result.Peak * 32768), nil
 	}
-	p, ok := providerByID(s.Provider)
-	if !ok {
-		return 0, 0, errors.New("unknown provider")
-	}
-	cloud, err := p.cloud(s.Values(), "")
+	cloud, err := newCloud(s.Provider, s.Values(), "")
 	if err != nil {
 		return 0, 0, err
 	}

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"arcana-world/internal/overlay"
+	"arcana-world/internal/overlay/style"
 )
 
 var started atomic.Bool
@@ -19,7 +20,7 @@ func ListDisplays(ctx context.Context, cfg overlay.Config) ([]overlay.Display, e
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if cfg.Backend != "" && cfg.Backend != overlay.BackendNative {
+	if cfg.Backend != "" && cfg.Backend != style.BackendNative {
 		return nil, errors.New("overlay: native host requires the native backend")
 	}
 	return listDisplaysPlatform(ctx, cfg)
@@ -33,7 +34,7 @@ func Run(ctx context.Context, cfg overlay.Config, updates <-chan overlay.Config,
 	if err != nil {
 		return err
 	}
-	if cfg.Backend != overlay.BackendNative {
+	if cfg.Backend != style.BackendNative {
 		return errors.New("overlay: native host requires the native backend")
 	}
 	if err = ctx.Err(); err != nil {

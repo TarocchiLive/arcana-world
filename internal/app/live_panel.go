@@ -9,6 +9,7 @@ import (
 	"arcana-world/internal/danmaku"
 	"arcana-world/internal/domain"
 	"arcana-world/internal/overlay"
+	"arcana-world/internal/overlay/style"
 	"arcana-world/internal/presentation"
 )
 
@@ -33,9 +34,9 @@ func newPanelSettings(r *OutputRequest) panelSettings {
 	if r.Appearance != nil {
 		p.base = *r.Appearance
 	} else {
-		p.base = c.Overlay.Config("")
+		p.base = overlay.NewConfig(c.Overlay, "")
 	}
-	if p.base.Backend == overlay.BackendGPUI {
+	if p.base.Backend == style.BackendGPUI {
 		p.proxy = c.Proxy
 	}
 	if !p.preview {
@@ -44,7 +45,7 @@ func newPanelSettings(r *OutputRequest) panelSettings {
 			p.roomID, p.title, p.live = room.ID, room.Title, room.Live
 		}
 		if p.content != "status" {
-			p.limit = min(c.DanmakuLimit, overlay.MaxChatMessages)
+			p.limit = min(c.DanmakuLimit, style.MaxChatMessages)
 			p.disabled, p.global = c.OverlayDisabledEvents, c.Blocklist.Global
 		}
 	}
@@ -125,7 +126,7 @@ func (chat *panelChat) expired(now time.Time) bool {
 }
 
 func (chat *panelChat) render(templates *presentation.TemplateSet) (overlay.Config, error) {
-	return templates.OverlayLines(chat.entries, chat.limit, chat.base.Backend == overlay.BackendGPUI)
+	return templates.OverlayLines(chat.entries, chat.limit, chat.base.Backend == style.BackendGPUI)
 }
 
 func (chat *panelChat) compose(content overlay.Config) overlay.Config {
@@ -148,7 +149,7 @@ func (f *LiveOutput) panelFrame(ctx context.Context, p panelSettings, source out
 	if f.chat != nil && slices.Equal(p.global, f.settings.global) {
 		chat.blocked = f.chat.blocked
 	} else {
-		chat.blocked = presentation.Blocklist{Global: p.global}.DisplayMatcher()
+		chat.blocked = presentation.DisplayMatcher(domain.Blocklist{Global: p.global})
 	}
 	sameStatus := f.chat != nil && p.sameStatus(f.settings)
 	if sameStatus {

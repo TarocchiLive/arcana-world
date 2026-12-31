@@ -11,6 +11,7 @@ import (
 
 	"arcana-world/internal/ipc/wire"
 	"arcana-world/internal/tts/models"
+	"arcana-world/internal/tts/provider"
 )
 
 // Voice 独占一个语音进程。只有在线供应商在宿主生成音频；密钥和代理不进入管道。
@@ -25,7 +26,21 @@ type Voice struct {
 	verified      atomic.Bool
 }
 
-func NewVoice(settings Settings, appDir, proxy string) (*Voice, error) {
+// newCloud 创建在线供应商的合成器；参数已由 provider 补齐默认值并校验。
+func newCloud(id string, values map[string]string, proxy string) (cloudSynthesizer, error) {
+	switch id {
+	case "edge":
+		return newEdge(values["voice"], proxy)
+	case "qwen":
+		return newQwen(values, proxy)
+	case "doubao":
+		return newDoubao(values, proxy)
+	default:
+		return nil, errors.New("tts: unknown online provider")
+	}
+}
+
+func NewVoice(settings provider.Settings, appDir, proxy string) (*Voice, error) {
 	s, err := settings.Normalize()
 	if err != nil {
 		return nil, err
@@ -35,16 +50,15 @@ func NewVoice(settings Settings, appDir, proxy string) (*Voice, error) {
 		return nil, err
 	}
 	v := &Voice{volume: uint32(s.Volume), provider: s.Provider}
-	p, _ := providerByID(s.Provider)
 	values := s.Providers[s.Provider]
-	if p.Model {
-		v.dir, err = filepath.Abs(models.DefaultDir(appDir, p.ID))
+	if _, local := models.SpecFor(s.Provider); local {
+		v.dir, err = filepath.Abs(models.DefaultDir(appDir, s.Provider))
 		speed, _ := strconv.ParseFloat(values["speed"], 32)
 		speaker, _ := strconv.Atoi(values["voice"])
 		v.gpu = values["backend"] == "webgpu"
 		v.speed, v.speaker = float32(speed), uint32(speaker)
 	} else {
-		v.cloud, err = p.cloud(values, proxy)
+		v.cloud, err = newCloud(s.Provider, values, proxy)
 	}
 	if err != nil {
 		return nil, err

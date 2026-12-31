@@ -13,17 +13,19 @@ import (
 	"arcana-world/internal/helperpath"
 	"arcana-world/internal/i18n"
 	"arcana-world/internal/overlay"
+	"arcana-world/internal/overlay/style"
 	"arcana-world/internal/presentation"
 	"arcana-world/internal/store"
 	"arcana-world/internal/tts"
 	"arcana-world/internal/tts/models"
+	"arcana-world/internal/tts/provider"
 )
 
 // VoiceSettings 在配置副本上合并已编辑的公开参数。密钥只能经凭据存储读写；
 // 切换供应商时，其他供应商的参数仍保留，且同样必须通过校验。
-func VoiceSettings(settings tts.Settings, selected string, volume int, changes map[string]map[string]string) (tts.Settings, error) {
-	if _, ok := tts.ProviderByID(selected); !ok {
-		return tts.Settings{}, errors.New(i18n.T(i18n.NativeChooseVoice))
+func VoiceSettings(settings provider.Settings, selected string, volume int, changes map[string]map[string]string) (provider.Settings, error) {
+	if _, ok := provider.ByID(selected); !ok {
+		return provider.Settings{}, errors.New(i18n.T(i18n.NativeChooseVoice))
 	}
 	settings.Volume = volume
 	// 只替换草稿中的供应商参数；试听或校验失败不能改变调用方的配置。
@@ -34,9 +36,9 @@ func VoiceSettings(settings tts.Settings, selected string, volume int, changes m
 		}
 	}
 	for id, fields := range changes {
-		provider, ok := tts.ProviderByID(id)
+		p, ok := provider.ByID(id)
 		if !ok {
-			return tts.Settings{}, errors.New(i18n.T(i18n.NativeUnsupportedVoice))
+			return provider.Settings{}, errors.New(i18n.T(i18n.NativeUnsupportedVoice))
 		}
 		settings.Provider = id
 		values := maps.Clone(settings.Providers[id])
@@ -44,20 +46,20 @@ func VoiceSettings(settings tts.Settings, selected string, volume int, changes m
 			values = make(map[string]string, len(fields))
 		}
 		for key, value := range fields {
-			if !slices.ContainsFunc(provider.Fields, func(field tts.Field) bool { return key == field.ID && !field.Secret }) {
-				return tts.Settings{}, errors.New(i18n.T(i18n.NativePublicFields))
+			if !slices.ContainsFunc(p.Fields, func(field provider.Field) bool { return key == field.ID && !field.Secret }) {
+				return provider.Settings{}, errors.New(i18n.T(i18n.NativePublicFields))
 			}
 			values[key] = value
 		}
-		for _, field := range provider.Fields {
+		for _, field := range p.Fields {
 			if field.Secret {
 				delete(values, field.ID)
 			}
 		}
 		settings.Providers[id] = values
 		values = settings.Values()
-		if err := provider.Validate(values); err != nil {
-			return tts.Settings{}, fmt.Errorf("%s：%w", i18n.T(provider.Name), err)
+		if err := p.Validate(values); err != nil {
+			return provider.Settings{}, fmt.Errorf("%s：%w", i18n.T(p.Name), err)
 		}
 		settings.Providers[id] = values
 	}
@@ -101,7 +103,7 @@ func SaveOutputs(s *store.Store, cfg config.Config, overlayDisabled, voiceDisabl
 
 // StartOverlay 为每个精美浮层建立独立的匿名素材加载器，复用应用的代理设置。
 func StartOverlay(ctx context.Context, options overlay.Options, proxy string) (*overlay.Manager, error) {
-	if backend, err := options.Config.Backend.Normalize(); err == nil && backend == overlay.BackendGPUI {
+	if backend, err := options.Config.Backend.Normalize(); err == nil && backend == style.BackendGPUI {
 		client, err := bili.New(proxy, "")
 		if err != nil {
 			return nil, err
@@ -117,8 +119,8 @@ func StartOverlay(ctx context.Context, options overlay.Options, proxy string) (*
 }
 
 // OutputDisplays 除了当前连接的设备，还要允许用户取消选择断开的设备。
-func OutputDisplays(ctx context.Context, executable string, settings overlay.Settings) ([]overlay.Display, error) {
-	displays, err := overlay.ListDisplays(ctx, overlay.Options{Executable: executable, Config: settings.Config("")})
+func OutputDisplays(ctx context.Context, executable string, settings style.Settings) ([]overlay.Display, error) {
+	displays, err := overlay.ListDisplays(ctx, overlay.Options{Executable: executable, Config: overlay.NewConfig(settings, "")})
 	if err != nil {
 		return nil, err
 	}
@@ -131,28 +133,28 @@ func OutputDisplays(ctx context.Context, executable string, settings overlay.Set
 }
 
 // NewVoice 按需读取所选供应商的凭据，不把凭据写回调用方持有的配置。
-func NewVoice(s *store.Store, settings tts.Settings, proxy string) (*tts.Voice, error) {
-	provider, ok := tts.ProviderByID(settings.Provider)
+func NewVoice(s *store.Store, settings provider.Settings, proxy string) (*tts.Voice, error) {
+	p, ok := provider.ByID(settings.Provider)
 	if !ok {
 		return nil, errors.New(i18n.T(i18n.NativeUnsupportedVoice))
 	}
 	var secrets map[string]string
-	for _, field := range provider.Fields {
+	for _, field := range p.Fields {
 		if !field.Secret {
 			continue
 		}
 		if secrets == nil {
 			var err error
-			secrets, err = s.TTSSecrets(provider.ID)
+			secrets, err = s.TTSSecrets(p.ID)
 			if err != nil {
 				return nil, err
 			}
-			settings.Providers = map[string]map[string]string{provider.ID: settings.Values()}
+			settings.Providers = map[string]map[string]string{p.ID: settings.Values()}
 		}
-		settings.Providers[provider.ID][field.ID] = secrets[field.ID]
+		settings.Providers[p.ID][field.ID] = secrets[field.ID]
 	}
 	var appDir string
-	if provider.Model {
+	if p.Model {
 		var err error
 		appDir, err = helperpath.ApplicationDir()
 		if err != nil {
@@ -170,7 +172,7 @@ type VoiceJob struct {
 
 // NewPreviewJob 在创建时读取密钥，运行时等待一次真实播放完成；
 // 取消会同时中止合成、播放并回收辅助进程。
-func NewPreviewJob(s *store.Store, settings tts.Settings, proxy string) (*VoiceJob, error) {
+func NewPreviewJob(s *store.Store, settings provider.Settings, proxy string) (*VoiceJob, error) {
 	voice, err := NewVoice(s, settings, proxy)
 	if err != nil {
 		return nil, err

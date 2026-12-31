@@ -16,7 +16,6 @@ import (
 )
 
 const (
-	defaultVoice            = "zh-CN-XiaoxiaoNeural"
 	defaultSynthesisTimeout = 30 * time.Second
 	maxVoiceBytes           = 96
 	maxProxyBytes           = 2048
@@ -30,9 +29,6 @@ type edge struct {
 }
 
 func newEdge(voice, proxy string) (cloudSynthesizer, error) {
-	if voice == "" {
-		voice = defaultVoice
-	}
 	// 音色写入 SSML 属性，只接受官方音色名的字符集。
 	if !validVoice(voice) {
 		return nil, errors.New(i18n.T(i18n.OutputVoiceUnsupported))

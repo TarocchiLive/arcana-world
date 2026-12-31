@@ -6,8 +6,8 @@ import (
 	"slices"
 	"strings"
 
+	"arcana-world/internal/domain"
 	"arcana-world/internal/i18n"
-	"arcana-world/internal/presentation"
 	tea "charm.land/bubbletea/v2"
 )
 
@@ -118,7 +118,7 @@ func (m *Model) submitBlockWords(id, value string) tea.Cmd {
 		return nil
 	}
 	// 先单独规范化本次输入，区分“没有有效词”和“全部重复”。
-	words, err := presentation.NormalizeBlockWords([]string{value})
+	words, err := domain.NormalizeBlockWords([]string{value})
 	if err != nil {
 		m.warnStatus(blocklistError(err))
 		return nil
@@ -160,16 +160,16 @@ func (m *Model) blocklistBack() (tea.Cmd, bool) {
 
 func blocklistError(err error) string {
 	switch err {
-	case presentation.ErrBlockWordTooLong:
-		return fmt.Sprintf(i18n.T(i18n.BlocklistTooLong), presentation.MaxBlockWordRunes)
-	case presentation.ErrTooManyBlockWords:
-		return fmt.Sprintf(i18n.T(i18n.BlocklistTooMany), presentation.MaxBlockWords)
+	case domain.ErrBlockWordTooLong:
+		return fmt.Sprintf(i18n.T(i18n.BlocklistTooLong), domain.MaxBlockWordRunes)
+	case domain.ErrTooManyBlockWords:
+		return fmt.Sprintf(i18n.T(i18n.BlocklistTooMany), domain.MaxBlockWords)
 	}
 	return clean(err.Error())
 }
 
 // saveBlocklist 保存已规范化的屏蔽词，成功后刷新仍打开的屏蔽词列表。
-func (m *Model) saveBlocklist(b presentation.Blocklist, notice string) tea.Cmd {
+func (m *Model) saveBlocklist(b domain.Blocklist, notice string) tea.Cmd {
 	op := operation[struct{}]{label: i18n.TUIOperationSaveSettings, handle: func(m *Model, _ struct{}, err error, label i18n.Key) tea.Cmd {
 		if cmd, failed := m.resultError(label, err); failed {
 			return cmd

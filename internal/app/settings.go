@@ -9,7 +9,6 @@ import (
 	"arcana-world/internal/config"
 	"arcana-world/internal/domain"
 	"arcana-world/internal/i18n"
-	"arcana-world/internal/presentation"
 	"arcana-world/internal/store"
 )
 
@@ -94,7 +93,7 @@ func (m *Session) rebuildClientAndSave(account *domain.Account, proxy string, sa
 }
 
 // SaveBlocklist 基于最新快照保存，避免旧草稿覆盖无关配置。
-func (m *Session) SaveBlocklist(ctx context.Context, words presentation.Blocklist) error {
+func (m *Session) SaveBlocklist(ctx context.Context, words domain.Blocklist) error {
 	if err := m.Lock(ctx); err != nil {
 		return err
 	}

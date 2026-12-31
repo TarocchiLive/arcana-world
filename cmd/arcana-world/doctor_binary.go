@@ -14,7 +14,7 @@ import (
 	"slices"
 	"strings"
 
-	"arcana-world/internal/overlay"
+	"arcana-world/internal/overlay/style"
 	"arcana-world/internal/process"
 )
 
@@ -103,7 +103,7 @@ func (r *doctorReport) inspectBinary(topic, path string, required bool) {
 		r.line("WARN", topic+" dependencies", "no direct imports reported; runtime-loaded libraries and device access remain unverified")
 	}
 	info, buildErr := buildinfo.ReadFile(path)
-	if topic != "overlay" || r.overlayBackend == overlay.BackendGPUI {
+	if topic != "overlay" || r.overlayBackend == style.BackendGPUI {
 		if buildErr == nil {
 			r.issue(required, topic+" build", "expected the standalone Rust helper; install the matching release")
 		}

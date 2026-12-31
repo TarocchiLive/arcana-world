@@ -342,7 +342,7 @@ func (b *backend) applyOutput(ctx context.Context, r *wire.Request, out *wire.Re
 	return err
 }
 
-func (b *backend) syncBroadcast(words presentation.Blocklist) {
+func (b *backend) syncBroadcast(words domain.Blocklist) {
 	if b.listener == nil || b.broadcast == b.boundBroadcast && (b.broadcast == nil || slices.Equal(words.Global, b.broadcastWords)) {
 		return
 	}

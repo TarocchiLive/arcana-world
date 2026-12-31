@@ -9,7 +9,7 @@ import (
 	"arcana-world/internal/config"
 	"arcana-world/internal/i18n"
 	"arcana-world/internal/journal"
-	"arcana-world/internal/tts"
+	"arcana-world/internal/tts/provider"
 
 	"github.com/zalando/go-keyring"
 )
@@ -93,12 +93,12 @@ func (s *Store) clearData() error {
 		s.credentialFailed("clear_delete_websocket_token", "", err)
 		failures = append(failures, secretError(i18n.T(i18n.StoreDeleteWebSocketToken), err))
 	}
-	for _, provider := range tts.Providers() {
-		for _, field := range provider.Fields {
+	for _, p := range provider.All() {
+		for _, field := range p.Fields {
 			if !field.Secret {
 				continue
 			}
-			if err := s.backend.Delete(ttsSecretKey(provider.ID, field.ID)); err != nil && !errors.Is(err, keyring.ErrNotFound) {
+			if err := s.backend.Delete(ttsSecretKey(p.ID, field.ID)); err != nil && !errors.Is(err, keyring.ErrNotFound) {
 				s.credentialFailed("clear_delete_tts_secret", "", err)
 				failures = append(failures, secretError(i18n.T(i18n.TTSSecretDelete), err))
 			}

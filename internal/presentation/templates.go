@@ -15,7 +15,7 @@ import (
 
 	"arcana-world/internal/danmaku"
 	"arcana-world/internal/i18n"
-	"arcana-world/internal/ipc/wire"
+	"arcana-world/internal/overlay"
 	"gopkg.in/yaml.v3"
 )
 
@@ -265,15 +265,15 @@ func (out *outputTemplates) selectTemplate(id string) (selected, base outputTemp
 	return selected, base
 }
 
-func (s *TemplateSet) renderOverlay(data eventData, row *wire.OverlayMessage, pictures bool) (string, error) {
+func (s *TemplateSet) renderOverlay(data eventData, row *overlay.Message, pictures bool) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	selected, base := s.overlay.selectTemplate(ID(*data.Event))
-	b := boundedOutput{trackName: row.Sender.GetName() != "", pictures: pictures}
+	b := boundedOutput{trackName: row.Sender != nil && row.Sender.Name != "", pictures: pictures}
 	data.overlayOutput = &b
 	// 盲盒与普通礼物共享平台命令，不能套用「赠送了奖品」的普通礼物模板。
-	if selected == base || row.GetMysteryBox() != nil {
-		if text := data.cardBody(row, pictures); text != "" {
+	if _, box := row.Event.(overlay.MysteryBox); selected == base || box {
+		if text := data.cardBody(row.Event, pictures); text != "" {
 			b.WriteString(text)
 			return b.overlayText(row), nil
 		}
@@ -289,25 +289,23 @@ func (s *TemplateSet) renderOverlay(data eventData, row *wire.OverlayMessage, pi
 type boundedOutput struct {
 	strings.Builder
 	name      [2]int
-	emotes    []*wire.OverlayEmote
+	emotes    []overlay.Emote
 	trackName bool
 	pictures  bool
 	emptyBody bool
 }
 
-func (b *boundedOutput) overlayText(row *wire.OverlayMessage) string {
+func (b *boundedOutput) overlayText(row *overlay.Message) string {
 	raw := b.String()
 	text, retained := plainText(clean(raw, 2048), 200)
-	if row == nil || retained == 0 {
+	if retained == 0 {
 		return text
 	}
 	visible := text[:retained]
-	start, end := cleanedSpan(raw, visible, b.name[0], b.name[1])
-	row.NameStart, row.NameEnd = int32(start), int32(end)
+	row.NameStart, row.NameEnd = cleanedSpan(raw, visible, b.name[0], b.name[1])
 	row.Emotes = b.emotes[:0]
 	for _, emote := range b.emotes {
-		start, end = cleanedSpan(raw, visible, int(emote.Start), int(emote.End))
-		emote.Start, emote.End = int32(start), int32(end)
+		emote.Start, emote.End = cleanedSpan(raw, visible, emote.Start, emote.End)
 		if emote.End > emote.Start {
 			row.Emotes = append(row.Emotes, emote)
 		}

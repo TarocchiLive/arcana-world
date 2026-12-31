@@ -10,8 +10,8 @@ import (
 	"arcana-world/internal/app"
 	"arcana-world/internal/bili"
 	"arcana-world/internal/i18n"
-	"arcana-world/internal/tts"
 	"arcana-world/internal/tts/models"
+	"arcana-world/internal/tts/provider"
 	tea "charm.land/bubbletea/v2"
 )
 
@@ -63,14 +63,14 @@ func (m *Model) selectTTSProvider(provider string) tea.Cmd {
 
 // 确认前只检查本地安装文件，不创建目录、不启动下载或模型任务。
 func (m *Model) confirmTTSModelInstall(firstChoice bool) tea.Cmd {
-	provider := m.config.TTS.Provider
-	spec, ok := models.SpecFor(provider)
+	id := m.config.TTS.Provider
+	spec, ok := models.SpecFor(id)
 	if !ok {
 		return nil
 	}
-	archive := models.ArchivePath(m.appDir, provider)
+	archive := models.ArchivePath(m.appDir, id)
 	sizeMB := (spec.ArchiveSize + 500000) / 1000000
-	weights := provider + ".bpk"
+	weights := id + ".bpk"
 	local := true
 	for _, file := range []string{archive, filepath.Join(filepath.Dir(archive), weights)} {
 		if _, err := os.Lstat(file); errors.Is(err, os.ErrNotExist) {
@@ -84,10 +84,10 @@ func (m *Model) confirmTTSModelInstall(firstChoice bool) tea.Cmd {
 	if local {
 		prompt = fmt.Sprintf(i18n.T(i18n.TTSModelInstallLocalConfirm), weights)
 	} else if firstChoice {
-		info, _ := tts.ProviderByID(provider)
+		info, _ := provider.ByID(id)
 		prompt = fmt.Sprintf(i18n.T(i18n.TTSModelDownloadConfirm), sizeMB, i18n.T(info.SettingsTitle))
 	}
-	m.tts.modelConfirmProvider = provider
+	m.tts.modelConfirmProvider = id
 	return m.confirm(prompt, "tts-model-install-confirmed")
 }
 
@@ -98,8 +98,8 @@ func (m *Model) performTTSModel(action string) tea.Cmd {
 		}
 		return nil
 	}
-	provider, ok := tts.ProviderByID(m.config.TTS.Provider)
-	if !ok || !provider.Model {
+	p, ok := provider.ByID(m.config.TTS.Provider)
+	if !ok || !p.Model {
 		return nil
 	}
 	if m.voiceJob != nil {
@@ -112,7 +112,7 @@ func (m *Model) performTTSModel(action string) tea.Cmd {
 	if action == "tts-model-install-confirmed" {
 		confirmed := m.tts.modelConfirmProvider
 		m.tts.modelConfirmProvider = ""
-		if confirmed != provider.ID {
+		if confirmed != p.ID {
 			return nil
 		}
 	} else {

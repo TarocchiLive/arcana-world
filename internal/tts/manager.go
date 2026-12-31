@@ -9,6 +9,7 @@ import (
 
 	"arcana-world/internal/i18n"
 	"arcana-world/internal/journal"
+	"arcana-world/internal/tts/provider"
 )
 
 // logger 是 tts 包的调试日志记录器。
@@ -66,7 +67,7 @@ func New(ctx context.Context, options Options) (*Manager, error) {
 
 // SetVolume 从下一句出队时生效，不中断合成或播放。
 func (m *Manager) SetVolume(volume int) error {
-	if err := validateVolume(volume); err != nil {
+	if err := provider.ValidateVolume(volume); err != nil {
 		return err
 	}
 	m.mu.Lock()

@@ -1,6 +1,10 @@
 package overlay
 
-import "errors"
+import (
+	"errors"
+
+	"arcana-world/internal/overlay/style"
+)
 
 // 持锁提交值快照，避免回调导致每次更新逃逸分配。
 func (m *Manager) setLocked(cfg Config) error {
@@ -34,7 +38,7 @@ func (m *Manager) setLocked(cfg Config) error {
 func (m *Manager) Unlock(id uint64) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.cfg.Backend != BackendGPUI || id == 0 {
+	if m.cfg.Backend != style.BackendGPUI || id == 0 {
 		return errors.New("overlay: unlocking requires the Elegant overlay and a request ID")
 	}
 	cfg := m.cfg
@@ -60,7 +64,7 @@ func (m *Manager) SetText(text string) error {
 	cfg.Text, cfg.TextRoles, cfg.ChatMessages = text, "", nil
 	return m.setLocked(cfg)
 }
-func (m *Manager) SetPosition(position Position) error {
+func (m *Manager) SetPosition(position style.Position) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	cfg := m.cfg
@@ -74,14 +78,14 @@ func (m *Manager) SetSize(width, height float64) error {
 	cfg.Width, cfg.Height = width, height
 	return m.setLocked(cfg)
 }
-func (m *Manager) SetPadding(padding Insets) error {
+func (m *Manager) SetPadding(padding style.Insets) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	cfg := m.cfg
 	cfg.Padding = padding
 	return m.setLocked(cfg)
 }
-func (m *Manager) SetFont(font Font) error {
+func (m *Manager) SetFont(font style.Font) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	cfg := m.cfg
@@ -105,6 +109,6 @@ func (m *Manager) SetDisplay(id uint32, output string) error {
 }
 
 // Place 在显示器完整边界上定位；正偏移的方向由 Position 的锚点语义决定。
-func (m *Manager) Place(anchor Anchor, x, y float64) error {
-	return m.SetPosition(Position{Anchor: anchor, X: x, Y: y})
+func (m *Manager) Place(anchor style.Anchor, x, y float64) error {
+	return m.SetPosition(style.Position{Anchor: anchor, X: x, Y: y})
 }

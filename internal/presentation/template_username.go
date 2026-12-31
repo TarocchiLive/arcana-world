@@ -5,7 +5,6 @@ import (
 	"text/template/parse"
 
 	"arcana-world/internal/danmaku"
-	"arcana-world/internal/ipc/wire"
 	"arcana-world/internal/overlay"
 )
 
@@ -112,11 +111,11 @@ func (d eventData) MarkBody(value string) string {
 	}
 	base := out.Len()
 	if d.Emotes[0].Label == "" {
-		out.emotes = append(out.emotes, &wire.OverlayEmote{Start: int32(base), End: int32(base + len(value)), Asset: d.Emotes[0].URL})
+		out.emotes = append(out.emotes, overlay.Emote{Start: base, End: base + len(value), Image: d.Emotes[0].URL})
 		return value
 	}
 	for span, emote := range danmaku.MatchEmotes(value, d.Emotes) {
-		out.emotes = append(out.emotes, &wire.OverlayEmote{Start: int32(base + span[0]), End: int32(base + span[1]), Asset: emote.URL})
+		out.emotes = append(out.emotes, overlay.Emote{Start: base + span[0], End: base + span[1], Image: emote.URL})
 		if len(out.emotes) == overlay.MaxEmotesPerLine {
 			break
 		}

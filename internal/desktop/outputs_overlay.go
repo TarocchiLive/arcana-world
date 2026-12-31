@@ -7,13 +7,13 @@ import (
 
 	"arcana-world/internal/i18n"
 	"arcana-world/internal/ipc/wire"
-	"arcana-world/internal/overlay"
+	"arcana-world/internal/overlay/style"
 )
 
-func encodeOverlay(s overlay.Settings) *wire.Overlay {
+func encodeOverlay(s style.Settings) *wire.Overlay {
 	a, c := s.Elegant, s.Colors
 	return &wire.Overlay{
-		Enabled: s.Enabled, Elegant: s.Backend == overlay.BackendGPUI, Content: s.Content,
+		Enabled: s.Enabled, Elegant: s.Backend == style.BackendGPUI, Content: s.Content,
 		MessageExpiryEnabled: s.MessageExpiryEnabled, MessageLifetimeSeconds: int32(s.MessageLifetimeSeconds),
 		Anchor: int32(s.Position.Anchor.Index()), Width: s.Width, Height: s.Height, X: s.Position.X, Y: s.Position.Y,
 		Padding: []float64{s.Padding.Top, s.Padding.Right, s.Padding.Bottom, s.Padding.Left},
@@ -29,10 +29,10 @@ func encodeOverlay(s overlay.Settings) *wire.Overlay {
 	}
 }
 
-func setDisplaySelection(s *overlay.Settings, draft *wire.Overlay) {
-	s.Backend = overlay.BackendNative
+func setDisplaySelection(s *style.Settings, draft *wire.Overlay) {
+	s.Backend = style.BackendNative
 	if draft.Elegant {
-		s.Backend = overlay.BackendGPUI
+		s.Backend = style.BackendGPUI
 	}
 	// 旧版单屏模式与明确不显示在任何屏幕上是两个状态。
 	s.Displays = nil
@@ -44,24 +44,24 @@ func setDisplaySelection(s *overlay.Settings, draft *wire.Overlay) {
 	}
 }
 
-func decodeOverlay(d *wire.Overlay, s overlay.Settings) (overlay.Settings, error) {
-	anchors := [...]overlay.Anchor{overlay.TopLeft, overlay.Top, overlay.TopRight, overlay.Left, overlay.Center, overlay.Right, overlay.BottomLeft, overlay.Bottom, overlay.BottomRight}
+func decodeOverlay(d *wire.Overlay, s style.Settings) (style.Settings, error) {
+	anchors := [...]style.Anchor{style.TopLeft, style.Top, style.TopRight, style.Left, style.Center, style.Right, style.BottomLeft, style.Bottom, style.BottomRight}
 	if d.Anchor < 0 || int(d.Anchor) >= len(anchors) || len(d.Padding) != 4 || len(d.Colors) != 8 {
-		return overlay.Settings{}, errors.New(i18n.T(i18n.NativeInvalidOverlay))
+		return style.Settings{}, errors.New(i18n.T(i18n.NativeInvalidOverlay))
 	}
 	setDisplaySelection(&s, d)
 	s.Enabled, s.Content = d.Enabled, d.Content
 	s.MessageExpiryEnabled, s.MessageLifetimeSeconds = d.MessageExpiryEnabled, int(d.MessageLifetimeSeconds)
-	s.Position = overlay.Position{Anchor: anchors[d.Anchor], X: d.X, Y: d.Y}
+	s.Position = style.Position{Anchor: anchors[d.Anchor], X: d.X, Y: d.Y}
 	s.Width, s.Height = d.Width, d.Height
-	s.Padding = overlay.Insets{Top: d.Padding[0], Right: d.Padding[1], Bottom: d.Padding[2], Left: d.Padding[3]}
-	s.Font = overlay.Font{Family: d.Font, Size: d.Size, Weight: int(d.Weight), Italic: d.Italic}
+	s.Padding = style.Insets{Top: d.Padding[0], Right: d.Padding[1], Bottom: d.Padding[2], Left: d.Padding[3]}
+	s.Font = style.Font{Family: d.Font, Size: d.Size, Weight: int(d.Weight), Italic: d.Italic}
 	s.Outline, s.TextAlpha, s.BackgroundAlpha = d.Outline, d.TextAlpha, d.BackgroundAlpha
-	s.Colors = overlay.Colors{
+	s.Colors = style.Colors{
 		Text: d.Colors[0], Background: d.Colors[1], Captain: d.Colors[2],
 		Admiral: d.Colors[3], Governor: d.Colors[4], SuperChat: d.Colors[5],
 	}
-	s.Elegant = overlay.ElegantAppearance{
+	s.Elegant = style.ElegantAppearance{
 		ShowInTaskbar: d.Taskbar, Alignment: d.Align, HistoryScale: d.HistoryScale, LatestScale: d.LatestScale,
 		LineSpacing: d.LineGap, MessageSpacing: d.MessageGap, HistoryAlpha: d.HistoryAlpha,
 		MaxMessages: int(d.MaxMessages), MaxLines: int(d.MaxLines), Gradient: d.Gradient,

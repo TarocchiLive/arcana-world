@@ -11,8 +11,8 @@ import (
 	"arcana-world/internal/danmaku"
 	"arcana-world/internal/domain"
 	"arcana-world/internal/i18n"
-	"arcana-world/internal/ipc/wire"
 	"arcana-world/internal/overlay"
+	"arcana-world/internal/overlay/style"
 )
 
 // OverlayStatus 生成合并模式和纯状态模式共用的单行标题与状态区。
@@ -26,9 +26,9 @@ func OverlayStatus(room *domain.Room) overlay.Config {
 		cfg.Text += "\n" + PlainText(room.Title, 200) + "\n" + i18n.T(state)
 		cfg.TextRoles = "nnn"
 	}
-	rows := make([]*wire.OverlayMessage, len(cfg.TextRoles))
+	rows := make([]overlay.Message, len(cfg.TextRoles))
 	for i := range rows {
-		rows[i] = &wire.OverlayMessage{Event: &wire.OverlayMessage_Status{Status: &wire.OverlayStatus{}}}
+		rows[i].Event = overlay.Status{}
 	}
 	cfg.SetChatMessages(rows, "", nil)
 	return cfg
@@ -54,30 +54,30 @@ func (t *TemplateSet) OverlayLines(entries []danmaku.Event, limit int, pictures 
 	return cfg, err
 }
 
-// 独立演示在构建时保留公开素材地址；托管快照发布时才将地址替换为素材标识。
 type overlayBatch struct {
 	text, roles, custom string
-	rows                []*wire.OverlayMessage
+	rows                []overlay.Message
 }
 
 func (t *TemplateSet) overlayLines(entries []danmaku.Event, limit int, pictures bool) (overlayBatch, error) {
-	limit = min(limit, len(entries), overlay.MaxChatMessages)
-	var lines [overlay.MaxChatMessages]string
-	var roles, custom [overlay.MaxChatMessages]byte
+	limit = min(limit, len(entries), style.MaxChatMessages)
+	var lines [style.MaxChatMessages]string
+	var roles, custom [style.MaxChatMessages]byte
 	hasCustom := false
-	rows := make([]*wire.OverlayMessage, 0, limit)
+	rows := make([]overlay.Message, 0, limit)
 	for i := range entries {
 		event := &entries[i]
 		data := eventData{Event: event, english: t.english}
-		row := &wire.OverlayMessage{RoomId: event.RoomID, Sequence: event.Sequence}
+		row := overlay.Message{RoomID: event.RoomID, Sequence: event.Sequence}
 		if !event.Time.IsZero() {
-			row.ReceivedAtMs = event.Time.UnixMilli()
+			row.ReceivedAt = event.Time.UnixMilli()
 		}
-		role := data.overlayEvent(row, pictures)
-		if row.GetNotice() == nil {
+		var role byte
+		row.Event, role = data.overlayEvent(pictures)
+		if _, notice := row.Event.(overlay.Notice); !notice {
 			row.Sender = data.overlaySpeaker(pictures)
 		}
-		text, err := t.renderOverlay(data, row, pictures)
+		text, err := t.renderOverlay(data, &row, pictures)
 		if err != nil {
 			return overlayBatch{}, err
 		}
@@ -86,7 +86,7 @@ func (t *TemplateSet) overlayLines(entries []danmaku.Event, limit int, pictures 
 		}
 		at := len(rows)
 		lines[at], roles[at] = text, role
-		custom[at] = customRole(row)
+		custom[at] = customRole(row.Event)
 		hasCustom = hasCustom || custom[at] != 0
 		rows = append(rows, row)
 		if len(rows) == limit {
@@ -116,15 +116,15 @@ func detailSpeakerField(id string) string {
 	return ""
 }
 
-func (d eventData) overlaySpeaker(pictures bool) *wire.OverlaySender {
+func (d eventData) overlaySpeaker(pictures bool) *overlay.Sender {
 	username := d.Event.User
 	if d.Kind == "detail" {
 		username = d.field(detailSpeakerField(d.Event.Text))
 	}
-	sender := &wire.OverlaySender{Name: fallback(PlainText(username, 80), localized(d.english, "观众", "Viewer"))}
+	sender := &overlay.Sender{Name: fallback(PlainText(username, 80), localized(d.english, "观众", "Viewer"))}
 	if pictures && !d.Mystery {
 		if badge := PlainText(d.MedalName, 80); badge != "" && d.MedalLevel > 0 {
-			sender.Badge = &wire.OverlayBadge{Name: badge, Level: d.MedalLevel}
+			sender.Badge = &overlay.Badge{Name: badge, Level: d.MedalLevel}
 		}
 		sender.Avatar = media.PublicURL(d.Face)
 	}
