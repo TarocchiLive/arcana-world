@@ -5,7 +5,10 @@ use crate::{Action, Page, Shell, ui::*};
 use arcana_bridge::{Area, Reply, State, Thumbnail, reply};
 use editor::RoomEditor;
 use gpui_kit::{
-    component::{ActiveTheme, Disableable, button::Button},
+    component::{
+        ActiveTheme, Disableable,
+        button::{Button, ButtonVariants},
+    },
     prelude::*,
     *,
 };
@@ -229,6 +232,7 @@ impl Shell {
                         shell.open_action(Action::ViewCover, window, cx)
                     }))
             });
+        let room_id = room.id;
         let meta = |label: &'static str, value: String| {
             row()
                 .text_size(px(13.))
@@ -262,7 +266,23 @@ impl Shell {
                     .child(
                         column()
                             .gap_1()
-                            .child(meta(crate::tr("房间号", "Room"), room.id.to_string()))
+                            .child(
+                                meta(crate::tr("房间号", "Room"), room_id.to_string()).child(
+                                    Button::new("open-room")
+                                        .link()
+                                        .flex_none()
+                                        .h(px(22.))
+                                        .p_0()
+                                        .text_size(px(13.))
+                                        .label(crate::tr("打开直播间 ↗", "Open live room ↗"))
+                                        .on_click(move |_, _, cx| {
+                                            crate::open_link(
+                                                cx,
+                                                &format!("https://live.bilibili.com/{room_id}"),
+                                            )
+                                        }),
+                                ),
+                            )
                             .child(meta(
                                 crate::tr("分区", "Category"),
                                 room.area
