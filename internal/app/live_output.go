@@ -16,7 +16,7 @@ import (
 	"arcana-world/internal/tts"
 )
 
-// LiveOutput 从历史库按修订读取，浮层和播报共享一次查询。
+// LiveOutput 从历史库按修订读取，浮层和播报各自推进游标，互不影响。
 // 命令协程负责配置和关闭；轮询只使用当前代次的输出和筛选条件。
 type LiveOutput struct {
 	Report       func(err error, previewEnded bool)
@@ -314,20 +314,34 @@ func (v *liveVoice) begin(ctx context.Context, source outputSource, snap danmaku
 
 func (f *LiveOutput) publish(ctx context.Context, source outputSource, snap danmaku.Snapshot, chat *panelChat, voice *liveVoice, report func(error)) {
 	target := outputRevision{snap.RoomID, snap.Revision}
-	updateChat := chat != nil && chat.applied != target
-	updateVoice := voice != nil && voice.applied != target
-	if !updateChat && !updateVoice {
+	if chat != nil && (chat.applied != target || chat.expired(time.Now())) {
+		f.publishChat(ctx, source, target, chat, report)
+	}
+	if voice != nil && voice.applied != target {
+		f.publishVoice(ctx, source, target, voice, report)
+	}
+}
+
+func (f *LiveOutput) publishChat(ctx context.Context, source outputSource, target outputRevision, chat *panelChat, report func(error)) {
+	if err := chat.advance(ctx, source.history, target.room); err != nil {
+		report(err)
 		return
 	}
-	var entries []danmaku.Event
-	var err error
-	var cursor VoiceCursor
-	if updateChat {
-		entries, err = source.history.Page(target.room, 0, max(voiceBatch, chat.limit))
-	} else {
-		cursor = voice.cursor
-		entries, err = cursor.Read(source.history, target.room)
+	content, err := chat.render(f.templates)
+	report(err)
+	if !source.stillCurrent(ctx, target.room) {
+		return
 	}
+	if err := f.panel.SetConfig(chat.compose(content)); err != nil {
+		report(err)
+		return
+	}
+	chat.content, chat.applied = content, target
+}
+
+func (f *LiveOutput) publishVoice(ctx context.Context, source outputSource, target outputRevision, voice *liveVoice, report func(error)) {
+	cursor := voice.cursor
+	entries, err := cursor.Read(source.history, target.room)
 	if !source.stillCurrent(ctx, target.room) {
 		return
 	}
@@ -335,27 +349,8 @@ func (f *LiveOutput) publish(ctx context.Context, source outputSource, snap danm
 		report(err)
 		return
 	}
-	if updateChat {
-		content, err := chat.render(f.templates, entries)
-		report(err)
-		if !source.stillCurrent(ctx, target.room) {
-			return
-		}
-		if err := f.panel.SetConfig(chat.compose(content)); err != nil {
-			report(err)
-		} else {
-			chat.content, chat.applied = content, target
-		}
-	}
-	if updateVoice && source.stillCurrent(ctx, target.room) {
-		if updateChat {
-			entries = voice.cursor.fresh(target.room, entries)
-		} else {
-			voice.cursor = cursor
-		}
-		voice.applied = target
-		voice.cursor.Speak(voice.manager, f.templates, entries, voice.disabled, voice.muted, report, report)
-	}
+	voice.cursor, voice.applied = cursor, target
+	voice.cursor.Speak(voice.manager, f.templates, entries, voice.disabled, voice.muted, report, report)
 }
 
 func (f *LiveOutput) tick(ctx context.Context, source outputSource, chat *panelChat, voice *liveVoice, report func(error)) {
@@ -370,8 +365,9 @@ func (f *LiveOutput) tick(ctx context.Context, source outputSource, chat *panelC
 		voice.cursor, voice.applied = VoiceCursor{}, outputRevision{}
 		report(voice.manager.Stop())
 	}
-	if chat != nil && chat.applied.room != 0 && (!ok || chat.applied.room != snap.RoomID) {
+	if chat != nil && chat.room != 0 && (!ok || chat.room != snap.RoomID) {
 		chat.content, chat.applied = overlay.Config{}, outputRevision{}
+		chat.room, chat.cursor, chat.entries, chat.reset = 0, ChatCursor{}, nil, false
 		report(f.panel.SetConfig(chat.base))
 	}
 	if !ok {

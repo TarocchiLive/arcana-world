@@ -294,13 +294,8 @@ func (h *History) LatestSequence(roomID int64) (uint64, error) {
 	return seq, err
 }
 
-// Page 按从新到旧的顺序返回序号严格小于 before 的记录；零表示从最新记录开始。
+// PageAfter 按从新到旧的顺序返回序号大于 after 且小于 before 的记录；before 为零表示从最新记录开始。
 // limit 非正时返回空页，不分配大缓冲区。
-func (h *History) Page(roomID int64, before uint64, limit int) ([]Event, error) {
-	return h.PageAfter(roomID, before, 0, limit)
-}
-
-// PageAfter 与 Page 的顺序及上界相同，只解码序号严格大于 after 的新事件。
 func (h *History) PageAfter(roomID int64, before, after uint64, limit int) ([]Event, error) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()

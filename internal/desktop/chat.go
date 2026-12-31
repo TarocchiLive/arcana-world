@@ -158,7 +158,7 @@ func (c *chatStream) watch(ctx context.Context, request func(context.Context) (i
 			if id == 0 {
 				err = c.cursor.Begin(c.history, c.room)
 			} else {
-				events, reset, err = c.cursor.Read(ctx, c.history, c.room, c.filter, reset)
+				events, reset, err = c.cursor.Read(ctx, c.history, c.room, c.filter.Limit, c.filter.Visible, reset)
 			}
 			if err == nil {
 				visit, revision, failed = id, s.Revision, false

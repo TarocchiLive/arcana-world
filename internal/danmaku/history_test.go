@@ -28,7 +28,7 @@ func appendEvent(t *testing.T, h *History, room int64, raw string, want bool) {
 }
 func page(t *testing.T, h *History, room int64, before uint64, limit int) []Event {
 	t.Helper()
-	events, err := h.Page(room, before, limit)
+	events, err := h.PageAfter(room, before, 0, limit)
 	if err != nil {
 		t.Fatal(err)
 	}

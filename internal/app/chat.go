@@ -98,7 +98,7 @@ func (c *ChatCursor) Begin(h *danmaku.History, room int64) error {
 }
 
 // Read 仅在成功后推进游标。撤回会改写旧记录，因此即便撤回事件本身被过滤也要重置列表。
-func (c *ChatCursor) Read(ctx context.Context, h *danmaku.History, room int64, filter ChatFilter, reset bool) ([]danmaku.Event, bool, error) {
+func (c *ChatCursor) Read(ctx context.Context, h *danmaku.History, room int64, limit int, visible func(danmaku.Event) bool, reset bool) ([]danmaku.Event, bool, error) {
 	cutoff := time.Now().Add(-ChatLifetime)
 	var events []danmaku.Event
 	var before uint64
@@ -113,7 +113,7 @@ pages:
 		if err := ctx.Err(); err != nil {
 			return nil, false, err
 		}
-		pageSize := min(64, filter.Limit-len(events))
+		pageSize := min(64, limit-len(events))
 		if historyOnly || before != 0 && before <= initial {
 			pageSize = min(pageSize, ChatInitialLimit-historical)
 		}
@@ -144,14 +144,14 @@ pages:
 			if e.Kind == "delete" && after != 0 {
 				reset, after = true, 0
 			}
-			if !filter.Visible(e) {
+			if !visible(e) {
 				continue
 			}
 			events = append(events, e)
 			if e.Sequence <= initial {
 				historical++
 			}
-			if len(events) == filter.Limit || historical == ChatInitialLimit {
+			if len(events) == limit || historical == ChatInitialLimit {
 				break pages
 			}
 		}

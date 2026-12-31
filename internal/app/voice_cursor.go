@@ -34,25 +34,6 @@ func (v *VoiceCursor) Read(h *danmaku.History, room int64) ([]danmaku.Event, err
 	return entries, err
 }
 
-// 与浮层共用一次查询时，从完整快照切出新事件。入队前推进游标，避免被中止、屏蔽或队列满的消息重播。
-func (v *VoiceCursor) fresh(room int64, entries []danmaku.Event) []danmaku.Event {
-	if v.room != room {
-		v.room, v.latest = room, 0
-		if len(entries) != 0 {
-			v.latest = entries[0].Sequence
-		}
-		return nil
-	}
-	count := 0
-	for count < min(len(entries), voiceBatch) && entries[count].Sequence > v.latest {
-		count++
-	}
-	if count != 0 {
-		v.latest = entries[0].Sequence
-	}
-	return entries[:count]
-}
-
 // Speak 按接收顺序交付本批消息。模板错误不影响回退文本，但与播放错误分开提示。
 func (v VoiceCursor) Speak(manager *tts.Manager, templates *presentation.TemplateSet, entries []danmaku.Event, disabled []string, muted presentation.BlockMatcher, templateError, playbackError func(error)) {
 	for _, e := range slices.Backward(entries) {

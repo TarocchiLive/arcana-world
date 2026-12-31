@@ -78,10 +78,49 @@ type panelChat struct {
 	blocked  presentation.BlockMatcher
 	content  overlay.Config
 	applied  outputRevision
+
+	// 只累积可见事件，点赞和人数等高频事件不会把弹幕挤出浮层。
+	room    int64
+	cursor  ChatCursor
+	entries []danmaku.Event // 从新到旧
+	reset   bool
 }
 
-func (chat *panelChat) render(templates *presentation.TemplateSet, entries []danmaku.Event) (overlay.Config, error) {
-	return templates.OverlayLines(entries, chat.disabled, chat.blocked, chat.limit, chat.base.Backend == overlay.BackendGPUI)
+func (chat *panelChat) visible(e danmaku.Event) bool {
+	return !e.Deleted && presentation.Enabled(chat.disabled, e) && !chat.blocked.Blocks(e)
+}
+
+// advance 读取新增的可见事件；失败时保留原内容和游标，留待下一轮重试。
+func (chat *panelChat) advance(ctx context.Context, h *danmaku.History, room int64) error {
+	if chat.room != room {
+		chat.room, chat.cursor, chat.entries, chat.reset = room, ChatCursor{}, nil, false
+	}
+	events, reset, err := chat.cursor.Read(ctx, h, room, chat.limit, chat.visible, chat.reset)
+	if err != nil {
+		return err
+	}
+	slices.Reverse(events)
+	if reset {
+		chat.entries = events
+	} else if len(events) != 0 {
+		events = append(events, chat.entries...)
+		chat.entries = events[:min(len(events), chat.limit)]
+	}
+	now := time.Now()
+	for chat.expired(now) {
+		chat.entries = chat.entries[:len(chat.entries)-1]
+	}
+	chat.reset = false
+	return nil
+}
+
+func (chat *panelChat) expired(now time.Time) bool {
+	n := len(chat.entries)
+	return n != 0 && now.Sub(chat.entries[n-1].Time) > ChatLifetime
+}
+
+func (chat *panelChat) render(templates *presentation.TemplateSet) (overlay.Config, error) {
+	return templates.OverlayLines(chat.entries, nil, nil, chat.limit, chat.base.Backend == overlay.BackendGPUI)
 }
 
 func (chat *panelChat) compose(content overlay.Config) overlay.Config {
@@ -117,20 +156,24 @@ func (f *LiveOutput) panelFrame(ctx context.Context, p panelSettings, source out
 	if !ok {
 		return chat.base, chat, nil
 	}
-	if f.panel != nil && f.chat != nil && f.chat.applied.room == snap.RoomID && p.sameFilter(f.settings) {
-		chat.content, chat.applied = f.chat.content, f.chat.applied
-		if sameStatus {
-			cfg := p.base
-			cfg.CopyChatContent(f.panel.Snapshot())
-			return cfg, chat, nil
+	if old := f.chat; old != nil && old.room == snap.RoomID {
+		chat.room, chat.cursor = old.room, old.cursor
+		if !p.sameFilter(f.settings) {
+			chat.reset = true
+		} else if chat.entries, chat.reset = old.entries, old.reset; f.panel != nil && old.applied.room == old.room {
+			chat.content, chat.applied = old.content, old.applied
+			if sameStatus {
+				cfg := p.base
+				cfg.CopyChatContent(f.panel.Snapshot())
+				return cfg, chat, nil
+			}
+			return chat.compose(chat.content), chat, nil
 		}
-		return chat.compose(chat.content), chat, nil
 	}
-	entries, err := source.history.Page(snap.RoomID, 0, max(voiceBatch, chat.limit))
-	if err != nil || !source.stillCurrent(ctx, snap.RoomID) {
+	if err := chat.advance(ctx, source.history, snap.RoomID); err != nil || !source.stillCurrent(ctx, snap.RoomID) {
 		return chat.base, chat, err
 	}
-	content, err := chat.render(f.templates, entries)
+	content, err := chat.render(f.templates)
 	if !source.stillCurrent(ctx, snap.RoomID) {
 		return chat.base, chat, err
 	}
