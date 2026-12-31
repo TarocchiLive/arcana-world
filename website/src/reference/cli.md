@@ -31,6 +31,8 @@ arcana-world --gui
 | `--default-gui` | 以后默认打开图形界面，保存后退出 |
 | `--default-tui` | 以后默认打开终端界面，保存后退出 |
 
+Windows 上双击 `arcana-world-gui.exe` 等同于 `arcana-world.exe --gui`，不显示终端窗口。
+
 不带参数时打开默认界面，没有设置过则为终端界面。切换前先退出正在运行的程序，两个界面退出时处理的直播范围[有所不同](/guide/live#quit)。
 
 ## 本次运行的设置 {#overrides}

@@ -16,7 +16,7 @@ description: "从登录、设置标题和分区、连接 OBS 到开播，完成�
 
 :::tabs key:ui
 == 图形界面
-1. 运行 `arcana-world --gui` 打开窗口。
+1. 打开窗口：Windows 双击 `arcana-world-gui.exe`，其他系统运行 `arcana-world --gui`。
 2. 点顶栏「登录账号」，在「账号」页点「扫码登录」。
 3. 用哔哩哔哩手机 App 扫描二维码，在手机上确认。
 4. 核对窗口中显示的账号，点「保存并登录」。

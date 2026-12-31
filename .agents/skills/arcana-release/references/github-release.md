@@ -33,7 +33,7 @@ git ls-remote origin "refs/tags/$TAG" "refs/tags/$TAG^{}"
 
 每个平台与架构组合只发布一个 `arcana-world-<goos>-<goarch>` 压缩包，macOS 的 `goos` 是 `darwin`。另附 `checksums.txt`。GitHub 构建来源证明不计入下载附件。
 
-包内应有主程序、`LICENSE` 和 `libexec/` 下的 `arcana-world-gui`、`arcana-world-overlay`、`arcana-world-tts`、`arcana-world-overlay-gpui`。Windows 可执行文件带 `.exe`；macOS 精美浮层位于 `libexec/Arcana World Elegant Overlay.app/Contents/MacOS/`。Linux 另附 `extensions/gnome`，Windows 和 macOS 根目录另附双语 `看我.txt`。
+包内应有主程序、`LICENSE` 和 `libexec/` 下的 `arcana-world-gui`、`arcana-world-overlay`、`arcana-world-tts`、`arcana-world-overlay-gpui`。Windows 可执行文件带 `.exe`，根目录另有双击入口 `arcana-world-gui.exe`；macOS 精美浮层位于 `libexec/Arcana World Elegant Overlay.app/Contents/MacOS/`。Linux 另附 `extensions/gnome`，Windows 和 macOS 根目录另附双语 `看我.txt`。
 
 ## 检查 Release 状态与正文
 

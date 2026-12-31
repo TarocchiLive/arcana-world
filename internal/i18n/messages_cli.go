@@ -40,6 +40,7 @@ const (
 	CLIDefaultTUIUsage                Key = "cli.default_tui_usage"
 	CLIDefaultGUIUsage                Key = "cli.default_gui_usage"
 	CLIUIModeConflict                 Key = "cli.ui_mode_conflict"
+	CLIGUILauncherFailed              Key = "cli.gui_launcher_failed"
 	CLIDefaultUISaved                 Key = "cli.default_ui_saved"
 	CLIWebSocketAddrUsage             Key = "cli.websocket_addr_usage"
 )

@@ -25,8 +25,7 @@ description: "在 Windows、macOS 和 Linux 上安装、首次启动、升级和
 ```text [Windows]
 1. 新建文件夹，例如 D:\arcana-world。
 2. 右键压缩包 →「全部解压缩」，解压到该文件夹。
-3. 在该文件夹中右键选择「在终端中打开」，运行：
-   .\arcana-world.exe --gui
+3. 双击 arcana-world-gui.exe 打开图形界面。
 ```
 
 ```sh [macOS]
@@ -92,7 +91,9 @@ xattr -dr com.apple.quarantine .
 
 ## 首次启动 {#first-launch}
 
-不带参数首次启动（包括双击）会进入[终端界面](/guide/terminal)。想以后直接打开图形界面，先退出程序，再运行一次：
+Windows 上双击 `arcana-world-gui.exe` 始终打开图形界面，可以右键为它创建桌面快捷方式。
+
+直接运行主程序 `arcana-world`，首次会进入[终端界面](/guide/terminal)。想让它以后也打开图形界面，先退出程序，再运行一次：
 
 ::: code-group
 
@@ -110,7 +111,7 @@ arcana-world --default-gui
 
 :::
 
-命令保存选择后退出，之后双击或不带参数启动都会打开图形界面。改回终端界面用 `--default-tui`。两个界面共用账号和设置。
+命令保存选择后退出，之后不带参数启动主程序会打开图形界面。改回终端界面用 `--default-tui`。两个界面共用账号和设置。
 
 接下来：[第一次开播](/guide/start)。
 

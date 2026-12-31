@@ -1,13 +1,9 @@
-解压后保留 libexec 文件夹。在解压目录打开 PowerShell，选择一种界面：
+请先完整解压压缩包，并保留 libexec 文件夹。
 
-.\arcana-world.exe --gui    # 图形界面
-.\arcana-world.exe --tui    # 终端界面
+双击 arcana-world-gui.exe    打开图形界面
+双击 arcana-world.exe        打开终端界面
 
-完全退出应用后，运行 .\arcana-world.exe --default-gui 将图形界面设为默认。
+Extract the whole archive first and keep the libexec folder.
 
-Keep the libexec folder. Open PowerShell in the extracted folder and run:
-
-.\arcana-world.exe --gui    # Graphical interface
-.\arcana-world.exe --tui    # Terminal interface
-
-Quit the app, then run .\arcana-world.exe --default-gui to make the GUI the default.
+Double-click arcana-world-gui.exe    Graphical interface
+Double-click arcana-world.exe        Terminal interface

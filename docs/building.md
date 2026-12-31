@@ -72,7 +72,7 @@ Linux 桌面入口和图标生成在 `bin/share/`。把主程序加入 `PATH`，
 
 ### 原生图形界面
 
-Go 主程序静态链接 Rust 托盘库；窗口是独立进程。`make gui` 在 Linux 默认使用系统运行库。`GPUI_SYSTEM_RUNTIME=0` 强制打包便携运行库，`1` 使用系统库。仅在可信的自动化环境中用 `GPUI_DRIVER_BUILD=1` 开启发行模式驱动。
+Go 主程序静态链接 Rust 托盘库；窗口是独立进程。Windows 还会生成双击入口 `arcana-world-gui.exe`，由它以 `--gui` 启动同目录的主程序。`make gui` 在 Linux 默认使用系统运行库。`GPUI_SYSTEM_RUNTIME=0` 强制打包便携运行库，`1` 使用系统库。仅在可信的自动化环境中用 `GPUI_DRIVER_BUILD=1` 开启发行模式驱动。
 
 ### 浮层
 

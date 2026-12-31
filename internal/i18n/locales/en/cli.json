@@ -35,6 +35,7 @@
   "cli.help_usage": "Show help",
   "cli.invalid_arguments": "invalid arguments; use --help for usage",
   "cli.language_usage": "Display language: auto, zh-CN, en",
+  "cli.gui_launcher_failed": "Could not open the graphical interface. Extract the whole archive first, and keep arcana-world.exe and libexec in the same folder.\n\n%s",
   "cli.license": "GPL-3.0-only",
   "cli.positional_arguments_unsupported": "positional arguments are not supported; use --help for usage",
   "cli.version_usage": "Show version and license",

@@ -41,11 +41,14 @@ fi
       ;;
     windows)
       # 图标和清单分别由项目和 GPUI 提供，检查最终 PE 的合并资源表。
-      for binary in ./bin/arcana-world.exe ./bin/libexec/arcana-world-gui.exe "$overlay"; do
+      for binary in ./bin/arcana-world.exe ./bin/arcana-world-gui.exe ./bin/libexec/arcana-world-gui.exe "$overlay"; do
         resources="$("${GUI_CC%/*}/llvm-readobj.exe" --coff-resources "$binary" | grep 'Type:')"
         grep -F 'GROUP_ICON (ID 14)' <<< "$resources"
         grep -F 'MANIFEST (ID 24)' <<< "$resources"
       done
+      "${GUI_CC%/*}/llvm-readobj.exe" --file-headers ./bin/arcana-world-gui.exe | grep -F IMAGE_SUBSYSTEM_WINDOWS_GUI
+      # 启动失败会弹窗等待确认，限时避免任务挂起。
+      PATH="$(cygpath -S)" "$(command -v timeout)" 60 ./bin/arcana-world-gui.exe --version
       export PATH="$(cygpath -S)"
       ;;
     linux)
@@ -70,6 +73,7 @@ if [[ "$GOOS" == linux ]]; then
   id=org.tarocchilive.arcana-world
   files+=(extensions/gnome "share/applications/$id.desktop" "share/icons/hicolor/256x256/apps/$id.png")
 else
+  if [[ "$GOOS" == windows ]]; then files+=(arcana-world-gui.exe); fi
   note=docs/看我.txt
   if [[ "$GOOS" == darwin ]]; then note=docs/看我-macos.txt; fi
   cp "$note" bin/看我.txt

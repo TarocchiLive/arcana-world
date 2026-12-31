@@ -36,7 +36,7 @@ check-rust: tts-graphs
 	cargo clippy --locked --workspace --all-targets -- -D warnings
 
 clean:
-	rm -f "$(OUT_DIR)/arcana-world" "$(OUT_DIR)/arcana-world.exe"
+	rm -f "$(OUT_DIR)/arcana-world" "$(OUT_DIR)/arcana-world.exe" "$(OUT_DIR)/arcana-world-gui.exe"
 	rm -f "$(OUT_DIR)/share/applications/org.tarocchilive.arcana-world.desktop" \
 		"$(OUT_DIR)/share/icons/hicolor/256x256/apps/org.tarocchilive.arcana-world.png"
 	rm -rf "$(OUT_DIR)/libexec"

@@ -142,7 +142,9 @@ description: "按现象排查登录、开播、弹幕、浮层、语音和启动
 
 ### 双击后打开的是终端界面 {#default-ui}
 
-首次启动默认进入终端界面。运行一次 `--default-gui` 即可[改为图形界面](/guide/install#first-launch)。
+Windows 上请双击 `arcana-world-gui.exe`，不要双击 `arcana-world.exe`。
+
+主程序首次启动默认进入终端界面。运行一次 `--default-gui` 即可[改为图形界面](/guide/install#first-launch)。
 
 ### 图形界面打不开 {#gui}
 

@@ -62,8 +62,8 @@ for language, filename in (("zh", "CHANGELOG.md"), ("en", "CHANGELOG.en.md")):
         start = (
             "## 快速开始\n\n"
             "1. 解压到新目录，保留 `libexec` 文件夹。\n"
-            "2. 在解压目录打开终端。macOS 用户确认来源可信后，先运行 `xattr -dr com.apple.quarantine .`。\n"
-            "3. Windows 运行 `.\\arcana-world.exe`，Linux 和 macOS 运行 `./arcana-world`。加 `--gui` 打开图形界面。"
+            "2. Windows 双击 `arcana-world-gui.exe` 打开图形界面，双击 `arcana-world.exe` 使用终端界面。\n"
+            "3. Linux 和 macOS 在解压目录打开终端，运行 `./arcana-world --gui`。macOS 用户确认来源可信后，先运行 `xattr -dr com.apple.quarantine .`。"
         )
         updates = "## 本次更新"
         compare = f"查看 {previous} → {tag} 的完整差异"
@@ -76,8 +76,8 @@ for language, filename in (("zh", "CHANGELOG.md"), ("en", "CHANGELOG.en.md")):
         start = (
             "## Quick start\n\n"
             "1. Extract the archive into a new folder and keep `libexec` in place.\n"
-            "2. Open a terminal there. On macOS, verify the source and run `xattr -dr com.apple.quarantine .` first.\n"
-            "3. Run `.\\arcana-world.exe` on Windows or `./arcana-world` on Linux and macOS. Add `--gui` to open the GUI."
+            "2. On Windows, double-click `arcana-world-gui.exe` for the GUI or `arcana-world.exe` for the terminal interface.\n"
+            "3. On Linux and macOS, open a terminal there and run `./arcana-world --gui`. On macOS, verify the source and run `xattr -dr com.apple.quarantine .` first."
         )
         updates = "## What's changed"
         compare = f"Compare {previous} → {tag}"

@@ -105,7 +105,7 @@ build_overlay() {
 build_host() {
   cargo build --release --locked -p arcana-tray
 
-  local flags="'$CARGO_TARGET_DIR/release/libarcana_tray.a'"
+  local res flags="'$CARGO_TARGET_DIR/release/libarcana_tray.a'"
   case "$GOOS" in
     darwin)
       flags+=" -Wl,-dead_strip -framework AppKit -framework Foundation -framework CoreFoundation -framework CoreGraphics -lobjc -liconv"
@@ -116,7 +116,7 @@ build_host() {
       ;;
     windows)
       flags+=" -Wl,--gc-sections --unwindlib=libunwind -static-libgcc -lntdll -luserenv -lws2_32 -lbcrypt -lshell32 -lole32 -ladvapi32"
-      local res="$CARGO_TARGET_DIR/release/arcana-world.res"
+      res="$CARGO_TARGET_DIR/release/arcana-world.res"
       windres -O res -DARCANA_TRAY_HOST -I crates/icons -i crates/icons/arcana-world.rc -o "$res"
       flags+=" '$res'"
       ;;
@@ -129,6 +129,11 @@ build_host() {
     CGO_ENABLED=1 go test "${args[@]}" -ldflags="$link_flags" ./cmd/arcana-world ./internal/desktop
   else
     build_go arcana-world "$out_dir/arcana-world$suffix" 1 nativegui "$host_ldflags $link_flags"
+    if [[ "$GOOS" == windows ]]; then
+      # 双击入口不带控制台，与主程序共用图标和清单。
+      build_go arcana-world-gui "$out_dir/arcana-world-gui.exe" 1 '' \
+        "$ldflags -H=windowsgui -linkmode=external \"-extldflags=--unwindlib=libunwind -static-libgcc '$res'\""
+    fi
   fi
 }
 
