@@ -44,7 +44,7 @@ runs:
         mkdir -p "$root"
         curl --fail --location --retry 3 "https://github.com/mstorsjo/llvm-mingw/releases/download/20250709/$name.zip" -o "$root/compiler.zip"
         printf '%s  %s\n' "$digest" "$root/compiler.zip" | sha256sum --check --strict
-        unzip -q "$root/compiler.zip" -d "$root"
+        7z x -y -bso0 -bsp0 "-o$(cygpath -m "$root")" "$(cygpath -m "$root/compiler.zip")"
         target=x86_64
         if [[ "$GOARCH" == arm64 ]]; then target=aarch64; fi
         prefix="$(cygpath -m "$root/$name/bin")"
