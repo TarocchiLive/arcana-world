@@ -17,6 +17,7 @@ import (
 	"arcana-world/internal/journal"
 	"arcana-world/internal/overlay/style"
 	"arcana-world/internal/presentation"
+	"arcana-world/internal/tray"
 	"arcana-world/internal/tts/models"
 	"arcana-world/internal/tts/provider"
 )
@@ -203,6 +204,38 @@ func (b *backend) finishVoice(job *backgroundJob) *wire.Push {
 		done.Outputs = b.outputsSnapshot()
 	}
 	return &wire.Push{Notice: presentation.PlainText(journal.Redact(notice), 512), Body: &wire.Push_Job{Job: done}}
+}
+
+// 托盘命令没有对应的窗口请求，结果以推送返回。成功时状态变化本身就是反馈。
+func (b *backend) trayCommand(ctx context.Context, action tray.Event) *wire.Push {
+	if action == tray.ConnectOBS {
+		push := &wire.Push{}
+		if err := b.connectOBS(ctx, true, &wire.Reply{}); err != nil {
+			logger.Warn("tray command failed", "action", "connect_obs", "err", err)
+			push.Notice = errorText(err)
+		}
+		return push
+	}
+	b.overlayPreview = b.feed.Status().Preview
+	var err error
+	if action == tray.ToggleVoice {
+		if b.options.TTS == nil {
+			b.voiceEnabled = !b.voiceEnabled
+		}
+	} else if b.options.Overlay == nil {
+		cfg := b.store.Config()
+		cfg.Overlay.Enabled = !cfg.Overlay.Enabled
+		err = b.store.SaveConfig(cfg)
+	}
+	if err == nil {
+		err = b.syncFeed()
+	}
+	push := &wire.Push{Body: &wire.Push_Outputs{Outputs: b.outputsSnapshot()}}
+	if err != nil {
+		logger.Warn("tray command failed", "action", "toggle_output", "err", err)
+		push.Notice = errorText(err)
+	}
+	return push
 }
 
 func (b *backend) outputCommand(ctx context.Context, req *wire.Request, out *wire.Reply) error {

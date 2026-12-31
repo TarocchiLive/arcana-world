@@ -225,7 +225,7 @@ func (b *backend) serve(parent context.Context, t *tray.Tray, events <-chan tray
 	s := &session{ctx: ctx, b: b, replies: make(chan outgoing, 4),
 		progress: make(chan *wire.Job, 1), obsChanged: make(chan struct{}, 1),
 		jobs: make(map[uint64]*backgroundJob), finished: make(chan *backgroundJob, 2)}
-	d := desktop{session: s, tray: t, live: -1, state: new(wire.WindowState),
+	d := desktop{session: s, tray: t, state: new(wire.WindowState),
 		recovery: process.Retry{Limit: 4, Delay: time.Second}}
 	defer func() {
 		cancel()

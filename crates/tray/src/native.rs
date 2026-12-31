@@ -2,7 +2,9 @@ use super::{Commands, Events, Language, Mailbox, MenuState, Service, TrayEvent};
 use std::sync::Arc;
 use tray_icon::{
     Icon, TrayIcon, TrayIconBuilder, TrayIconEvent,
-    menu::{self, ContextMenu, MenuEvent, MenuEventHandler, MenuItem},
+    menu::{
+        self, CheckMenuItem, ContextMenu, MenuEvent, MenuEventHandler, MenuItem, PredefinedMenuItem,
+    },
 };
 
 pub(super) struct Tray {
@@ -16,9 +18,15 @@ pub(super) struct Tray {
 
 struct Items {
     status: MenuItem,
+    obs: MenuItem,
+    overlay: CheckMenuItem,
+    voice: CheckMenuItem,
+    silence: MenuItem,
     action: MenuItem,
     state: MenuState,
 }
+
+const ROOM: &str = "arcana.room.";
 
 impl Items {
     fn build(state: MenuState, language: Language) -> Result<(Self, Box<dyn ContextMenu>), String> {
@@ -28,9 +36,38 @@ impl Items {
         } else {
             "arcana.enter"
         };
-        let action = MenuItem::with_id(id, language.action(state.lite), state.enabled, None);
+        let action = MenuItem::with_id(id, language.action(state.lite), state.switchable, None);
+        // 房间号随菜单标识传给回调，换房时重建菜单。
+        let room = MenuItem::with_id(
+            format!("{ROOM}{}", state.room),
+            language.room(),
+            state.room != 0,
+            None,
+        );
+        let obs = MenuItem::with_id("arcana.obs", language.obs(), state.can_connect(), None);
+        let overlay = CheckMenuItem::with_id(
+            "arcana.overlay",
+            language.overlay(),
+            state.can_toggle_overlay(),
+            state.overlay,
+            None,
+        );
+        let voice = CheckMenuItem::with_id(
+            "arcana.voice",
+            language.voice(),
+            state.can_toggle_voice(),
+            state.voice,
+            None,
+        );
+        let silence = MenuItem::with_id("arcana.silence", language.silence(), state.voice, None);
         let quit = MenuItem::with_id("arcana.quit", language.quit(), true, None);
-        let items: [&dyn menu::IsMenuItem; 3] = [&status, &action, &quit];
+        let (outputs, session) = (
+            PredefinedMenuItem::separator(),
+            PredefinedMenuItem::separator(),
+        );
+        let items: [&dyn menu::IsMenuItem; 10] = [
+            &status, &room, &obs, &outputs, &overlay, &voice, &silence, &session, &action, &quit,
+        ];
         // macOS 顶层菜单只接受子菜单，直接用子菜单本身作为弹出上下文。
         #[cfg(target_os = "macos")]
         let menu = menu::Submenu::with_items("Arcana World", true, &items);
@@ -40,6 +77,10 @@ impl Items {
         Ok((
             Self {
                 status,
+                obs,
+                overlay,
+                voice,
+                silence,
                 action,
                 state,
             },
@@ -74,7 +115,16 @@ impl Tray {
                 "arcana.enter" => TrayEvent::Enter,
                 "arcana.restore" => TrayEvent::Restore,
                 "arcana.quit" => TrayEvent::Quit,
-                _ => return,
+                "arcana.obs" => TrayEvent::ConnectObs,
+                "arcana.overlay" => TrayEvent::ToggleOverlay,
+                "arcana.voice" => TrayEvent::ToggleVoice,
+                "arcana.silence" => TrayEvent::Silence,
+                id => {
+                    if let Some(room) = id.strip_prefix(ROOM).and_then(|id| id.parse().ok()) {
+                        crate::open_room(room);
+                    }
+                    return;
+                }
             };
             sender.send(event);
         })));
@@ -122,14 +172,20 @@ impl Tray {
     }
 
     fn update(&mut self, state: MenuState) -> bool {
-        if state.lite == self.items.state.lite {
-            if state.live != self.items.state.live {
-                self.items.status.set_text(self.language.status(state.live));
+        let items = &mut self.items;
+        if state.lite == items.state.lite && state.room == items.state.room {
+            if state.live != items.state.live {
+                items.status.set_text(self.language.status(state.live));
             }
-            if state.enabled != self.items.state.enabled {
-                self.items.action.set_enabled(state.enabled);
-            }
-            self.items.state = state;
+            items.action.set_enabled(state.switchable);
+            items.obs.set_enabled(state.can_connect());
+            items.overlay.set_enabled(state.can_toggle_overlay());
+            items.voice.set_enabled(state.can_toggle_voice());
+            items.silence.set_enabled(state.voice);
+            // 系统会在点击时自行翻转勾选，始终以宿主状态覆盖。
+            items.overlay.set_checked(state.overlay);
+            items.voice.set_checked(state.voice);
+            items.state = state;
         } else {
             match Items::build(state, self.language) {
                 Ok((items, menu)) => {

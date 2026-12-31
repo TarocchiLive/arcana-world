@@ -433,7 +433,7 @@ pub struct Push {
     pub generation: u64,
     #[prost(string, tag="2")]
     pub notice: ::prost::alloc::string::String,
-    #[prost(oneof="push::Body", tags="10, 11, 12, 13, 14, 15, 16, 17, 18, 19")]
+    #[prost(oneof="push::Body", tags="10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20")]
     pub body: ::core::option::Option<push::Body>,
 }
 /// Nested message and enum types in `Push`.
@@ -460,6 +460,9 @@ pub mod push {
         EnterLite(super::Unit),
         #[prost(message, tag="19")]
         RequestQuit(super::Unit),
+        /// 托盘切换输出后的已保存状态
+        #[prost(message, tag="20")]
+        Outputs(::prost::alloc::boxed::Box<super::Outputs>),
     }
 }
 #[derive(Clone, PartialEq, ::prost::Message)]

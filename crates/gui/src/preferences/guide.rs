@@ -424,6 +424,8 @@ Choose Stop playback and clear queue to stop the current message immediately. To
 
 点窗口关闭按钮会退出程序。要保留直播和输出，请先保存修改，再点左上角 Arcana World 旁的「轻量模式」图标。主窗口关闭，未保存的编辑会丢弃。从系统托盘选择「恢复主窗口」可返回直播台。托盘不可用时，主窗口会保持打开。
 
+托盘菜单还可以打开直播间网页、连接 OBS、开关桌面浮层和语音播报，以及停止播放并清空队列。
+
 在「账号」中用哔哩哔哩手机客户端扫码并确认登录。核对昵称与 UID 后再使用该账号。二维码过期时重新发起登录；不要分享二维码、验证链接、登录凭据或推流密钥。登录失效时请重新扫码。
 
 界面不会显示已保存的登录 Cookie 或 OBS 密码。推流密钥只在主动查看时显示。切换或删除当前账号前，程序会检查并清理旧账号的直播状态，确认提示会说明影响。不要在身份切换进行中重复提交操作。移除只会删除本机登录信息，不会注销 B 站账号。
@@ -435,6 +437,8 @@ Choose Stop playback and clear queue to stop the current message immediately. To
 备份前请完全退出程序，复制用户目录下的 .arcana/world 文件夹。使用 --config-dir 时请备份实际指定的目录。系统密码库中的登录信息不会随目录迁移，更换电脑后需重新扫码。请勿公开备份文件。", "The native window runs locally and needs no browser or panel access token. See --help for startup options.
 
 Closing the window quits the app. To keep the broadcast and outputs running, save your changes and select the Lite Mode icon next to Arcana World at the top left. This closes the window and discards unsaved edits. Choose Restore Main Window from the system tray to return to Studio. If the tray is unavailable, the window stays open.
+
+The tray menu can also open your live room page, connect OBS, turn the overlay and speech on or off, and stop playback and clear the queue.
 
 Scan with the Bilibili app under Accounts. Check the name and UID before signing in. If the QR code or session expires, scan again. Never share QR codes, verification links, credentials or stream keys.
 

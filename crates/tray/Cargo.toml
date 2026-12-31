@@ -10,6 +10,7 @@ publish.workspace = true
 crate-type = ["staticlib"]
 
 [dependencies]
+open = "5.4.5"
 png = "0.18"
 
 [target.'cfg(target_os = "linux")'.dependencies]

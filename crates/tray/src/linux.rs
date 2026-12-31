@@ -1,5 +1,8 @@
 use super::{Events, Language, Mailbox, MenuState, Service, TrayEvent};
-use ksni::{TrayMethods, menu::StandardItem};
+use ksni::{
+    MenuItem, TrayMethods,
+    menu::{CheckmarkItem, StandardItem},
+};
 use std::{sync::Arc, time::Duration};
 use tokio::{runtime::Builder, sync::Notify, time::timeout};
 
@@ -28,6 +31,27 @@ struct Item {
 }
 
 impl Item {
+    fn action(label: &str, enabled: bool, event: TrayEvent) -> MenuItem<Self> {
+        StandardItem {
+            label: label.into(),
+            enabled,
+            activate: Box::new(move |item: &mut Self, _| item.events.send(event)),
+            ..Default::default()
+        }
+        .into()
+    }
+
+    fn check(label: &str, enabled: bool, checked: bool, event: TrayEvent) -> MenuItem<Self> {
+        CheckmarkItem {
+            label: label.into(),
+            enabled,
+            checked,
+            activate: Box::new(move |item: &mut Self, _| item.events.send(event)),
+            ..Default::default()
+        }
+        .into()
+    }
+
     fn report(&self, available: bool) {
         self.available.set(Some(available));
         self.events.send(TrayEvent::Availability(available));
@@ -59,35 +83,44 @@ impl ksni::Tray for Item {
     }
 
     fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
-        let action = if self.state.lite {
+        let (state, language) = (self.state, self.language);
+        let switch = if state.lite {
             TrayEvent::Restore
         } else {
             TrayEvent::Enter
         };
         vec![
             StandardItem {
-                label: self.language.status(self.state.live).into(),
+                label: language.status(state.live).into(),
                 enabled: false,
                 ..Default::default()
             }
             .into(),
             StandardItem {
-                label: self.language.action(self.state.lite).into(),
-                enabled: self.state.enabled,
-                activate: Box::new(move |item: &mut Self, _| {
-                    item.events.send(action);
-                }),
+                label: language.room().into(),
+                enabled: state.room != 0,
+                activate: Box::new(|item: &mut Self, _| crate::open_room(item.state.room)),
                 ..Default::default()
             }
             .into(),
-            StandardItem {
-                label: self.language.quit().into(),
-                activate: Box::new(|item: &mut Self, _| {
-                    item.events.send(TrayEvent::Quit);
-                }),
-                ..Default::default()
-            }
-            .into(),
+            Self::action(language.obs(), state.can_connect(), TrayEvent::ConnectObs),
+            MenuItem::Separator,
+            Self::check(
+                language.overlay(),
+                state.can_toggle_overlay(),
+                state.overlay,
+                TrayEvent::ToggleOverlay,
+            ),
+            Self::check(
+                language.voice(),
+                state.can_toggle_voice(),
+                state.voice,
+                TrayEvent::ToggleVoice,
+            ),
+            Self::action(language.silence(), state.voice, TrayEvent::Silence),
+            MenuItem::Separator,
+            Self::action(language.action(state.lite), state.switchable, switch),
+            Self::action(language.quit(), true, TrayEvent::Quit),
         ]
     }
 

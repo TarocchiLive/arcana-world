@@ -1,7 +1,7 @@
 //! Go 独占句柄的所有权。run 在初始线程执行，stop 唤醒两端；
 //! 等 run 返回、所有调用方退出后，destroy 才收回 Box 和平台资源。
 
-use super::Service;
+use super::{MenuState, Service};
 
 #[unsafe(no_mangle)]
 pub extern "C" fn arcana_tray_create() -> Box<Service> {
@@ -14,8 +14,8 @@ pub extern "C" fn arcana_tray_run(service: &Service, english: bool) {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn arcana_tray_set(service: &Service, live: i32, lite: bool, enabled: bool) {
-    service.set(live, lite, enabled);
+pub extern "C" fn arcana_tray_set(service: &Service, menu: MenuState) {
+    service.set(menu);
 }
 
 #[unsafe(no_mangle)]

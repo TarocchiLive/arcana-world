@@ -22,6 +22,7 @@ proto:
 		--prost_opt=boxed=.native.HostFrame.body.launch \
 		--prost_opt=boxed=.native.HostFrame.body.reply \
 		--prost_opt=boxed=.native.Push.body.job \
+		--prost_opt=boxed=.native.Push.body.outputs \
 		--prost_out=crates/bridge/src protocol/*.proto
 
 overlay-demo:

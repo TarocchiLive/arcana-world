@@ -49,12 +49,32 @@ impl Language {
         if self.0 { en } else { zh }
     }
 
-    fn status(self, live: Option<bool>) -> &'static str {
+    fn status(self, live: i32) -> &'static str {
         match live {
-            Some(true) => self.tr("直播中", "LIVE"),
-            Some(false) => self.tr("未开播", "Off air"),
-            None => self.tr("直播状态未知", "Live status unknown"),
+            1 => self.tr("未开播", "Off air"),
+            2 => self.tr("直播中", "LIVE"),
+            _ => self.tr("直播状态未知", "Live status unknown"),
         }
+    }
+
+    fn room(self) -> &'static str {
+        self.tr("打开直播间网页", "Open Live Room Page")
+    }
+
+    fn obs(self) -> &'static str {
+        self.tr("连接 OBS", "Connect OBS")
+    }
+
+    fn overlay(self) -> &'static str {
+        self.tr("桌面浮层", "Desktop Overlay")
+    }
+
+    fn voice(self) -> &'static str {
+        self.tr("语音播报", "Speech")
+    }
+
+    fn silence(self) -> &'static str {
+        self.tr("停止播放并清空队列", "Stop Playback and Clear Queue")
     }
 
     fn action(self, lite: bool) -> &'static str {
@@ -70,11 +90,41 @@ impl Language {
     }
 }
 
+// 与 tray.h 中的 ArcanaTrayMenu 布局一致。
+#[repr(C)]
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
-struct MenuState {
-    live: Option<bool>,
+pub struct MenuState {
+    room: i64,
+    live: i32,
     lite: bool,
-    enabled: bool,
+    switchable: bool,
+    ready: bool,
+    obs: bool,
+    overlay: bool,
+    overlay_locked: bool,
+    voice: bool,
+    voice_locked: bool,
+}
+
+impl MenuState {
+    fn can_connect(self) -> bool {
+        self.ready && !self.obs
+    }
+
+    fn can_toggle_overlay(self) -> bool {
+        self.ready && !self.overlay_locked
+    }
+
+    fn can_toggle_voice(self) -> bool {
+        self.ready && !self.voice_locked
+    }
+}
+
+// 直接在本机打开网页，不占用业务命令；浏览器与常驻宿主脱离。
+fn open_room(room: i64) {
+    if let Err(err) = open::that_detached(format!("https://live.bilibili.com/{room}")) {
+        eprintln!("Arcana World: cannot open live room: {err}");
+    }
 }
 
 #[derive(Default)]
@@ -95,12 +145,17 @@ enum TrayEvent {
     Restore,
     Quit,
     Availability(bool),
+    ToggleOverlay,
+    ToggleVoice,
+    Silence,
+    ConnectObs,
 }
 
 // 菜单切换是目标状态，探测结果只保留最新值。退出优先且不与这两者争抢容量。
 #[derive(Default)]
 struct Events {
     switch: Option<TrayEvent>,
+    action: Option<TrayEvent>,
     availability: Option<bool>,
     quit: bool,
 }
@@ -139,10 +194,19 @@ impl Mailbox<Events> {
             TrayEvent::Quit => {
                 events.quit = true;
                 events.switch = None;
+                events.action = None;
             }
             TrayEvent::Enter | TrayEvent::Restore => {
                 if !events.quit {
                     events.switch = Some(event);
+                }
+            }
+            TrayEvent::ToggleOverlay
+            | TrayEvent::ToggleVoice
+            | TrayEvent::Silence
+            | TrayEvent::ConnectObs => {
+                if !events.quit {
+                    events.action = Some(event);
                 }
             }
         }
@@ -159,7 +223,7 @@ impl Mailbox<Events> {
             if let Some(value) = events.availability.take() {
                 return Some(TrayEvent::Availability(value));
             }
-            if let Some(event) = events.switch.take() {
+            if let Some(event) = events.switch.take().or_else(|| events.action.take()) {
                 return Some(event);
             }
             guard = self.ready.wait(guard).unwrap();
@@ -222,18 +286,8 @@ impl Service {
         }
     }
 
-    fn set(&self, live: i32, lite: bool, enabled: bool) {
-        self.update(|commands| {
-            commands.menu = Some(MenuState {
-                live: match live {
-                    0 => Some(false),
-                    1 => Some(true),
-                    _ => None,
-                },
-                lite,
-                enabled,
-            });
-        });
+    fn set(&self, menu: MenuState) {
+        self.update(|commands| commands.menu = Some(menu));
     }
 
     fn probe(&self) {
@@ -248,6 +302,10 @@ impl Service {
             Some(TrayEvent::Quit) => 3,
             Some(TrayEvent::Availability(true)) => 4,
             Some(TrayEvent::Availability(false)) => 5,
+            Some(TrayEvent::ToggleOverlay) => 6,
+            Some(TrayEvent::ToggleVoice) => 7,
+            Some(TrayEvent::Silence) => 8,
+            Some(TrayEvent::ConnectObs) => 9,
         }
     }
 

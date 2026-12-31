@@ -42,7 +42,9 @@ type desktop struct {
 	window                              *windowProcess
 	state                               *wire.WindowState
 	generation, sequence                uint64
-	live                                int
+	menu                                tray.Menu  // 由回执和推送更新的房间与输出状态。
+	action                              tray.Event // 等待执行的托盘命令，0 表示没有。
+	acting                              bool       // 托盘命令正在执行，期间禁用菜单项并在结束后校正勾选。
 	controlled, available               bool
 	phase                               desktopPhase
 	intent                              intent
@@ -98,14 +100,22 @@ func (d *desktop) run(events <-chan tray.Event) error {
 		var finished <-chan *backgroundJob
 		if d.active == nil && (d.window == nil || d.window.phase == visible || d.window.phase == detached) {
 			// 交接窗口时不插入收尾，任务结果留到新窗口取得快照之后。
-			finished = d.finished
+			if d.action != 0 {
+				d.runAction()
+			} else {
+				finished = d.finished
+			}
 		}
 		enabled := d.phase == lite || d.phase == recovering
 		if p := d.window; p != nil {
 			requests = p.requests
 			enabled = p.phase == visible
 		}
-		d.tray.Update(tray.Menu{Live: d.live, Lite: d.window == nil, Enabled: d.available && enabled && d.intent == stay})
+		enabled = enabled && d.intent == stay
+		menu := d.menu
+		menu.Lite, menu.Switchable = d.window == nil, d.available && enabled
+		menu.Ready, menu.OBS = enabled && d.action == 0 && !d.acting, d.b.obsSnapshot().Connected
+		d.tray.Update(menu)
 		select {
 		case <-d.ctx.Done():
 			return nil
@@ -147,6 +157,7 @@ func (d *desktop) run(events <-chan tray.Event) error {
 		case out := <-d.replies:
 			if push := out.frame.GetPush(); push != nil {
 				if out.done {
+					d.acting = false
 					d.advance()
 				}
 				d.notify(push)
@@ -180,6 +191,25 @@ func (d *desktop) run(events <-chan tray.Event) error {
 		}
 	}
 	return nil
+}
+
+// 托盘命令与窗口命令共用单飞队列，读写配置时不会和窗口保存交错。
+func (d *desktop) runAction() {
+	action := d.action
+	d.action, d.acting = 0, true
+	d.execute(nil, func(ctx context.Context) *wire.HostFrame { return pushFrame(d.b.trayCommand(ctx, action)) })
+}
+
+func (d *desktop) setOutputs(o *wire.Outputs) {
+	if o == nil {
+		return
+	}
+	d.menu.Overlay, d.menu.OverlayLocked = o.Overlay.Enabled, o.OverlayLocked
+	d.menu.Voice, d.menu.VoiceLocked = o.Voice.Enabled, o.VoiceLocked
+	// 轻量模式下待保存的拖动草稿不能把开关改回交接时的状态。
+	if draft := d.state.Outputs; draft != nil {
+		draft.Overlay.Enabled, draft.Voice.Enabled = o.Overlay.Enabled, o.Voice.Enabled
+	}
 }
 
 func (d *desktop) probeTray() {
@@ -305,6 +335,10 @@ func (d *desktop) trayEvent(event tray.Event) {
 			d.recovery.Reset()
 			d.intent = max(d.intent, restore)
 		}
+	case tray.ToggleOverlay, tray.ToggleVoice, tray.ConnectOBS:
+		d.action = event
+	case tray.Silence:
+		d.b.feed.InterruptVoice()
 	case tray.Quit:
 		// 请求退出可能和最后一帧交错；窗口交接成功后仍须恢复确认停播。
 		if !attached || p.phase == probing || p.phase == releasing || p.phase == awaitingSnapshot {
@@ -319,14 +353,15 @@ func (d *desktop) trayEvent(event tray.Event) {
 func (d *desktop) confirm(reply *wire.Reply) {
 	state, request := reply.State, d.active.request
 	if d.generation != reply.Generation || state.RoomCleared {
-		d.live = -1
+		d.menu.Room, d.menu.Live = 0, tray.LiveUnknown
 		d.lastDrop = nil
 	}
+	d.setOutputs(state.Outputs)
 	d.generation, d.controlled = reply.Generation, state.ExitControlsLive
 	if state.Room != nil {
-		d.live = 0
+		d.menu.Room, d.menu.Live = state.Room.Id, tray.OffAir
 		if state.Room.Live {
-			d.live = 1
+			d.menu.Live = tray.Live
 		}
 	}
 	if d.window != nil {
@@ -414,6 +449,7 @@ func (d *desktop) notify(p *wire.Push) {
 	if p.Generation != 0 && p.Generation != d.generation {
 		return
 	}
+	d.setOutputs(p.GetOutputs())
 	// 松手可能与交接帧交错。窗口已保存时快照不再携带对应解锁号。
 	if moved := p.GetOverlayMoved(); moved != nil {
 		d.lastDrop = moved

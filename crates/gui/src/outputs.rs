@@ -288,6 +288,18 @@ impl Shell {
         cx.notify();
     }
 
+    pub(super) fn sync_outputs(
+        &mut self,
+        data: api::Outputs,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // 关闭浮层会同时结束示例预览。
+        self.outputs.preview &= data.overlay.as_ref().is_some_and(|overlay| overlay.enabled);
+        self.outputs.replace(data, false, window, cx);
+        cx.notify();
+    }
+
     pub(super) fn apply_outputs(
         &mut self,
         action: Action,

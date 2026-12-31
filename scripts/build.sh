@@ -115,7 +115,7 @@ build_host() {
       flags+=" -Wl,--gc-sections -static-libgcc -ldl -lpthread -lm"
       ;;
     windows)
-      flags+=" -Wl,--gc-sections --unwindlib=libunwind -static-libgcc -lntdll -luserenv -lws2_32 -lbcrypt"
+      flags+=" -Wl,--gc-sections --unwindlib=libunwind -static-libgcc -lntdll -luserenv -lws2_32 -lbcrypt -lshell32 -lole32 -ladvapi32"
       local res="$CARGO_TARGET_DIR/release/arcana-world.res"
       windres -O res -DARCANA_TRAY_HOST -I crates/icons -i crates/icons/arcana-world.rc -o "$res"
       flags+=" '$res'"

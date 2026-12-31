@@ -152,6 +152,7 @@ message Push {
     bool tray_available = 17;
     Unit enter_lite = 18;
     Unit request_quit = 19;
+    Outputs outputs = 20;  // 托盘切换输出后的已保存状态
   }
 }
 message ChatPush { uint64 visit = 1; ChatFeed feed = 2; }  // visit 为 chat_visible 的请求号；0 只更新连接状态

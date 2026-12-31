@@ -131,6 +131,7 @@ impl Shell {
                 }
                 return;
             }
+            Some(push::Body::Outputs(outputs)) => self.sync_outputs(*outputs, window, cx),
             Some(push::Body::Update(update)) => {
                 self.preferences.update.restore(update.url, update.text);
                 cx.notify();
