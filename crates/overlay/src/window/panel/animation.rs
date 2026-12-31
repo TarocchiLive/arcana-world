@@ -58,10 +58,19 @@ impl Panel {
         }
         // 沿用较早的闹钟，滚动时不为每条消息排队创建后台定时器。
         if self.expiry_wake.as_ref().is_none_or(|(at, _)| *at > wake) {
-            let delay = (wake - jiff::Timestamp::now().as_millisecond()).max(0) as u64;
-            let timer = cx.background_executor().timer(Duration::from_millis(delay));
             let task = cx.spawn(async move |panel, cx| {
-                timer.await;
+                // 系统可将定时器推迟约一成时长，长等待会错过整段渐隐。提前醒来校准，
+                // 只在剩余时间很短时等到终点。
+                loop {
+                    let left = wake - jiff::Timestamp::now().as_millisecond();
+                    if left <= 0 {
+                        break;
+                    }
+                    let delay = if left > 100 { left * 9 / 10 } else { left };
+                    cx.background_executor()
+                        .timer(Duration::from_millis(delay as u64))
+                        .await;
+                }
                 let _ = panel.update(cx, |panel, cx| {
                     panel.expiry_wake = None;
                     cx.notify();
