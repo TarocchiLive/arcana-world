@@ -192,7 +192,23 @@ impl Shell {
             .w_full()
             .flex_none()
             .gap(px(18.))
-            .child(page_header(crate::tr("使用指南", "Guide"), ""))
+            .child(
+                page_header(crate::tr("使用指南", "Guide"), "").child(
+                    Button::new("open-docs")
+                        .link()
+                        .flex_none()
+                        .h(px(28.))
+                        .p_0()
+                        .text_size(px(14.))
+                        .label(crate::tr(
+                            "打开项目文档 ↗",
+                            "Open documentation (Chinese) ↗",
+                        ))
+                        .on_click(|_, _, cx| {
+                            crate::open_link(cx, "https://tarocchilive.github.io/arcana-world/")
+                        }),
+                ),
+            )
             .child(
                 row()
                     .items_start()
