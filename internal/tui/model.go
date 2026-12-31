@@ -19,7 +19,6 @@ import (
 	"arcana-world/internal/journal"
 	"arcana-world/internal/obs"
 	"arcana-world/internal/overlay"
-	"arcana-world/internal/presentation"
 	"arcana-world/internal/store"
 
 	"charm.land/bubbles/v2/textarea"
@@ -103,15 +102,13 @@ type Model struct {
 	obsOperation             int
 	session                  *app.Session
 	initialized              bool
-	overlay                  *overlayRuntime
-	tts                      *ttsRuntime
+	outputs                  outputsUI
+	voiceJob                 *voiceJob
+	tts                      ttsUI
 	ttsOverride              *bool
 	overlayEnabled           bool
 	overlayAppearancePreview *overlay.Config
 	overlaySettings          *overlaySettingsNavigation
-	overlayChat              overlayChatState
-	outputTemplates          *presentation.TemplateSet
-	templateLanguage         string
 	selection                *roomSelection
 	textSelection            *textSelection
 	cover                    *coverimage.Prepared
@@ -189,6 +186,8 @@ func New(ctx context.Context, s *store.Store, disk *journal.Log) (*Model, error)
 	in.CharLimit = 4096
 	m := &Model{ctx: ctx, store: s, config: cfg, client: c, journal: disk, obsClient: obs.NewClient(), width: 100, height: 32, input: in, status: i18n.T(i18n.TUIStatusReady), view: viewport.New(viewport.WithWidth(96), viewport.WithHeight(24))}
 	m.appDir = appDir
+	m.outputs.init(ctx)
+	m.syncVoiceProvider()
 	m.chatInput = textarea.New()
 	m.chatInput.SetVirtualCursor(false)
 	m.chatInput.Prompt = "› "
@@ -201,7 +200,6 @@ func New(ctx context.Context, s *store.Store, disk *journal.Log) (*Model, error)
 	m.session = app.New(s, m.obsClient, c)
 	m.openChat()
 	m.logCredentialStorage()
-	m.syncOutputTemplates()
 	m.syncWorkspace()
 	return m, nil
 }
@@ -210,14 +208,11 @@ func (m *Model) Init() tea.Cmd {
 		return nil
 	}
 	m.initialized = true
-	cmds := []tea.Cmd{m.watchOBS(), chatTickCmd()}
+	cmds := []tea.Cmd{m.watchOBS(), m.watchOutputs(), m.syncOutputs(), chatTickCmd()}
 	if !m.config.UpdateCheckDisabled {
 		cmds = append(cmds, m.checkUpdate(false))
 	}
 	cmds = append(cmds, tea.RequestBackgroundColor, m.syncShowcase(), m.notificationCommand(), m.pointerCommand(), m.initInlineImage())
-	if m.overlay != nil && m.overlayEnabled {
-		cmds = append(cmds, m.startOverlay())
-	}
 	if m.config.OBSAutoConnect {
 		cmds = append(cmds, m.connectOBS())
 	}
@@ -289,8 +284,8 @@ func (m *Model) safe(s string) string {
 
 // 业务轮询始终运行；仅可见状态变化时才使整页缓存失效。
 func (m *Model) updatePolling() tea.Cmd {
-	cmds := []tea.Cmd{m.updateChat(), m.updateTTS(), m.updateAudience()}
-	m.publishOverlay()
+	m.pollVoiceJob()
+	cmds := []tea.Cmd{m.updateChat(), m.syncOutputs(), m.updateAudience()}
 	if m.frame.base != "" && m.frame.poll == m.pollViewState() {
 		m.frame.reuse = true
 	} else {
@@ -305,7 +300,6 @@ func (m *Model) updatePolling() tea.Cmd {
 	return tea.Batch(append(cmds, m.notificationCommand())...)
 }
 func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
-	m.syncOutputTemplates()
 	// 原始终端输出已由 Bubble Tea 执行，不改变界面状态，也不再次设置指针。
 	switch msg.(type) {
 	case pointerRefreshMsg:
@@ -377,10 +371,6 @@ func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 	if _, ok := msg.(chatTick); ok {
 		return m, m.updatePolling()
 	}
-	if tick, ok := msg.(overlayPreviewTick); ok {
-		m.frame.reuse = m.frame.base != ""
-		return m, m.handleOverlayPreviewTick(tick)
-	}
 	// 输入和业务结果可能改变布局；只有无变化的轮询与装饰更新复用画面。
 	m.frame = renderFrame{}
 	if _, mouse := msg.(tea.MouseMsg); !mouse {
@@ -405,8 +395,7 @@ func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 	if m.clearDataOnExit {
 		return m, m.quitCommand()
 	}
-	defer m.publishOverlay()
-	defer m.syncTTS()
+	defer func() { cmd = tea.Batch(cmd, m.syncOutputs()) }()
 	switch msg := msg.(type) {
 	case uv.CellSizeEvent:
 		if msg.Width > 0 && msg.Height > 0 {
@@ -456,12 +445,11 @@ func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 			m.warn(i18n.T(i18n.TUIQROpenFailed) + msg.err.Error())
 		}
 		return m, nil
-	case overlayStartedMsg:
-		return m, m.handleOverlayStarted(msg)
-	case overlayStoppedMsg:
-		return m, m.handleOverlayStopped(msg)
-	case ttsEventsMsg:
-		return m, m.handleTTSEvents(msg)
+	case outputsAppliedMsg:
+		m.handleOutputsApplied(msg)
+		return m, nil
+	case outputEventMsg:
+		return m, m.handleOutputEvent(msg)
 	case chatPageMsg:
 		return m, m.applyChatPage(msg)
 	case chatHistoryMsg:
@@ -538,7 +526,7 @@ func (m *Model) Update(msg tea.Msg) (model tea.Model, cmd tea.Cmd) {
 				m.qrText = ""
 				m.faceURL = ""
 				m.progressStatus(i18n.T(i18n.TUIStatusCancelRequested))
-				m.clearOverlayAppearancePreview()
+				m.overlayAppearancePreview = nil
 				if m.overlaySettings != nil {
 					return m, m.showOverlaySettings()
 				}
@@ -717,7 +705,7 @@ func (m *Model) modalKey(msg tea.KeyPressMsg) tea.Cmd {
 			}
 			m.overlaySettings = nil
 		} else {
-			m.clearOverlayAppearancePreview()
+			m.overlayAppearancePreview = nil
 			return m.showOverlaySettings()
 		}
 	}
@@ -735,7 +723,7 @@ func (m *Model) modalKey(msg tea.KeyPressMsg) tea.Cmd {
 		} else {
 			m.view.GotoTop()
 		}
-		m.clearOverlayAppearancePreview()
+		m.overlayAppearancePreview = nil
 		return nil
 	}
 	switch m.mode {

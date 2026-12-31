@@ -1,12 +1,9 @@
 package tui
 
 import (
-	"context"
 	"errors"
 	"fmt"
-	"slices"
 
-	"arcana-world/internal/app"
 	"arcana-world/internal/danmaku"
 	"arcana-world/internal/i18n"
 	"arcana-world/internal/tts"
@@ -14,77 +11,14 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-type ttsRetired struct {
-	done chan struct{}
-	err  error
-}
-
-type ttsRuntime struct {
+type ttsUI struct {
 	enabled              bool
-	preview              bool
-	manager              *tts.Manager
-	listeningDisabled    bool
-	cancel               context.CancelFunc
-	retired              []*ttsRetired
-	listener             *danmaku.Listener
-	history              *danmaku.History
-	account              string
-	room                 int64
-	generation           uint64
-	identity, proxy      string
-	volume               int
-	disabled             []string
-	request, revision    uint64
-	cursor               app.VoiceCursor
-	loading              bool
-	lastError            string
-	failed               bool
-	modelJob             *ttsModelJob
+	secretSaving         bool
+	epoch                uint64
+	provider             string // modelStatus 对应的供应商。
 	modelStatus          models.Status
 	modelPromptShown     map[string]bool
 	modelConfirmProvider string
-	secrets              *ttsSecretsJob
-	secretSaving         bool
-}
-
-type ttsEventsMsg struct {
-	owner                         *ttsRuntime
-	request, generation, revision uint64
-	room                          int64
-	cursor                        app.VoiceCursor
-	events                        []danmaku.Event
-	err                           error
-}
-
-// 立即取消任务，后台回收辅助进程，不阻塞界面事件循环。
-func (r *ttsRuntime) retire() {
-	if r.manager == nil {
-		return
-	}
-	r.cancel()
-	manager := r.manager
-	retired := &ttsRetired{done: make(chan struct{})}
-	r.retired = append(r.retired, retired)
-	r.manager, r.cancel = nil, nil
-	go func() {
-		retired.err = manager.Close()
-		close(retired.done)
-	}()
-}
-
-// ttsError 对界面按相同文本去重；失败原因已由产生处（tts 组件与 startTTSManager）记录，
-// 此处仅以 DEBUG 记录界面实际展示的错误。
-func (m *Model) ttsError(err error) {
-	if err == nil {
-		return
-	}
-	detail := m.safe(err.Error())
-	if m.tts.lastError == detail {
-		return
-	}
-	m.tts.lastError = detail
-	logger.Debug("tts error shown", "err", err)
-	m.warn(fmt.Sprintf(i18n.T(i18n.TTSLogFailed), detail))
 }
 
 // ConfigureTTS 在模型初始化前设置仅限本次会话的覆盖值。
@@ -93,120 +27,8 @@ func (m *Model) ConfigureTTS(enabled bool) error {
 		return errors.New("TTS must be configured once before model initialization")
 	}
 	m.ttsOverride = &enabled
-	if m.tts == nil {
-		m.tts = &ttsRuntime{}
-	}
 	m.tts.enabled = enabled
 	return nil
-}
-
-func (m *Model) syncTTS() {
-	r := m.tts
-	if r == nil {
-		r = &ttsRuntime{}
-		m.tts = r
-	}
-	var listener *danmaku.Listener
-	var history *danmaku.History
-	var account string
-	var room int64
-	var generation uint64
-	if m.account != nil {
-		account = m.account.UID
-	}
-	if r.enabled && !m.config.DanmakuDisabled && account != "" && m.chat != nil {
-		listener, history = m.chat.listener, m.chat.history
-		if listener != nil && history != nil {
-			state := listener.Snapshot()
-			generation = state.Generation
-			if state.AccountUID == account && state.Phase != danmaku.PhaseDisabled {
-				room = state.RoomID
-			}
-		}
-	}
-	identity := m.config.TTS.Identity()
-	if r.listener != listener || r.history != history || r.account != account || r.room != room || r.generation != generation || r.identity != identity || r.proxy != m.config.Proxy || r.listeningDisabled != m.config.DanmakuDisabled || !slices.Equal(r.disabled, m.config.TTS.DisabledEvents) {
-		r.retire()
-		if r.account != account {
-			r.preview = false
-		}
-		if r.identity != identity {
-			r.secrets = nil
-			r.preview = false
-			if provider, ok := tts.ProviderByID(m.config.TTS.Provider); ok && provider.Model {
-				r.modelStatus = models.Inspect(m.appDir, provider.ID)
-			}
-		}
-		if r.modelJob != nil && r.modelJob.provider != m.config.TTS.Provider {
-			r.modelJob.cancel()
-		}
-		r.listener, r.history, r.account, r.room, r.generation = listener, history, account, room, generation
-		r.identity, r.proxy = identity, m.config.Proxy
-		r.listeningDisabled = m.config.DanmakuDisabled
-		r.disabled = slices.Clone(m.config.TTS.DisabledEvents)
-		r.request++
-		r.cursor, r.revision = app.VoiceCursor{}, 0
-		r.loading, r.failed = false, false
-	}
-	if volume := m.config.TTS.Volume; volume != r.volume {
-		var err error
-		if r.manager != nil {
-			err = r.manager.SetVolume(volume)
-		}
-		switch {
-		case errors.Is(err, tts.ErrClosed):
-			r.retire()
-		case err != nil:
-			m.ttsError(err)
-		default:
-			r.volume = volume
-		}
-	}
-	pending := r.retired[:0]
-	for _, retired := range r.retired {
-		select {
-		case <-retired.done:
-			m.ttsError(retired.err)
-		default:
-			pending = append(pending, retired)
-		}
-	}
-	clear(r.retired[len(pending):])
-	r.retired = pending
-}
-
-func (m *Model) startTTSManager() {
-	if m.ttsOverride != nil && !*m.ttsOverride {
-		return
-	}
-	r := m.tts
-	if r.manager != nil || r.failed || r.secretSaving || len(r.retired) != 0 || r.modelJob != nil || (!r.preview && (!r.enabled || m.config.DanmakuDisabled)) {
-		return
-	}
-	voice, ready, err := m.newTTSVoice()
-	if !ready {
-		return
-	}
-	if err != nil {
-		r.failed = true
-		logger.Error("tts synthesis backend unavailable", "err", err)
-		m.ttsError(err)
-		return
-	}
-	ctx, cancel := context.WithCancel(m.ctx)
-	manager, err := tts.New(ctx, tts.Options{Voice: voice})
-	if err != nil {
-		cancel()
-		_ = voice.Close()
-		r.failed = true
-		logger.Error("tts manager start failed", "err", err)
-		m.ttsError(err)
-		return
-	}
-	r.manager, r.cancel = manager, cancel
-	r.volume = m.config.TTS.Volume
-	r.lastError = ""
-	logger.Info("tts manager started")
 }
 
 func (m *Model) performTTS(action string) tea.Cmd {
@@ -215,139 +37,64 @@ func (m *Model) performTTS(action string) tea.Cmd {
 		m.warn(i18n.T(i18n.TUISessionOverride))
 		return nil
 	}
-	if m.tts == nil {
-		m.tts = &ttsRuntime{}
-	}
-	m.syncTTS()
-	r := m.tts
 	switch action {
 	case "tts-model-install", "tts-model-install-confirmed", "tts-model-verify", "tts-model-cancel":
 		return m.performTTSModel(action)
 	case "tts-toggle":
-		r.enabled = !r.enabled
-		r.preview = false
-		if !r.enabled {
-			r.retire()
+		m.tts.enabled = !m.tts.enabled
+		if !m.tts.enabled && m.voiceJob.preview() {
+			m.voiceJob.cancel()
 		}
-	case "tts-stop", "tts-preview":
-		r.preview = action == "tts-preview"
-		if r.manager != nil {
-			r.manager.Interrupt()
+	case "tts-stop":
+		if m.voiceJob.preview() {
+			m.voiceJob.cancel()
+		} else {
+			m.outputs.feed.InterruptVoice()
 		}
-	default:
-		return nil
-	}
-	r.failed, r.loading, r.cursor = false, false, app.VoiceCursor{}
-	r.request++
-	return m.updateTTS()
-}
-
-func (m *Model) updateTTS() tea.Cmd {
-	m.syncTTS()
-	r := m.tts
-	if r == nil {
-		return nil
-	}
-	m.pollTTSModel()
-	m.startTTSManager()
-	if r.manager != nil {
-		state := r.manager.Snapshot()
-		m.ttsError(state.LastError)
-		if state.Phase == tts.PhaseStopping {
+	case "tts-preview":
+		if m.voiceJob != nil {
+			m.warnStatus(i18n.T(i18n.NativeVoiceJobRunning))
 			return nil
 		}
-		if r.preview {
-			r.preview = false
-			m.ttsError(r.manager.Enqueue(app.VoicePreviewText(m.config.TTS.Provider)))
-		}
-	}
-	if !r.enabled || r.room <= 0 || r.history == nil || r.listener == nil || r.loading || r.manager == nil {
-		return nil
-	}
-	revision := r.listener.Snapshot().Revision
-	if r.cursor.Ready(r.room) && r.revision == revision {
-		return nil
-	}
-	r.loading = true
-	r.request++
-	msg := ttsEventsMsg{owner: r, request: r.request, generation: r.generation, room: r.room, revision: revision, cursor: r.cursor}
-	history := r.history
-	return func() tea.Msg {
-		msg.events, msg.err = msg.cursor.Read(history, msg.room)
-		return msg
-	}
-}
-
-func (m *Model) handleTTSEvents(msg ttsEventsMsg) tea.Cmd {
-	m.syncTTS()
-	r := m.tts
-	if r == nil || msg.owner != r || !r.loading || msg.request != r.request || msg.generation != r.generation || msg.room != r.room {
-		return nil
-	}
-	r.loading = false
-	if msg.err != nil {
-		logger.Error("tts history read failed", "room", r.room, "err", msg.err)
-		m.ttsError(fmt.Errorf(i18n.T(i18n.TTSReadEventsFailed), msg.err))
-		return nil
-	}
-	r.cursor, r.revision = msg.cursor, msg.revision
-	if r.enabled && r.manager != nil && len(msg.events) != 0 {
-		r.cursor.Speak(r.manager, m.outputTemplates, msg.events, r.disabled, m.config.Blocklist.TTSMatcher(), m.warnOutputTemplates, m.ttsError)
+		m.outputs.lastVoice = ""
+		m.beginVoiceJob(action)
 	}
 	return nil
 }
 
-func (m *Model) ttsStateText() string {
-	r := m.tts
-	if r == nil {
-		return fmt.Sprintf(i18n.T(i18n.TTSState), i18n.T(i18n.TTSOff))
+// listening 表示当前账号的监听已经确认直播间。
+func (m *Model) listening() bool {
+	if m.config.DanmakuDisabled || m.account == nil || m.chat == nil || m.chat.listener == nil {
+		return false
 	}
-	state := i18n.T(i18n.TTSOff)
-	if r.enabled {
-		state = i18n.T(i18n.TTSWaitingForListener)
-		if r.room > 0 {
-			state = i18n.T(i18n.TTSWaitingForEvents)
-		}
-	}
-	if len(r.retired) != 0 {
-		state = i18n.T(i18n.TTSStopping)
-	}
-	if r.manager != nil {
-		snapshot := r.manager.Snapshot()
-		switch snapshot.Phase {
-		case tts.PhaseSynthesizing:
-			state = i18n.T(i18n.TTSSynthesizing)
-		case tts.PhasePlaying:
-			state = i18n.T(i18n.TTSPlaying)
-		case tts.PhaseStopping:
-			state = i18n.T(i18n.TTSStopping)
-		}
-		state += fmt.Sprintf(i18n.T(i18n.TTSQueueCounts), snapshot.Pending, snapshot.Dropped)
-	}
-	if r.lastError != "" {
-		state += fmt.Sprintf(i18n.T(i18n.TTSLastError), r.lastError)
-	}
-	return fmt.Sprintf(i18n.T(i18n.TTSState), state)
+	s := m.chat.listener.Snapshot()
+	return s.AccountUID == m.account.UID && s.Phase != danmaku.PhaseDisabled && s.RoomID > 0
 }
 
-func (m *Model) closeTTS() error {
-	r := m.tts
-	if r == nil {
-		return nil
+func (m *Model) ttsStateText() string {
+	voice := m.outputs.feed.Status().Voice
+	var state string
+	switch {
+	case m.voiceJob.preview() && m.voiceJob.done != nil:
+		state = i18n.T(i18n.OutputTTSPreview)
+	case voice != nil && (!m.speaking() || voice.Phase == tts.PhaseStopping):
+		state = i18n.T(i18n.TTSStopping)
+	case voice != nil && voice.Phase == tts.PhaseSynthesizing:
+		state = i18n.T(i18n.TTSSynthesizing)
+	case voice != nil && voice.Phase == tts.PhasePlaying:
+		state = i18n.T(i18n.TTSPlaying)
+	case !m.tts.enabled:
+		state = i18n.T(i18n.TTSOff)
+	case m.listening():
+		state = i18n.T(i18n.TTSWaitingForEvents)
+	default:
+		state = i18n.T(i18n.TTSWaitingForListener)
 	}
-	if r.modelJob != nil {
-		r.modelJob.cancel()
-		<-r.modelJob.done
-		r.modelJob = nil
+	if voice != nil {
+		state += fmt.Sprintf(i18n.T(i18n.TTSQueueCounts), voice.Pending, voice.Dropped)
 	}
-	r.enabled, r.preview, r.loading = false, false, false
-	r.request++
-	r.retire()
-	var err error
-	for _, retired := range r.retired {
-		<-retired.done
-		err = errors.Join(err, retired.err)
+	if m.outputs.lastVoice != "" {
+		state += fmt.Sprintf(i18n.T(i18n.TTSLastError), m.outputs.lastVoice)
 	}
-	r.retired = nil
-	return err
+	return fmt.Sprintf(i18n.T(i18n.TTSState), state)
 }

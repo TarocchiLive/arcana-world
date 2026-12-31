@@ -97,8 +97,8 @@ func (s *session) listen() {
 	b.feed.OverlayMoved = func(id uint64, x, y float64) {
 		s.push(&wire.Push{Body: &wire.Push_OverlayMoved{OverlayMoved: &wire.OverlayMoved{UnlockId: id, X: x, Y: y}}})
 	}
-	b.feed.Report = func(err error, previewEnded bool) {
-		push := &wire.Push{Notice: journal.Redact(err.Error())}
+	b.feed.Report = func(errs app.OutputErrors, previewEnded bool) {
+		push := &wire.Push{Notice: journal.Redact(errs.Err().Error())}
 		if previewEnded {
 			push.Body = &wire.Push_OverlayPreview{}
 		}

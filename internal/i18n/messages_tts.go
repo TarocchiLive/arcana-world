@@ -2,8 +2,6 @@ package i18n
 
 const (
 	TTSLogFailed                   Key = "tts.log.failed"
-	TTSLogStopFailed               Key = "tts.log.stop_failed"
-	TTSReadEventsFailed            Key = "tts.error.read_events_failed"
 	TTSState                       Key = "tts.ui.state"
 	TTSOff                         Key = "tts.ui.off"
 	TTSWaitingForListener          Key = "tts.ui.waiting_for_listener"

@@ -8,7 +8,6 @@ import (
 
 	"arcana-world/internal/i18n"
 	"arcana-world/internal/overlay"
-	"arcana-world/internal/presentation"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 )
@@ -167,7 +166,6 @@ func (m *Model) stepOverlayNumber(key string) bool {
 	}
 	m.input.SetValue(next)
 	m.overlayAppearancePreview = &cfg
-	m.publishOverlay()
 	return true
 }
 
@@ -188,28 +186,7 @@ func (m *Model) updateOverlayAppearancePreview() {
 	if err != nil {
 		return
 	}
-	if m.overlayAppearancePreview != nil && *m.overlayAppearancePreview == cfg {
-		return
-	}
 	m.overlayAppearancePreview = &cfg
-	m.publishOverlay()
-}
-
-func (m *Model) previewOverlayAppearance(cfg overlay.Config) overlay.Config {
-	if m.overlayAppearancePreview != nil {
-		// 外观草稿不能覆盖实时内容或示例的颜色角色。
-		preview := *m.overlayAppearancePreview
-		preview.CopyChatContent(cfg)
-		cfg = preview
-	}
-	return cfg
-}
-
-func (m *Model) clearOverlayAppearancePreview() {
-	if m.overlayAppearancePreview != nil {
-		m.overlayAppearancePreview = nil
-		m.publishOverlay()
-	}
 }
 
 func (m *Model) overlayColorSample() string {
@@ -256,26 +233,11 @@ func overlayAnchorLabel(value string) string {
 	return i18n.T(keys[value])
 }
 func (m *Model) overlayStateText() string {
-	state := "off"
-	if m.overlay != nil {
-		state = m.overlay.state
+	text := fmt.Sprintf(i18n.T(i18n.TUIOverlayState), i18n.T(m.overlayState()))
+	if m.outputs.lastOverlay != "" {
+		text += fmt.Sprintf(i18n.T(i18n.TUIOverlayLastError), m.outputs.lastOverlay)
 	}
-	key := i18n.TUIOverlayOff
-	switch state {
-	case "starting":
-		key = i18n.TUIOverlayStarting
-	case "running":
-		key = i18n.TUIOverlayRunning
-	case "stopping":
-		key = i18n.TUIOverlayStopping
-	case "failed":
-		key = i18n.TUIOverlayFailed
-	}
-	text := fmt.Sprintf(i18n.T(i18n.TUIOverlayState), i18n.T(key))
-	if m.overlay != nil && m.overlay.lastError != nil {
-		text += fmt.Sprintf(i18n.T(i18n.TUIOverlayLastError), clean(m.overlay.lastError.Error()))
-	}
-	if m.overlay != nil && m.overlay.preview {
+	if m.outputs.preview {
 		text += i18n.T(i18n.TUIOverlayPreviewActive) + "\n"
 	}
 	return text
@@ -340,17 +302,11 @@ func (m *Model) performOverlay(action string) tea.Cmd {
 	s := m.config.Overlay
 	switch action {
 	case "overlay-preview":
-		if !m.overlayEnabled || m.overlay == nil || m.overlay.state != "running" {
+		if m.overlayState() != i18n.TUIOverlayRunning {
 			m.warnStatus(i18n.T(i18n.TUIOverlayPreviewNeedsRunning))
 			return nil
 		}
-		m.overlay.preview = !m.overlay.preview
-		m.overlay.previewRun++
-		m.overlay.previewChat = presentation.ChatPreview{}
-		m.publishOverlay()
-		if m.overlay.preview {
-			return m.overlay.previewTick()
-		}
+		m.outputs.preview = !m.outputs.preview
 		return nil
 	case "overlay-toggle":
 		s.Enabled = !m.overlayEnabled

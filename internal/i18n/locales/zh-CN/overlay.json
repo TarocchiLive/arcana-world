@@ -35,7 +35,6 @@
   "overlay.cli.enable": "本次会话启用所选浮层（默认遵循已保存设置；-overlay=false 可禁用）",
   "overlay.cli.executable": "与所选浮层样式匹配的辅助程序路径（默认使用 libexec 中的捆绑程序）",
   "overlay.log.started": "浮层已就绪",
-  "overlay.log.update_failed": "浮层更新失败：%s",
   "overlay.ui.enabled": "浮层",
   "overlay.ui.settings": "浮层内容与外观",
   "overlay.ui.layout_group": "布局",

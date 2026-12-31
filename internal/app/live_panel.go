@@ -6,7 +6,6 @@ import (
 	"slices"
 	"time"
 
-	"arcana-world/internal/config"
 	"arcana-world/internal/danmaku"
 	"arcana-world/internal/domain"
 	"arcana-world/internal/overlay"
@@ -25,15 +24,21 @@ type panelSettings struct {
 	disabled, global           []string
 }
 
-func newPanelSettings(c *config.Config, room *domain.Room, preview bool, executable string) panelSettings {
+func newPanelSettings(r *OutputRequest) panelSettings {
+	c, room := &r.Config, r.Room
 	if !c.Overlay.Enabled {
 		return panelSettings{}
 	}
-	p := panelSettings{base: c.Overlay.Config(""), enabled: true, preview: preview, executable: executable}
+	p := panelSettings{enabled: true, preview: r.Preview, executable: r.Executable}
+	if r.Appearance != nil {
+		p.base = *r.Appearance
+	} else {
+		p.base = c.Overlay.Config("")
+	}
 	if p.base.Backend == overlay.BackendGPUI {
 		p.proxy = c.Proxy
 	}
-	if !preview {
+	if !p.preview {
 		p.content = c.Overlay.Content
 		if p.content != "danmaku" && room != nil {
 			p.roomID, p.title, p.live = room.ID, room.Title, room.Live
@@ -120,7 +125,7 @@ func (chat *panelChat) expired(now time.Time) bool {
 }
 
 func (chat *panelChat) render(templates *presentation.TemplateSet) (overlay.Config, error) {
-	return templates.OverlayLines(chat.entries, nil, nil, chat.limit, chat.base.Backend == overlay.BackendGPUI)
+	return templates.OverlayLines(chat.entries, chat.limit, chat.base.Backend == overlay.BackendGPUI)
 }
 
 func (chat *panelChat) compose(content overlay.Config) overlay.Config {
@@ -130,14 +135,14 @@ func (chat *panelChat) compose(content overlay.Config) overlay.Config {
 }
 
 // 配置交接只确认浮层。筛选或来源改变时读取失败也要撤下旧内容，留待下一轮重试。
-func (f *LiveOutput) panelFrame(ctx context.Context, p panelSettings, source outputSource) (overlay.Config, *panelChat, error) {
+func (f *LiveOutput) panelFrame(ctx context.Context, p panelSettings, source outputSource) (overlay.Config, *panelChat, OutputErrors) {
 	if p.preview {
 		cfg := p.base
 		err := f.previewChat.Apply(&cfg, time.Now(), f.templates)
-		return cfg, nil, err
+		return cfg, nil, OutputErrors{Templates: err}
 	}
 	if p.content == "status" || source.listener == nil {
-		return p.backdrop(), nil, nil
+		return p.backdrop(), nil, OutputErrors{}
 	}
 	chat := &panelChat{limit: p.limit, disabled: p.disabled}
 	if f.chat != nil && slices.Equal(p.global, f.settings.global) {
@@ -154,7 +159,7 @@ func (f *LiveOutput) panelFrame(ctx context.Context, p panelSettings, source out
 	}
 	snap, ok := source.current()
 	if !ok {
-		return chat.base, chat, nil
+		return chat.base, chat, OutputErrors{}
 	}
 	if old := f.chat; old != nil && old.room == snap.RoomID {
 		chat.room, chat.cursor = old.room, old.cursor
@@ -165,23 +170,23 @@ func (f *LiveOutput) panelFrame(ctx context.Context, p panelSettings, source out
 			if sameStatus {
 				cfg := p.base
 				cfg.CopyChatContent(f.panel.Snapshot())
-				return cfg, chat, nil
+				return cfg, chat, OutputErrors{}
 			}
-			return chat.compose(chat.content), chat, nil
+			return chat.compose(chat.content), chat, OutputErrors{}
 		}
 	}
 	if err := chat.advance(ctx, source.history, snap.RoomID); err != nil || !source.stillCurrent(ctx, snap.RoomID) {
-		return chat.base, chat, err
+		return chat.base, chat, OutputErrors{Overlay: err}
 	}
 	content, err := chat.render(f.templates)
 	if !source.stillCurrent(ctx, snap.RoomID) {
-		return chat.base, chat, err
+		return chat.base, chat, OutputErrors{Templates: err}
 	}
 	chat.content, chat.applied = content, outputRevision{snap.RoomID, snap.Revision}
-	return chat.compose(content), chat, err
+	return chat.compose(content), chat, OutputErrors{Templates: err}
 }
 
-func (f *LiveOutput) configurePanel(ctx context.Context, settings panelSettings, source outputSource) (*panelChat, error) {
+func (f *LiveOutput) configurePanel(ctx context.Context, settings panelSettings, source outputSource) (*panelChat, OutputErrors) {
 	var previous error
 	if f.panel != nil {
 		switch {
@@ -197,9 +202,9 @@ func (f *LiveOutput) configurePanel(ctx context.Context, settings panelSettings,
 		f.previewChat = presentation.ChatPreview{}
 	}
 	if !settings.enabled {
-		return nil, previous
+		return nil, OutputErrors{Overlay: previous}
 	}
-	cfg, chat, frameErr := f.panelFrame(ctx, settings, source)
+	cfg, chat, errs := f.panelFrame(ctx, settings, source)
 	var err error
 	if f.panel == nil {
 		f.panel, err = StartOverlay(ctx, overlay.Options{Executable: settings.executable, Config: cfg, Moved: f.OverlayMoved}, settings.proxy)
@@ -209,9 +214,9 @@ func (f *LiveOutput) configurePanel(ctx context.Context, settings panelSettings,
 		f.panel = nil
 	}
 	if err != nil {
-		f.Preview = false
 		f.previewChat = presentation.ChatPreview{}
 		chat = nil
 	}
-	return chat, errors.Join(previous, frameErr, err)
+	errs.Overlay = errors.Join(previous, errs.Overlay, err)
+	return chat, errs
 }

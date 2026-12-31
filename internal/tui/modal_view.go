@@ -71,7 +71,7 @@ func (m *Model) modalContent() string {
 			controls = i18n.T(i18n.TUIFormCoverControls)
 		}
 		if field := m.editingOverlayField(); field != nil {
-			if m.overlay != nil && m.overlay.state == "running" {
+			if m.outputs.feed.Status().Running {
 				controls = i18n.T(i18n.TUIOverlayAppearanceControls)
 			}
 			if field.step != 0 {

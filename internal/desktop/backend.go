@@ -149,13 +149,13 @@ func (b *backend) handle(ctx context.Context, r *wire.Request) *wire.Reply {
 		err = errors.New(i18n.T(i18n.TUIErrorAccountMismatch))
 	} else {
 		// 示例进程异常退出后，普通保存只恢复实时内容；新的预览请求由 dispatch 设置。
-		b.feed.Preview = b.feed.Previewing()
+		b.overlayPreview = b.feed.Status().Preview
 		err = b.dispatch(ctx, r, out)
 	}
 	out.Generation = b.generation
 	state.ExitControlsLive = b.claim != liveUnclaimed
 	state.Obs = b.obsSnapshot()
-	state.OverlayPreview = new(b.feed.Previewing())
+	state.OverlayPreview = new(b.feed.Status().Preview)
 	if b.chat != previous {
 		state.Chat = b.chat.status()
 		state.Chat.Reset_ = previous == nil || previous.generation != b.chat.generation || previous.room != b.chat.room
@@ -198,8 +198,8 @@ func (b *backend) dispatch(ctx context.Context, r *wire.Request, out *wire.Reply
 		b.areas = nil
 		b.cover = coverOperation{}
 		b.login = loginOperation{}
-		if b.feed.Preview {
-			b.feed.Preview = false
+		if b.overlayPreview {
+			b.overlayPreview = false
 			return b.syncFeed()
 		}
 		return nil
@@ -223,9 +223,9 @@ func (b *backend) dispatch(ctx context.Context, r *wire.Request, out *wire.Reply
 	case *wire.Request_UnlockOverlay:
 		return b.feed.UnlockOverlay(r.Id)
 	case *wire.Request_PreviewOverlay:
-		b.feed.Preview = c.PreviewOverlay
+		b.overlayPreview = c.PreviewOverlay
 		if err := b.syncFeed(); err != nil {
-			if b.feed.Previewing() != c.PreviewOverlay {
+			if b.feed.Status().Preview != c.PreviewOverlay {
 				return err
 			}
 			out.Notice = strings.TrimSpace(out.Notice + " " + err.Error())
@@ -368,5 +368,8 @@ func (b *backend) syncOutput(cfg config.Config) error {
 	if b.options.Overlay != nil {
 		cfg.Overlay.Enabled = *b.options.Overlay
 	}
-	return b.feed.Configure(b.ctx, b.store, cfg, b.room, b.listener, b.history, b.voiceEnabled && !b.voiceHeld, b.options.OverlayExecutable)
+	return b.feed.Configure(b.ctx, app.OutputRequest{
+		Store: b.store, Config: cfg, Room: b.room, Listener: b.listener, History: b.history,
+		Speak: b.voiceEnabled && !b.voiceHeld, Preview: b.overlayPreview, Executable: b.options.OverlayExecutable,
+	}).Err()
 }

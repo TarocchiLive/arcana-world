@@ -33,7 +33,7 @@ var previewEvents = sync.OnceValue(func() []danmaku.Event {
 func WriteOverlayDemo(w io.Writer, english bool) error {
 	events := slices.Clone(previewEvents())
 	slices.Reverse(events)
-	batch, err := DefaultTemplates(english).overlayLines(events, nil, nil, len(events), true)
+	batch, err := DefaultTemplates(english).overlayLines(events, len(events), true)
 	if err != nil {
 		return err
 	}
@@ -92,7 +92,7 @@ func (p *ChatPreview) Apply(cfg *overlay.Config, now time.Time, templates *Templ
 		cfg.CopyChatContent(p.frame)
 		return nil
 	}
-	frame, err := templates.OverlayLines(p.history, nil, nil, limit, cfg.Backend == overlay.BackendGPUI)
+	frame, err := templates.OverlayLines(p.history, limit, cfg.Backend == overlay.BackendGPUI)
 	frame.Backend = cfg.Backend
 	p.frame, p.templates = frame, templates
 	cfg.CopyChatContent(frame)

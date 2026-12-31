@@ -34,19 +34,19 @@ func OverlayStatus(room *domain.Room) overlay.Config {
 	return cfg
 }
 
-// OverlayLines 将最新优先的历史记录转换为从旧到新的消息快照。
-func (t *TemplateSet) OverlayLines(entries []danmaku.Event, disabled []string, blocked BlockMatcher, limit int, pictures bool) (overlay.Config, error) {
+// OverlayLines 将最新优先的记录转换为从旧到新的消息快照。调用方已完成筛选。
+func (t *TemplateSet) OverlayLines(entries []danmaku.Event, limit int, pictures bool) (overlay.Config, error) {
 	if limit <= 0 || len(entries) == 0 {
 		return overlay.Config{}, nil
 	}
 	if t == nil {
 		t = DefaultTemplates(i18n.Language() == "en")
 	}
-	batch, err := t.overlayLines(entries, disabled, blocked, limit, pictures)
+	batch, err := t.overlayLines(entries, limit, pictures)
 	if err != nil {
 		// 自定义模板执行失败会停用整份文件，整屏按内置模板重排一次，避免混用两种格式。
 		var fallbackErr error
-		batch, fallbackErr = DefaultTemplates(t.english).overlayLines(entries, disabled, blocked, limit, pictures)
+		batch, fallbackErr = DefaultTemplates(t.english).overlayLines(entries, limit, pictures)
 		err = errors.Join(err, fallbackErr)
 	}
 	cfg := overlay.Config{Text: batch.text, TextRoles: batch.roles}
@@ -60,7 +60,7 @@ type overlayBatch struct {
 	rows                []*wire.OverlayMessage
 }
 
-func (t *TemplateSet) overlayLines(entries []danmaku.Event, disabled []string, blocked BlockMatcher, limit int, pictures bool) (overlayBatch, error) {
+func (t *TemplateSet) overlayLines(entries []danmaku.Event, limit int, pictures bool) (overlayBatch, error) {
 	limit = min(limit, len(entries), overlay.MaxChatMessages)
 	var lines [overlay.MaxChatMessages]string
 	var roles, custom [overlay.MaxChatMessages]byte
@@ -68,9 +68,6 @@ func (t *TemplateSet) overlayLines(entries []danmaku.Event, disabled []string, b
 	rows := make([]*wire.OverlayMessage, 0, limit)
 	for i := range entries {
 		event := &entries[i]
-		if event.Deleted || !Enabled(disabled, *event) || blocked.Blocks(*event) {
-			continue
-		}
 		data := eventData{Event: event, english: t.english}
 		row := &wire.OverlayMessage{RoomId: event.RoomID, Sequence: event.Sequence}
 		if !event.Time.IsZero() {

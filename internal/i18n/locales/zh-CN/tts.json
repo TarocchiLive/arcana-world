@@ -196,8 +196,6 @@
   "tts.model.extracting": "正在解压模型",
   "tts.model.ready": "模型已就绪",
   "tts.log.failed": "语音播报失败：%s",
-  "tts.log.stop_failed": "TTS 停止失败：%s",
-  "tts.error.read_events_failed": "读取监听事件：%w",
   "tts.ui.state": "语音播报：%s",
   "tts.ui.off": "已关闭",
   "tts.ui.waiting_for_listener": "等待监听",

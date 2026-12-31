@@ -14,11 +14,7 @@ import (
 )
 
 func (m *Model) pickOverlayDisplays() tea.Cmd {
-	settings := m.config.Overlay
-	var executable string
-	if m.overlay != nil {
-		executable = m.overlay.options.Executable
-	}
+	settings, executable := m.config.Overlay, m.outputs.executable
 	return work(m, operation[[]overlay.Display]{label: i18n.OutputDisplays, discardOnCancel: true, handle: (*Model).handleOverlayDisplays}, func(ctx context.Context) ([]overlay.Display, error) {
 		return app.OutputDisplays(ctx, executable, settings)
 	})

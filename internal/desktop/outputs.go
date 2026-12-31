@@ -22,8 +22,9 @@ import (
 )
 
 type outputState struct {
-	voiceEnabled bool // 仅本次会话，和终端一致。
-	voiceHeld    bool // 试听、安装或校验期间停止实时播报。
+	voiceEnabled   bool // 仅本次会话，和终端一致。
+	voiceHeld      bool // 试听、安装或校验期间停止实时播报。
+	overlayPreview bool // 请求的浮层预览；实际状态以 feed.Status 为准。
 }
 
 func (b *backend) outputsSnapshot() *wire.Outputs {
@@ -184,7 +185,7 @@ func newModelJob(proxy, provider string, install bool) (*app.VoiceJob, error) {
 // 语音任务结束后恢复播报。只重配输出，不触碰账号、监听器和弹幕流。
 func (b *backend) finishVoice(job *backgroundJob) *wire.Push {
 	b.voiceHeld = false
-	b.feed.Preview = b.feed.Previewing()
+	b.overlayPreview = b.feed.Status().Preview
 	done := job.completed()
 	var notice string
 	if job.err == nil {

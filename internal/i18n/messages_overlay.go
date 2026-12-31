@@ -10,7 +10,6 @@ const (
 	CLIOverlayUsage                    Key = "overlay.cli.enable"
 	CLIOverlayExecutableUsage          Key = "overlay.cli.executable"
 	TUILogOverlayStarted               Key = "overlay.log.started"
-	TUILogOverlayUpdateFailed          Key = "overlay.log.update_failed"
 	TUIOverlayEnabled                  Key = "overlay.ui.enabled"
 	TUIOverlaySettings                 Key = "overlay.ui.settings"
 	TUIOverlayBackend                  Key = "overlay.ui.backend"

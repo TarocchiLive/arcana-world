@@ -11,7 +11,6 @@ import (
 const voiceBatch = 64
 
 // VoiceCursor 在房间切换或播报器重启时建立基线，禁止重播历史。
-// 终端任务在副本上读取，代次仍有效时才接收新游标。
 type VoiceCursor struct {
 	room   int64
 	latest uint64

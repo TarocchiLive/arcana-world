@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sync"
 
 	"arcana-world/internal/app"
 	"arcana-world/internal/bili"
@@ -16,15 +15,18 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-// 模型任务独立于账号，进度只保留最新值，不让下载等待界面。
-type ttsModelJob struct {
-	kind     string
-	provider string
-	cancel   context.CancelFunc
-	done     chan struct{}
-	mu       sync.Mutex
-	progress models.Progress
-	err      error
+// 切换供应商时刷新模型状态，并取消旧供应商的语音任务。
+func (m *Model) syncVoiceProvider() {
+	provider := m.config.TTS.Provider
+	if m.tts.provider != provider {
+		m.tts.provider = provider
+		if m.ttsProvider().Model {
+			m.tts.modelStatus = models.Inspect(m.appDir, provider)
+		}
+	}
+	if job := m.voiceJob; job != nil && job.provider != provider {
+		job.cancel()
+	}
 }
 
 // 只在用户主动选择且保存成功后提示；本次运行取消后不重复打扰。
@@ -39,12 +41,11 @@ func (m *Model) selectTTSProvider(provider string) tea.Cmd {
 		if err != nil || m.canceled || !local || m.config.TTS.Provider != provider {
 			return cmd
 		}
-		m.syncTTS()
-		r := m.tts
-		if r.modelPromptShown[provider] || r.modelJob != nil {
+		m.syncVoiceProvider()
+		r := &m.tts
+		if r.modelPromptShown[provider] || m.voiceJob != nil {
 			return cmd
 		}
-		r.modelStatus = models.Inspect(m.appDir, provider)
 		if !r.modelStatus.Installed {
 			if r.modelPromptShown == nil {
 				r.modelPromptShown = make(map[string]bool)
@@ -91,121 +92,49 @@ func (m *Model) confirmTTSModelInstall(firstChoice bool) tea.Cmd {
 }
 
 func (m *Model) performTTSModel(action string) tea.Cmd {
-	r := m.tts
 	if action == "tts-model-cancel" {
-		if r.modelJob != nil {
-			r.modelJob.cancel()
+		if m.voiceJob.model() {
+			m.voiceJob.cancel()
 		}
 		return nil
 	}
 	provider, ok := tts.ProviderByID(m.config.TTS.Provider)
-	if !ok || !provider.Model || r.modelJob != nil {
+	if !ok || !provider.Model {
+		return nil
+	}
+	if m.voiceJob != nil {
+		m.warnStatus(i18n.T(i18n.NativeVoiceJobRunning))
 		return nil
 	}
 	if action == "tts-model-install" {
 		return m.confirmTTSModelInstall(false)
 	}
 	if action == "tts-model-install-confirmed" {
-		confirmed := r.modelConfirmProvider
-		r.modelConfirmProvider = ""
+		confirmed := m.tts.modelConfirmProvider
+		m.tts.modelConfirmProvider = ""
 		if confirmed != provider.ID {
 			return nil
 		}
-	}
-	m.syncTTS()
-	r.retire()
-	r.preview = false
-	ctx, cancel := context.WithCancel(m.ctx)
-	stage := "installing"
-	if action == "tts-model-verify" {
-		stage = "verifying"
+	} else {
 		m.log(i18n.T(i18n.TTSModelVerifying))
 	}
-	job := &ttsModelJob{kind: action, provider: provider.ID, cancel: cancel, done: make(chan struct{}), progress: models.Progress{Stage: stage}}
-	r.modelJob = job
-	retired := append([]*ttsRetired(nil), r.retired...)
-	appDir, proxy := m.appDir, m.config.Proxy
-	// 先回收使用旧模型的进程，再校验或发布新模型。
-	go func() {
-		defer close(job.done)
-		defer cancel()
-		for _, old := range retired {
-			select {
-			case <-ctx.Done():
-				job.err = ctx.Err()
-				return
-			case <-old.done:
-				// 旧进程的关闭错误由 syncTTS 展示，不应让模型任务失败。
-			}
-		}
-		task, err := app.NewModelJob(appDir, proxy, job.provider, action != "tts-model-verify")
-		if err != nil {
-			job.err = err
-			return
-		}
-		job.err = task.Run(ctx, func(p models.Progress) {
-			job.mu.Lock()
-			job.progress = p
-			job.mu.Unlock()
-		})
-	}()
+	m.beginVoiceJob(action)
 	return nil
 }
 
-func (m *Model) pollTTSModel() {
-	r := m.tts
-	if r == nil || r.modelJob == nil {
-		return
-	}
-	job := r.modelJob
-	select {
-	case <-job.done:
-		r.modelJob = nil
-		r.modelStatus = models.Inspect(m.appDir, m.config.TTS.Provider)
-		r.failed = false
-		switch {
-		case errors.Is(job.err, context.Canceled):
-			m.log(i18n.T(i18n.TTSModelCanceled))
-		case job.err != nil:
-			m.warn(fmt.Sprintf(i18n.T(i18n.TTSModelFailed), m.safe(job.err.Error())))
-		default:
-			message := i18n.TTSModelDone
-			if job.kind == "tts-model-verify" {
-				message = i18n.TTSModelVerifyDone
-			}
-			m.log(i18n.T(message))
-		}
-	default:
-	}
-	m.refreshTTSModelChoices()
-}
-
 func (m *Model) ttsModelText() string {
+	if m.voiceJob.model() {
+		return app.VoiceModelProgress(m.voiceJob.snapshot())
+	}
 	// 渲染只读缓存；供应商变化与模型任务完成时刷新文件状态。
-	status := models.Status{Dir: models.DefaultDir(m.appDir, m.config.TTS.Provider), Archive: models.ArchivePath(m.appDir, m.config.TTS.Provider)}
-	if m.tts != nil && m.tts.modelStatus.Dir == status.Dir {
-		status = m.tts.modelStatus
-	}
-	if m.tts != nil {
-		if job := m.tts.modelJob; job != nil {
-			job.mu.Lock()
-			p := job.progress
-			job.mu.Unlock()
-			return app.VoiceModelProgress(p)
-		}
-	}
-	return status.String()
+	return m.tts.modelStatus.String()
 }
 
 // 取消按钮只描述当前阶段。
 func (m *Model) ttsModelActions() []choice {
-	if m.tts != nil && m.tts.modelJob != nil {
-		job := m.tts.modelJob
-		job.mu.Lock()
-		stage := job.progress.Stage
-		job.mu.Unlock()
+	if m.voiceJob.model() {
 		label := i18n.TTSModelCancelInstall
-		switch stage {
+		switch m.voiceJob.snapshot().Stage {
 		case "downloading":
 			label = i18n.TTSModelCancelDownload
 		case "verifying":

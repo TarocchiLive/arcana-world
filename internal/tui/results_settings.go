@@ -19,15 +19,9 @@ func (m *Model) handleSettingsResetResult(value *bili.Client, err error, label i
 	m.session.Release(m.client)
 	m.client = value
 	m.overlayEnabled = m.config.Overlay.Enabled
-	if m.overlay != nil {
-		m.overlay.options.Config = m.config.Overlay.Config("")
-	}
-	if err := m.closeTTS(); err != nil {
-		logger.Warn("tts close failed after settings reset", "err", err)
-		m.warn(fmt.Sprintf(i18n.T(i18n.TTSLogStopFailed), err))
-	}
-	if m.ttsOverride != nil {
-		m.tts.enabled = *m.ttsOverride
+	m.tts.enabled = m.ttsOverride != nil && *m.ttsOverride
+	if m.voiceJob != nil {
+		m.voiceJob.cancel()
 	}
 	// 命令行指定的地址仅本次生效，重置设置不关闭。
 	if m.websocketAddr == "" {
@@ -37,7 +31,7 @@ func (m *Model) handleSettingsResetResult(value *bili.Client, err error, label i
 	}
 	m.syncChat()
 	m.log(i18n.T(i18n.TUISettingsResetDone))
-	return m.stopOverlay()
+	return nil
 }
 
 func configOperation() operation[*bili.Client] {
@@ -81,37 +75,18 @@ func overlayRestoreOperation() operation[struct{}] {
 	return operation[struct{}]{label: i18n.TUIOverlayRestore, handle: (*Model).handleOverlayRestoreResult}
 }
 
-func (m *Model) applyOverlaySettings(notice i18n.Key) tea.Cmd {
-	if m.overlay == nil {
-		m.overlay = &overlayRuntime{state: "off"}
-	}
-	backendChanged := m.overlay.options.Config.Backend != m.config.Overlay.Backend
-	m.overlay.options.Config = m.config.Overlay.Config("")
-	m.log(i18n.T(notice))
-	if backendChanged {
-		if m.overlay.state == "running" || m.overlay.state == "starting" || m.overlay.state == "stopping" {
-			return m.stopOverlay()
-		}
-		return m.startOverlay()
-	}
-	return nil
-}
-
 func (m *Model) handleOverlayConfigResult(_ struct{}, err error, label i18n.Key) tea.Cmd {
 	defer func() {
 		if m.overlaySettings != nil {
 			m.showOverlaySettings()
 		}
 	}()
-	if err != nil {
-		m.clearOverlayAppearancePreview()
-	} else {
-		m.overlayAppearancePreview = nil
-	}
+	m.overlayAppearancePreview = nil
 	if cmd, failed := m.resultError(label, err); failed {
 		return cmd
 	}
-	return m.applyOverlaySettings(i18n.TUILogSettingsSaved)
+	m.log(i18n.T(i18n.TUILogSettingsSaved))
+	return nil
 }
 
 func (m *Model) handleOverlayToggleResult(_ struct{}, err error, label i18n.Key) tea.Cmd {
@@ -119,16 +94,8 @@ func (m *Model) handleOverlayToggleResult(_ struct{}, err error, label i18n.Key)
 		return cmd
 	}
 	m.overlayEnabled = m.config.Overlay.Enabled
-	if cmd := m.applyOverlaySettings(i18n.TUILogSettingsSaved); cmd != nil {
-		return cmd
-	}
-	var cmd tea.Cmd
-	if m.overlayEnabled {
-		cmd = m.startOverlay()
-	} else {
-		cmd = m.stopOverlay()
-	}
-	return cmd
+	m.log(i18n.T(i18n.TUILogSettingsSaved))
+	return nil
 }
 
 func (m *Model) handleOverlayRestoreResult(_ struct{}, err error, label i18n.Key) tea.Cmd {
@@ -140,7 +107,8 @@ func (m *Model) handleOverlayRestoreResult(_ struct{}, err error, label i18n.Key
 	if cmd, failed := m.resultError(label, err); failed {
 		return cmd
 	}
-	return m.applyOverlaySettings(i18n.TUIOverlayRestoreDone)
+	m.log(i18n.T(i18n.TUIOverlayRestoreDone))
+	return nil
 }
 
 var (

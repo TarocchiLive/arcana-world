@@ -196,8 +196,6 @@
   "tts.model.extracting": "Extracting model",
   "tts.model.ready": "Model ready",
   "tts.log.failed": "TTS failed: %s",
-  "tts.log.stop_failed": "TTS stop failed: %s",
-  "tts.error.read_events_failed": "Read listener events: %w",
   "tts.ui.state": "TTS: %s",
   "tts.ui.off": "Off",
   "tts.ui.waiting_for_listener": "Waiting for listener",

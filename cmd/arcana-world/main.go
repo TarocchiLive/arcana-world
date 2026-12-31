@@ -21,7 +21,6 @@ import (
 	"arcana-world/internal/desktop"
 	"arcana-world/internal/i18n"
 	"arcana-world/internal/journal"
-	"arcana-world/internal/overlay"
 	"arcana-world/internal/store"
 	"arcana-world/internal/tui"
 
@@ -294,12 +293,11 @@ func runArgs(args []string) (err error) {
 			return err
 		}
 	}
-	cfg := s.Config()
-	effectiveOverlay := cfg.Overlay.Enabled
+	effectiveOverlay := s.Config().Overlay.Enabled
 	if overlayOverride != nil {
 		effectiveOverlay = *overlayOverride
 	}
-	if err := model.ConfigureOverlay(overlay.Options{Executable: *overlayExecutable, Config: cfg.Overlay.Config("")}, effectiveOverlay); err != nil {
+	if err := model.ConfigureOverlay(*overlayExecutable, effectiveOverlay); err != nil {
 		return err
 	}
 	if err := model.ConfigureUpdateCheck(currentVersion(), uiUpdateCheck); err != nil {

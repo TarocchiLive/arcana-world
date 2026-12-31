@@ -35,7 +35,6 @@
   "overlay.cli.enable": "Enable the selected overlay for this session (defaults to saved setting; -overlay=false disables it)",
   "overlay.cli.executable": "Helper executable for the selected overlay style (defaults to the bundled helper in libexec)",
   "overlay.log.started": "Overlay is ready",
-  "overlay.log.update_failed": "Overlay update failed: %s",
   "overlay.ui.enabled": "Overlay",
   "overlay.ui.settings": "Overlay content and appearance",
   "overlay.ui.layout_group": "Layout",

@@ -16,7 +16,7 @@ func (m *Model) outputMenu() []menuItem {
 			{i18n.T(i18n.TUIOverlayBackend) + ": " + overlayBackendLabel(m.config.Overlay.Backend), "overlay-backend"},
 			{i18n.T(i18n.OutputDisplays), "overlay-displays"},
 			{i18n.T(i18n.TUIOverlaySettings), "overlay-settings"},
-			{toggleLabel(i18n.T(i18n.TUIOverlayPreview), m.overlay != nil && m.overlay.preview), "overlay-preview"},
+			{toggleLabel(i18n.T(i18n.TUIOverlayPreview), m.outputs.preview), "overlay-preview"},
 			{i18n.T(i18n.OutputEvents), "output-events"},
 		}
 	}
