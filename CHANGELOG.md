@@ -4,20 +4,6 @@
 
 版本按时间倒序记录。
 
-## [v0.5.0-alpha.2]：2026-12-31（预发布）
-
-Windows 用户双击即可打开图形界面，不再需要使用终端。
-
-### 本次更新
-
-- Windows 发行包新增 `arcana-world-gui.exe`，双击直接打开图形界面，不显示终端窗口。
-- 图形界面无法启动时会弹窗显示原因，例如压缩包没有完整解压。
-
-### 升级提示
-
-- 请将发行包完整解压到新文件夹，不要只替换主程序。
-- 从 0.4 升级时，请先阅读 [v0.5.0-alpha.1 的升级提示](https://github.com/TarocchiLive/arcana-world/releases/tag/v0.5.0-alpha.1)，本地语音模型需要重新安装。
-
 ## [v0.5.0-alpha.1]!：2026-12-31（预发布）
 
 图形界面改为原生桌面窗口，取代浏览器中的 WebUI；可收起到系统托盘继续直播。精美浮层和本地语音也已重做。这是预发布版本，建议先备份数据目录再试用。
@@ -643,4 +629,3 @@ Windows 用户双击即可打开图形界面，不再需要使用终端。
 [v0.4.7]: https://github.com/TarocchiLive/arcana-world/releases/tag/v0.4.7
 [v0.4.8]: https://github.com/TarocchiLive/arcana-world/releases/tag/v0.4.8
 [v0.5.0-alpha.1]: https://github.com/TarocchiLive/arcana-world/releases/tag/v0.5.0-alpha.1
-[v0.5.0-alpha.2]: https://github.com/TarocchiLive/arcana-world/releases/tag/v0.5.0-alpha.2

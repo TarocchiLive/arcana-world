@@ -12,7 +12,7 @@
       systems = [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ];
       mkOutputs = pkgs: import ./nix {
         inherit pkgs systems;
-        version = "0.5.0-alpha.2";
+        version = "0.5.0-alpha.1";
         vendorHash = "sha256-wxfdDIvDxeuwCoFb2Wpa1UNfx3u/KwxCRsdxry/O9vU=";
         rust = (rust-overlay.lib.mkRustBin { } pkgs).fromRustupToolchainFile ./rust-toolchain.toml;
       };
