@@ -177,7 +177,7 @@ func (b *backend) changeAccount(ctx context.Context, req *wire.Request, out *wir
 	if previous != result.Account.UID {
 		b.generation++
 		b.invalidateRoom()
-		b.room = nil
+		b.room, b.claim = nil, liveUnclaimed
 		if previous != "" {
 			// 账号已提交。先隔离旧房间，再等待新房间的网络请求。
 			if b.listener != nil {

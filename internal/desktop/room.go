@@ -16,6 +16,7 @@ import (
 	"golang.org/x/image/draw"
 
 	"arcana-world/internal/app"
+	"arcana-world/internal/bili"
 	"arcana-world/internal/coverimage"
 	"arcana-world/internal/domain"
 	"arcana-world/internal/i18n"
@@ -110,6 +111,7 @@ func coverPreview(img image.Image, width, height int) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// adoptRoom 只接收平台查询结果，据此确认或解除退出时的停播责任。
 func (b *backend) adoptRoom(room *domain.Room) {
 	if b.room != nil && (room.ID != b.room.ID || room.CoverURL != b.room.CoverURL) {
 		b.cancelThumbnail()
@@ -126,7 +128,9 @@ func (b *backend) adoptRoom(room *domain.Room) {
 		}
 	}
 	if !room.Live {
-		b.stream = nil
+		b.stream, b.claim = nil, liveUnclaimed
+	} else if b.claim == liveUncertain {
+		b.claim = liveClaimed
 	}
 	b.room = room
 }
@@ -278,7 +282,7 @@ func (b *backend) roomCommand(ctx context.Context, req *wire.Request, out *wire.
 		if err != nil {
 			return err
 		}
-		b.room.Live, b.stream = false, nil
+		b.room.Live, b.stream, b.claim = false, nil, liveUnclaimed
 		out.Room = b.roomSnapshot()
 		out.Notice = i18n.T(i18n.TUILogLiveStopped)
 		if result.OBSStopped {
@@ -406,9 +410,11 @@ func (b *backend) startLive(ctx context.Context, id uint64, out *wire.Reply) err
 		return nil
 	}
 	if stream, started := result.ApplyStart(b.room, err); started {
-		b.stream = stream
+		b.stream, b.claim = stream, liveClaimed
 		out.Room = b.roomSnapshot()
 		out.Notice = i18n.T(i18n.TUILogLiveStarted)
+	} else if bili.Uncertain(err) {
+		b.claim = liveUncertain
 	}
 	if err != nil {
 		return err

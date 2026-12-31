@@ -25,6 +25,15 @@ import (
 
 var logger = journal.Logger("desktop")
 
+// liveClaim 记录本会话是否需要在退出时停播。
+type liveClaim uint8
+
+const (
+	liveUnclaimed liveClaim = iota
+	liveUncertain           // 开播请求可能已生效，尚未查到结果
+	liveClaimed
+)
+
 type backend struct {
 	roomState
 	outputState
@@ -37,7 +46,7 @@ type backend struct {
 	room           *domain.Room
 	generation     uint64
 	clearData      bool
-	controlledLive bool
+	claim          liveClaim
 	initialized    bool
 	history        *danmaku.History
 	listener       *danmaku.Listener
@@ -87,7 +96,7 @@ func (b *backend) close(disk *journal.Log) error {
 	b.session.BeginClose()
 	err := b.feed.Close()
 	// 窗口创建失败，或仅浏览配置时，不控制其他应用已开启的直播。
-	if b.controlledLive {
+	if b.claim != liveUnclaimed {
 		err = errors.Join(err, b.session.Close(b.client, b.room != nil && b.room.Live))
 	} else {
 		b.session.Release(b.client)
@@ -127,7 +136,7 @@ func (b *backend) handle(ctx context.Context, r *wire.Request) *wire.Reply {
 		err = b.dispatch(ctx, r, out)
 	}
 	out.Generation = b.generation
-	out.ExitControlsLive = b.controlledLive
+	out.ExitControlsLive = b.claim != liveUnclaimed
 	out.Obs = b.obsSnapshot()
 	preview := b.feed.Previewing()
 	out.OverlayPreview = &preview
@@ -226,12 +235,6 @@ func (b *backend) dispatch(ctx context.Context, r *wire.Request, out *wire.Reply
 		return errors.New(i18n.T(i18n.NativeUnknown))
 	}
 	err := b.roomCommand(ctx, r, out)
-	if out.Room != nil && !out.Room.Live || b.generation != r.Generation {
-		b.controlledLive = false
-	}
-	if r.Action == wire.Action_START_LIVE && out.Room != nil && out.Room.Live {
-		b.controlledLive = true
-	}
 	if out.Room != nil || out.RoomCleared || out.Identity != nil || r.Action == wire.Action_QUERY_ROOM {
 		if syncErr := b.syncFeed(); syncErr != nil {
 			out.Notice = strings.TrimSpace(out.Notice + " " + syncErr.Error())

@@ -3,7 +3,9 @@
 package desktop
 
 import (
+	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -16,10 +18,18 @@ import (
 	"arcana-world/internal/store"
 )
 
-// 只查看外部直播不能误停；已在平台开播但未拿到推流地址时仍须执行退出清理。
+// 只查看外部直播不能误停；平台已受理开播时，无论回执是否完整都须执行退出清理。
 func TestNativeExitFollowsConfirmedStart(t *testing.T) {
-	for _, start := range []bool{false, true} {
-		t.Run(fmt.Sprintf("start=%t", start), func(t *testing.T) {
+	for _, test := range []struct {
+		name             string
+		start, cancelled bool
+		stops            int32
+	}{
+		{name: "external"},
+		{name: "confirmed", start: true, stops: 1},
+		{name: "cancelled after acceptance", start: true, cancelled: true, stops: 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
 			dir := t.TempDir()
 			log, err := journal.Open(dir)
 			if err != nil {
@@ -43,19 +53,33 @@ func TestNativeExitFollowsConfirmedStart(t *testing.T) {
 			if err = s.SaveConfig(cfg); err != nil {
 				t.Fatal(err)
 			}
-			var starts, stops atomic.Int32
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var live, starts, stops atomic.Int32
+			if !test.start {
+				live.Store(1)
+			}
 			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				data := "{}"
 				switch r.URL.Path {
 				case "/room/v1/Room/startLive":
 					starts.Add(1)
+					live.Store(1)
+					if test.cancelled {
+						// 读完请求体后，服务端才能察觉客户端已断开。
+						io.Copy(io.Discard, r.Body)
+						cancel()
+						<-r.Context().Done()
+						return
+					}
 				case "/room/v1/Room/stopLive":
 					stops.Add(1)
+					live.Store(0)
 				case "/xlive/app-blink/v1/index/GetRoomPreLiveStatus", "/xlive/app-blink/v1/room/AnnounceInfo":
 				case "/xlive/app-blink/v1/preLive/PreLive":
 					data = `{"cover":{"auditStatus":1}}`
 				case "/xlive/app-blink/v1/room/GetInfo":
-					data = `{"room_id":123,"live_status":1}`
+					data = fmt.Sprintf(`{"room_id":123,"live_status":%d}`, live.Load())
 				default:
 					t.Errorf("unexpected request: %s", r.URL.Path)
 					http.NotFound(w, r)
@@ -71,22 +95,25 @@ func TestNativeExitFollowsConfirmedStart(t *testing.T) {
 			b.client.APIBase, b.client.LiveBase = api.URL, api.URL
 			b.client.SetAccount(a)
 			b.verified = &a
-			b.room = &domain.Room{ID: 123, AreaID: 9, Live: !start}
+			b.room = &domain.Room{ID: 123, AreaID: 9, Live: !test.start}
 			req := &wire.Request{Id: 1, Generation: b.generation - 1, RoomId: 123, Action: wire.Action_STOP_LIVE}
 			if out := b.handle(t.Context(), req); out.Error == "" || stops.Load() != 0 {
 				t.Fatal("stale command reached the active room")
 			}
-			if start {
+			if test.start {
 				req = &wire.Request{Id: 2, Generation: b.generation, RoomId: 123, Action: wire.Action_START_LIVE}
-				out := b.handle(t.Context(), req)
-				if out.Error == "" || !out.GetRoom().GetLive() || out.Room.StreamAvailable || !out.ExitControlsLive || starts.Load() != 1 {
-					t.Fatal("confirmed platform start was lost after stream information failed")
+				out := b.handle(ctx, req)
+				if out.Error == "" || !out.ExitControlsLive || starts.Load() != 1 {
+					t.Fatal("platform start was lost after the command failed")
+				}
+				if !test.cancelled && (!out.GetRoom().GetLive() || out.Room.StreamAvailable) {
+					t.Fatal("confirmed start was not reported without stream information")
 				}
 			}
 			if err := b.close(log); err != nil {
 				t.Fatal(err)
 			}
-			if stops.Load() != starts.Load() {
+			if stops.Load() != test.stops {
 				t.Fatalf("starts=%d stops=%d", starts.Load(), stops.Load())
 			}
 		})

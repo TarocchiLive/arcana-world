@@ -30,6 +30,17 @@ func Committed(err error) bool {
 	return errors.As(err, &applied)
 }
 
+// uncertainError 标记写入请求已发出、但没有收到平台结果的错误。
+type uncertainError struct{ error }
+
+func (e *uncertainError) Unwrap() error { return e.error }
+
+// Uncertain 表示请求可能已在平台生效，只有重新查询才能确认。
+func Uncertain(err error) bool {
+	var pending *uncertainError
+	return errors.As(err, &pending)
+}
+
 func (c *Client) Room(ctx context.Context) (domain.Room, error) {
 	var room domain.Room
 	if err := c.call(ctx, http.MethodGet, c.LiveBase, "/xlive/app-blink/v1/index/GetRoomPreLiveStatus", signed(nil, "access_key"), nil, false, false, nil); err != nil {
@@ -137,7 +148,7 @@ func (c *Client) Start(ctx context.Context, roomID, areaID int64, protocol strin
 	e, _, err := c.request(ctx, http.MethodPost, c.LiveBase, "/room/v1/Room/startLive", nil, strings.NewReader(encode(p)), "application/x-www-form-urlencoded", false, false)
 	if err != nil {
 		logger.Error("start live failed", "room", roomID, "area", areaID, "err", err)
-		return domain.Stream{}, err
+		return domain.Stream{}, &uncertainError{err}
 	}
 	c.roomID = roomID
 	if *e.Code == 60024 || *e.Code == 60043 {

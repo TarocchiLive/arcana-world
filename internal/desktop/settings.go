@@ -61,7 +61,7 @@ func (b *backend) changeSettings(ctx context.Context, r *wire.Request, out *wire
 		return b.store.SaveConfig(c)
 	case wire.Action_SAVE_OBS_PASSWORD:
 		status := b.obs.Snapshot().Status
-		if status.Active || status.Reconnecting || b.controlledLive {
+		if status.Active || status.Reconnecting || b.claim != liveUnclaimed {
 			return errors.New(i18n.T(i18n.TUIErrorOBSDestinationActive))
 		}
 		if err := b.session.SaveOBSSetting(ctx, func() error { return b.store.SetOBSSecret(r.Secret) }); err != nil {
@@ -147,7 +147,7 @@ func (b *backend) applySettings(c *config.Config, in *wire.Settings) error {
 	}
 	if c.OBSURL != in.ObsUrl {
 		status := b.obs.Snapshot().Status
-		if b.controlledLive || status.Active || status.Reconnecting {
+		if b.claim != liveUnclaimed || status.Active || status.Reconnecting {
 			return errors.New(i18n.T(i18n.TUIErrorOBSDestinationActive))
 		}
 	}
